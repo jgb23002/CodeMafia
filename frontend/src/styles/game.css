@@ -81,3 +81,356 @@
     white-space: nowrap;
   }
 }
+
+/* =========================== EXIT door =========================== */
+
+.exit-door {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  width: 18em;
+  font-size: 10px; /* every size inside is in em, so font-size scales the whole door */
+}
+
+/* Coral halo behind the door. */
+.exit-door::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  z-index: -1;
+  width: 36em;
+  height: 42em;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgb(255 90 60 / 0.32), transparent);
+  pointer-events: none;
+  opacity: 0.8;
+}
+
+.exit-door__sign {
+  margin-bottom: 0.5em;
+  padding: 0.22em 0.3em 0.22em 0.55em;
+  font-family: var(--font-mono);
+  font-size: 2.6em;
+  font-weight: var(--weight-bold);
+  line-height: 1;
+  letter-spacing: 0.25em;
+  color: var(--color-coral);
+  border: 0.08em solid currentColor;
+  border-radius: 0.15em;
+  text-shadow: 0 0 0.4em var(--color-coral-glow);
+  box-shadow:
+    0 0 0.6em var(--color-coral-glow),
+    inset 0 0 0.4em var(--color-coral-glow);
+}
+
+.exit-door__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 18 / 27;
+  background: var(--color-doorway);
+  border: 0.9em solid var(--color-door-frame);
+  border-bottom: 0;
+  border-radius: 0.8em 0.8em 0 0;
+  perspective: 70em;
+}
+
+/* "Outside": light that floods in as the door opens. */
+.exit-door__light {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #fff6e8 0%, #a5f3f8 35%, rgb(61 213 224 / 0.35) 70%, transparent);
+  opacity: 0.12;
+  transition: opacity var(--duration-door) var(--ease-out);
+}
+
+.exit-door__panel {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  border-radius: 0.3em 0.3em 0 0;
+  background: linear-gradient(165deg, #ff8065 0%, var(--color-coral) 45%, #e2452b 100%);
+  /* Cyan light leaking through the gap on the latch side. */
+  box-shadow:
+    inset 0 0 0 0.25em rgb(0 0 0 / 0.08),
+    0.15em 0 0.9em rgb(61 213 224 / 0.55);
+  transition: transform var(--duration-door) var(--ease-out);
+}
+
+/* Recessed door panels. */
+.exit-door__panel::before,
+.exit-door__panel::after {
+  content: '';
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  height: 36%;
+  border: 0.25em solid rgb(0 0 0 / 0.12);
+  border-radius: 0.3em;
+}
+
+.exit-door__panel::before {
+  top: 8%;
+}
+
+.exit-door__panel::after {
+  bottom: 8%;
+}
+
+.exit-door__handle {
+  position: absolute;
+  right: 8%;
+  top: 50%;
+  width: 1.3em;
+  height: 4.4em;
+  transform: translateY(-50%);
+  border-radius: 0.65em;
+  background: var(--color-cyan);
+  box-shadow:
+    0 0 1.2em var(--color-cyan-glow),
+    0 0 0.3em var(--color-cyan);
+}
+
+.exit-door__floor {
+  width: 130%;
+  height: 1.6em;
+  margin-top: -0.2em;
+  background: radial-gradient(closest-side, rgb(255 90 60 / 0.5), transparent);
+}
+
+.exit-door__locks {
+  display: none;
+}
+
+/* Light state (works with reduced motion too: no movement, just light). */
+.exit-door[data-state='ajar'] .exit-door__light {
+  opacity: 0.55;
+}
+
+.exit-door[data-state='open'] .exit-door__light {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .exit-door::before {
+    animation: door-pulse 3.2s ease-in-out infinite alternate;
+  }
+
+  .exit-door__sign {
+    animation: sign-flicker 7s linear infinite;
+  }
+
+  .exit-door[data-state='ajar'] .exit-door__panel,
+  .exit-door[data-state='closed']:hover .exit-door__panel,
+  .hero:has(.console .button:is(:hover, :focus-visible)) .exit-door[data-state='closed'] .exit-door__panel {
+    transform: rotateY(-28deg);
+  }
+
+  .exit-door[data-state='closed']:hover .exit-door__light,
+  .hero:has(.console .button:is(:hover, :focus-visible)) .exit-door[data-state='closed'] .exit-door__light {
+    opacity: 0.55;
+  }
+
+  .exit-door[data-state='open'] .exit-door__panel {
+    transform: rotateY(-70deg);
+  }
+}
+
+@keyframes door-pulse {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sign-flicker {
+  0%,
+  41%,
+  43%,
+  45%,
+  78%,
+  80%,
+  100% {
+    opacity: 1;
+  }
+  42%,
+  44% {
+    opacity: 0.35;
+  }
+  79% {
+    opacity: 0.6;
+  }
+}
+
+/* =========================== Lobby =========================== */
+
+.code-char {
+  display: inline-block;
+  color: var(--color-text-muted);
+}
+
+.code-char--locked {
+  color: var(--color-cyan);
+  text-shadow: 0 0 0.4em var(--color-cyan-glow);
+}
+
+.lobby__code {
+  box-shadow: inset 0 0 3rem rgb(61 213 224 / 0.05);
+}
+
+.lobby__count-text {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .slot--filled {
+    animation: slot-pop 560ms var(--ease-spring) both;
+    animation-delay: calc(var(--i, 0) * 70ms);
+  }
+
+  .slot--empty {
+    animation: slot-breathe 2.4s ease-in-out infinite;
+  }
+
+  .lobby__count-text {
+    animation: count-bump 380ms var(--ease-spring);
+  }
+}
+
+@keyframes slot-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.03);
+    border-color: var(--color-cyan);
+    box-shadow: 0 0 1.5rem var(--color-cyan-glow);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes slot-breathe {
+  0%,
+  100% {
+    border-color: var(--color-border-strong);
+    opacity: 0.7;
+  }
+  50% {
+    border-color: rgb(61 213 224 / 0.5);
+    opacity: 1;
+  }
+}
+
+@keyframes count-bump {
+  from {
+    transform: scale(1.2);
+    color: var(--color-cyan);
+  }
+}
+
+/* ---- Unlock overlay (only rendered when motion is allowed) ---- */
+
+.unlock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  padding: var(--gutter);
+  background: rgb(17 19 31 / 0.94);
+  backdrop-filter: blur(4px);
+  animation: fade-in 200ms ease-out both;
+}
+
+.unlock-overlay .exit-door {
+  font-size: clamp(7px, 2.4vw, 11px);
+}
+
+.unlock-overlay__text {
+  margin: 0;
+  font-size: var(--text-lg);
+  text-align: center;
+}
+
+.unlock-overlay__mono {
+  display: block;
+  font-family: var(--font-mono);
+  color: var(--color-cyan);
+}
+
+.exit-door--unlocking .exit-door__locks {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3em;
+  pointer-events: none;
+}
+
+.exit-door--unlocking .exit-door__locks span {
+  height: 1.2em;
+  margin: 0 -1.6em;
+  border-radius: 0.3em;
+  background: repeating-linear-gradient(45deg, var(--color-cyan) 0 0.8em, var(--color-bg) 0.8em 1.6em);
+  box-shadow: 0 0 1em var(--color-cyan-glow);
+  animation: lock-out-left calc(var(--unlock-ms) * 0.35) var(--ease-out) 150ms forwards;
+}
+
+.exit-door--unlocking .exit-door__locks span:last-child {
+  animation-name: lock-out-right;
+}
+
+.exit-door--unlocking .exit-door__panel {
+  animation: door-swing calc(var(--unlock-ms) * 0.45) var(--ease-out) calc(var(--unlock-ms) * 0.45) forwards;
+}
+
+.exit-door--unlocking .exit-door__light {
+  animation: light-flood calc(var(--unlock-ms) * 0.45) ease-in calc(var(--unlock-ms) * 0.45) forwards;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes lock-out-left {
+  to {
+    transform: translateX(-130%);
+    opacity: 0;
+  }
+}
+
+@keyframes lock-out-right {
+  to {
+    transform: translateX(130%);
+    opacity: 0;
+  }
+}
+
+@keyframes door-swing {
+  to {
+    transform: rotateY(-75deg);
+  }
+}
+
+@keyframes light-flood {
+  to {
+    opacity: 1;
+  }
+}
+
