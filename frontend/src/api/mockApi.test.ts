@@ -391,14 +391,15 @@ describe('mockApi round engine', () => {
     const host = await api.createRoom('Alice');
     await vi.advanceTimersByTimeAsync(300);
     await api.startGame(host.roomCode, host.playerToken);
+    // random() = 0: each round's shared suspect is the first active player (Alice), and
+    // every bot follows it. Set before walking, because bots vote on the first VOTING fetch.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     const snap = () => api.getGame(host.roomCode, host.playerToken);
     for (let i = 0; i < 40; i++) {
       const s = await snap();
       if (s.phase === 'VOTING' && s.round === 3) break;
       clock += (s.secondsRemaining ?? 0) * 1000;
     }
-    // random() = 0: the shared suspect is the first active player (Alice); every bot follows it.
-    vi.spyOn(Math, 'random').mockReturnValue(0);
     expect((await snap()).voting).toMatchObject({ votesCast: 3, hasVoted: false });
     clock += 30_000;
     const after = await snap();
