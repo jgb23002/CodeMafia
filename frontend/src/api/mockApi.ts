@@ -119,6 +119,8 @@ interface MockGame {
 
 interface MockPlayer extends Player {
   token: string;
+  /** Added by the bot timer (VITE_MOCK_BOTS); bots also vote on their own. */
+  isBot?: boolean;
 }
 
 interface MockRoom {
@@ -424,6 +426,26 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
     }
   }
 
+  /**
+   * Mock only (VITE_MOCK_BOTS): bots that haven't voted yet vote now, mostly for
+   * one shared suspect, so a single tab can play through eliminations.
+   */
+  function botsVote(room: MockRoom, game: MockGame): void {
+    if (game.phase !== 'VOTING') return;
+    const votes = (game.votes[game.round] ??= {});
+    const active = room.players.filter((p) => p.isActive);
+    const waiting = active.filter((p) => p.isBot && !votes[p.id]);
+    if (waiting.length === 0) return;
+    const suspect = active[Math.floor(Math.random() * active.length)]!;
+    for (const bot of waiting) {
+      const others = active.filter((p) => p.id !== bot.id);
+      const pick = suspect.id !== bot.id && Math.random() < 0.75 ? suspect : others[Math.floor(Math.random() * others.length)]!;
+      votes[bot.id] = pick.id;
+    }
+    game.version++;
+    advance(room, game);
+  }
+
   function clueHiddenUntil(game: MockGame): number | null {
     if (game.phase !== 'CHALLENGE' || game.sabotage[game.round] !== 'HIDE_CLUE') return null;
     const until = game.phaseStartedAt + 30_000;
@@ -524,7 +546,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         if (!room) return false;
         applyExpiry(room);
         if (room.status !== 'waiting' || room.players.length >= MAX_PLAYERS) return false;
-        addPlayer(room, BOT_NAMES[next++ % BOT_NAMES.length]!);
+        addPlayer(room, BOT_NAMES[next++ % BOT_NAMES.length]!).isBot = true;
         return room.players.length < MAX_PLAYERS;
       });
       if (!keepGoing) clearInterval(timer);
@@ -688,6 +710,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         const { room, player } = authorize(state, code, token);
         const game = gameFor(room);
         advance(room, game);
+        if (bots) botsVote(room, game);
         game.lastSeen[player.id] = now();
         return toSnapshot(room, game, player);
       });

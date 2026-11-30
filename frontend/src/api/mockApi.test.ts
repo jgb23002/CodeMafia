@@ -383,4 +383,26 @@ describe('mockApi round engine', () => {
     const g = await game();
     expect(await errorCode(g.api.getResults(g.code, g.host.playerToken))).toBe('GAME_NOT_OVER');
   });
+
+  it('bots vote by themselves during VOTING so one tab can play (VITE_MOCK_BOTS)', async () => {
+    vi.useFakeTimers();
+    let clock = Date.parse('2026-11-30T18:00:00Z');
+    const api = createMockApi({ latencyMs: 0, bots: true, botIntervalMs: 100, now: () => clock });
+    const host = await api.createRoom('Alice');
+    await vi.advanceTimersByTimeAsync(300);
+    await api.startGame(host.roomCode, host.playerToken);
+    const snap = () => api.getGame(host.roomCode, host.playerToken);
+    for (let i = 0; i < 40; i++) {
+      const s = await snap();
+      if (s.phase === 'VOTING' && s.round === 3) break;
+      clock += (s.secondsRemaining ?? 0) * 1000;
+    }
+    // random() = 0: the shared suspect is the first active player (Alice); every bot follows it.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    expect((await snap()).voting).toMatchObject({ votesCast: 3, hasVoted: false });
+    clock += 30_000;
+    const after = await snap();
+    expect(after.lastRound).toMatchObject({ round: 3, votesCast: 3, eliminatedPlayerId: host.playerId });
+    expect(after.me.isActive).toBe(false);
+  });
 });
