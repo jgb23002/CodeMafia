@@ -1,8 +1,8 @@
 # Candidate MVP decisions and human sign-off
 
-Updated 2026-11-17, America/New_York. These are concrete candidate defaults for
-team review. Jiya's request authorized implementation on `jiya`; it did not
-record agreement from the other three people. No approval is inferred here.
+Updated 2026-11-30, America/New_York. These are the concrete candidate rules, now
+implemented end to end on `jiya`. Implementation is not approval: each member's
+agreement must be recorded below by that member. No approval is inferred here.
 
 ## Implemented Phase 1 defaults
 
@@ -11,23 +11,27 @@ record agreement from the other three people. No approval is inferred here.
 - Six uppercase alphanumeric room codes; generation excludes I/O/0/1.
 - Names: trimmed, 1–40 Unicode characters, no control/format characters; duplicates allowed.
 - Independent 256-bit bearer tokens, SHA-256 digests stored with global uniqueness.
-- This tab's sessionStorage retains its seat on refresh; no automatic rejoin.
+- This tab's sessionStorage retains its seat on refresh. Up to four recent seats are also
+  kept in localStorage so a closed tab can explicitly "Rejoin as …"; nothing rejoins automatically.
 - Registration is not idempotent and is never automatically retried by the UI.
-- No automatic room/token expiry, reconnect transfer, token rotation or real leave API.
-- Poll the authenticated lobby every two seconds; never publish private roles or keys.
+- No automatic room/token expiry, seat transfer, token rotation or real leave API.
+- Poll the lobby every two seconds and the game every second; never publish private roles or keys.
 
-## Complete candidate gameplay policy for Phase 2
+## Gameplay policy (implemented candidate)
 
 - Five rounds maximum. Each follows SABOTAGE → CHALLENGE → DISCUSSION → VOTING →
   ROUND_RESULTS. A nonterminal resolution advances to SABOTAGE of the next round.
   NEXT_ROUND is a transition, never a stored phase. GAME_OVER is terminal.
-- Server windows: sabotage 15s, challenge 180s, discussion 60s, voting 30s,
-  round results 10s. Persist server deadlines. A timer worker advances phases;
-  an authenticated host may request advancement only after the server deadline.
-  An eliminated host retains this timing request permission, not gameplay powers.
-- The server locks the session, reads database time, verifies phase/deadline,
-  and accepts an action only before that deadline. Accepted operations resolve
-  atomically; clients cannot supply phases, round numbers or deadlines.
+- Server windows: sabotage 15s, challenge **120s** (changed from the 180s proposal to
+  match the challenge engine), discussion 60s, voting 30s, round results 10s;
+  configurable via `CODEMAFIA_PHASE_SECONDS` for demos/tests. Deadlines are persisted.
+  Instead of a timer worker or host "advance" request, every authenticated game read/
+  action applies due transitions from stored deadlines (catch-up). Nobody can skip a deadline.
+- The server locks the session, verifies phase/deadline and accepts an action only before
+  that deadline. Accepted operations resolve atomically. Clients cannot set phases, round
+  numbers or deadlines; they send the round they are acting in only as a precondition
+  (mismatch → 409 STALE_STATE). Server clock: the application host's UTC clock (single
+  server MVP).
 - Use challenge pair CM01/02 in round 1 through CM09/10 in round 5. Both are
   available simultaneously. A unique challenge can increase team progress once.
 - Active players, including Mafia, may answer. Answers are 1–2000 characters;
@@ -54,8 +58,12 @@ record agreement from the other three people. No approval is inferred here.
 - Completed results persist winner/reason/progress/round/time. Candidate MVP
   individual scores are zero; there is no separate competitive scoring system.
 
-These gameplay timers, actions and retrieval endpoints are documented targets,
-not Phase 1 implementations. Phase 1 creates the storage needed for later work.
+Open questions for the team (current implemented behaviour in brackets):
+1. Escape and Mafia elimination in the same resolution — report ESCAPED or
+   MAFIA_ELIMINATED? [ESCAPED]
+2. Should SABOTAGE close early once the Mafia acts? [No: closing early would reveal it.]
+3. Reveal an eliminated player's role immediately? [No, only at GAME_OVER.]
+
 Public deployment still requires a reviewed expiry/rate-limit/retention policy.
 
 ## Required agreement record
@@ -67,5 +75,9 @@ Public deployment still requires a reviewed expiry/rate-limit/retention policy.
 | Gabriella Luciani | Pending | No recorded approval |
 | Michael Garcia | Pending | No recorded approval |
 
-Record a person's own dated GitHub review/comment link before changing their row.
-If the team changes a candidate policy, update SPECIFICATION.md and API.md together.
+**How to approve.** Each member reads SPECIFICATION.md and this file, then comments
+on the integration pull request: "I approve SPECIFICATION.md as the final MVP rules"
+(or lists requested changes and answers to the three open questions). Jiya then
+replaces that member's row with the date and the comment link. Never edit someone
+else's row without their own comment as evidence. If the team changes a rule, update
+SPECIFICATION.md, API.md and the code/tests together.

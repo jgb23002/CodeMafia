@@ -2,12 +2,13 @@
 
 ## Status, conventions, and types
 
-The four Phase 1 session endpoints and the Week 12 caller-private `/state` endpoint run in
-`backend.app.main:create_app`, backed by PostgreSQL. `GET /health` returns
-`{"status":"ok","database":"ok","schema_version":1}` after an actual SQL query,
-or a safe 503 error when the database/schema is unavailable. Gameplay action endpoints
-remain **PLANNED** for later gameplay phases. Complete candidate policies are in
-[DECISIONS.md](docs/DECISIONS.md); agreement from all four members is pending.
+All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed by
+PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
+synchronized `/game` snapshot, challenges/answers, votes, sabotage and results.
+`GET /health` returns `{"status":"ok","database":"ok","schema_version":3}` after an
+actual SQL query, or a safe 503 error when the database/schema is unavailable. Rules
+are the implemented candidate policy in [SPECIFICATION.md](SPECIFICATION.md);
+agreement from all four members is recorded in [DECISIONS.md](docs/DECISIONS.md).
 
 Base path `/api`; JSON bodies; opaque UUID strings for IDs; UTC ISO 8601 timestamps
 for future timestamp fields. Use HTTPS outside local development. Clients send
@@ -60,9 +61,12 @@ raw tokens, private roles, and answer keys must not appear in errors.
 | 500 | ROOM_CREATION_FAILED, IDENTITY_CREATION_FAILED, PERSISTENCE_ERROR, ROLE_UNAVAILABLE, INTERNAL_ERROR | Retry budget exhausted, persistence failure, or unexpected failure |
 | 503 | SERVICE_UNAVAILABLE | Health query or required schema is unavailable |
 
-Planned gameplay errors use the same envelope with **PROPOSED** codes such as
-WRONG_PHASE, PLAYER_ELIMINATED, DUPLICATE_VOTE, CHALLENGE_NOT_FOUND,
-CHALLENGE_RESOLVED, SABOTAGE_LIMIT, INVALID_ANSWER, and GAME_NOT_OVER.
+Gameplay errors use the same envelope: GAME_NOT_STARTED, WRONG_PHASE, STALE_STATE,
+PLAYER_ELIMINATED, CHALLENGE_NOT_FOUND, CHALLENGE_RESOLVED, TIME_EXPIRED,
+ATTEMPT_LIMIT, INVALID_ANSWER, CANDIDATE_NOT_FOUND, INELIGIBLE_CANDIDATE,
+DUPLICATE_VOTE, MAFIA_ONLY, SABOTAGE_LIMIT, INVALID_SABOTAGE and GAME_NOT_OVER.
+**STALE_STATE (409)** means the client acted for a round the server has already left;
+the client must refetch `/game` and never retry the old action automatically.
 400 is reserved for malformed HTTP/protocol requests; session body parsing uses
 HTTP_ERROR; the shared application also uses safe envelopes for 404/405/500.
 
@@ -195,8 +199,8 @@ Pragma: no-cache and Vary: Authorization (plus Origin when CORS requires it).
 Errors: 401 missing/malformed/unknown credential; 403 NOT_ROOM_MEMBER; 404
 ROOM_NOT_FOUND; 422 invalid room code; 500 unavailable role/persistence/internal.
 
-Gameplay progress, challenges, effects, timers and public result/history reads
-remain planned; this role slice does not claim the later full game-state API.
+This five-field slice stays stable for compatibility; the full synchronized game
+state is `GET /game` (section 7).
 
 ### Rejoin and duplicate join policy (CM-12-JI-3)
 
@@ -236,8 +240,11 @@ read from `results` only in GAME_OVER. Errors: 401; 403 NOT_ROOM_MEMBER;
 `POST /api/sessions/{code}/answers` — active authenticated member, CHALLENGE phase.
 
 ```json
-{"challenge_id":"CM01","answer":"12"}
+{"challenge_id":"CM01","answer":"12","round":1}
 ```
+
+`round` is optional; when sent and it differs from the server's round the answer is
+rejected with 409 STALE_STATE before any attempt is recorded.
 
 200 response:
 
@@ -259,109 +266,110 @@ All answers serialize on the room's exclusive lock. Errors: 401;
 CHALLENGE_RESOLVED/TIME_EXPIRED/ATTEMPT_LIMIT/STATE_CONFLICT; 422 INVALID_ANSWER/
 INVALID_REQUEST/INVALID_ROOM_CODE; 500. No answer-key echo.
 
-Integration notes: the phase engine (round advancement) is a separate feature;
-when it ends CHALLENGE early or advances rounds, the next round gets a new timer
-automatically. Section 5's `/state` can reuse `ChallengeService.board`.
+Integration notes: the round engine (section 7) creates each round's shared timer
+when CHALLENGE opens (shortened by REDUCE_TIME) and closes CHALLENGE early when both
+challenges are solved. During a HIDE_CLUE window the board replaces the ESCAPE prompt
+with a placeholder and sets `clue_hidden_until` (UTC ISO timestamp, otherwise null).
+The board and answer endpoints never advance phases themselves.
 
-## 7. Voting — PLANNED
+## 7. Synchronized game state — IMPLEMENTED (round engine)
+
+`GET /api/sessions/{code}/game` — authenticated member of a started room. Before the
+response is built, the server locks the room and applies every phase transition whose
+stored deadline has passed (see SPECIFICATION.md, "Engine model"). Polling every
+second is the intended client behaviour; the poll also records presence.
+
+```json
+{"room_code":"AB7K9Q","state_version":12,"phase":"VOTING","round":3,"final_round":5,
+ "phase_started_at":"2026-11-30T18:09:05+00:00","phase_deadline":"2026-11-30T18:09:35+00:00",
+ "seconds_remaining":21,"server_time":"2026-11-30T18:09:14+00:00",
+ "solved_count":5,"escape_target":8,
+ "me":{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"role":"DETECTIVE"},
+ "players":[{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"connected":true}],
+ "voting":{"votes_cast":2,"eligible_voters":4,"has_voted":true,"my_vote":"4444…","can_eliminate":true,"threshold":3},
+ "sabotage":null,
+ "effects":{"time_reduced":false,"clue_hidden_until":null},
+ "last_round":{"round":2,"votes_cast":4,"eliminated_player_id":null,"elimination_round":false},
+ "result":null}
+```
+
+- `state_version` increases on every server change (phase, answer, vote, sabotage,
+  elimination, result). Clients must ignore a response older than one already shown.
+- `me.role` is the caller's own role only. `players` never contains roles.
+- `voting` is present only in VOTING and contains counts plus the caller's own vote; who
+  voted for whom is never returned.
+- `sabotage` (`remaining`, `used_this_round`, `can_act`) is present only for the Mafia.
+- `effects` are public once CHALLENGE starts. During SABOTAGE they are always false/null,
+  so nobody can tell whether the Mafia acted.
+- `phase_deadline`/`seconds_remaining` are null at GAME_OVER; `result` holds
+  `{"winner","reason"}` at GAME_OVER.
+
+Errors: 401; 403 NOT_ROOM_MEMBER; 404 ROOM_NOT_FOUND; 409 GAME_NOT_STARTED;
+422 INVALID_ROOM_CODE; 500 ROLE_UNAVAILABLE/PERSISTENCE_ERROR. Headers: no-store,
+Pragma no-cache, Vary Authorization.
+
+## 8. Voting — IMPLEMENTED
 
 `POST /api/sessions/{code}/votes` — active member in VOTING.
 
 ```json
-{"candidate_player_id":"44444444-4444-4444-8444-444444444444"}
+{"round":3,"candidate_player_id":"44444444-4444-4444-8444-444444444444"}
 ```
 
-200 **PROPOSED** response:
+200: `{"accepted":true,"round":3,"phase":"VOTING","state_version":13}`. `phase`
+is the phase after the vote: ROUND_RESULTS or GAME_OVER if this was the last vote.
+Rules: one immutable vote per voter per round; another active member only; rounds
+1–2 never eliminate; rounds 3–5 eliminate at floor(active/2)+1 votes; ties/insufficient
+votes eliminate nobody; missing votes abstain. Errors: 401; 403 NOT_ROOM_MEMBER/
+PLAYER_ELIMINATED; 404 CANDIDATE_NOT_FOUND/ROOM_NOT_FOUND; 409 GAME_NOT_STARTED/
+WRONG_PHASE/STALE_STATE/INELIGIBLE_CANDIDATE/DUPLICATE_VOTE; 422 INVALID_REQUEST
+(`round` must be an integer 1–5); 500.
 
-```json
-{"accepted":true,"round":3,"phase":"VOTING"}
-```
-
-Server verifies eligible candidate and enforces proposed one accepted vote per
-voter/round using uniqueness. Rounds 1–2 cannot eliminate; rounds 3–5 require
-`floor(all_active_players/2)+1` votes for one candidate. Ties/insufficient votes
-produce no elimination. Proposed resolution occurs at ROUND_RESULTS. Do not
-expose private votes. Missing votes are abstentions at the deadline; self-votes and
-replacements are rejected. Full candidate policy is in docs/DECISIONS.md.
-Errors: 401; 403 PLAYER_ELIMINATED/member; 404 candidate/room; 409 WRONG_PHASE,
-DUPLICATE_VOTE or ineligible candidate; 422; 500. Gameplay owner allocation pending.
-
-## 8. Sabotage — PLANNED
+## 9. Sabotage — IMPLEMENTED (Michael's validation + engine)
 
 `POST /api/sessions/{code}/sabotage` — active Mafia in SABOTAGE.
 
 ```json
-{"action":"HIDE_CLUE"}
+{"round":2,"action":"HIDE_CLUE"}
 ```
 
-200 **PROPOSED** response:
+200: `{"accepted":true,"round":2,"action":"HIDE_CLUE","remaining_sabotages":1,"state_version":7}`.
+Actions: REDUCE_TIME (−30 s on this round's challenge window, minimum 15 s) or
+HIDE_CLUE (escape prompt hidden for the first 30 s of this round's CHALLENGE). One
+per round, three per match; no action is a pass. The actor is never broadcast.
+Errors: 401; 403 MAFIA_ONLY/PLAYER_ELIMINATED/NOT_ROOM_MEMBER; 404; 409 WRONG_PHASE/
+STALE_STATE/SABOTAGE_LIMIT/GAME_NOT_STARTED; 422 INVALID_REQUEST (unknown action);
+500.
 
-```json
-{"accepted":true,"round":2,"remaining_sabotages":1}
-```
+## 10. Phase advancement — IMPLEMENTED INTERNALLY (no endpoint)
 
-Proposed action enum HIDE_CLUE|REDUCE_TIME. Server atomically enforces at most
-three per match and one per round. Candidate effects: reduce the next challenge
-window by 30 seconds (minimum 15 seconds), or hide the escape prompt for its first 30 seconds.
-No action before the sabotage deadline means pass. Team sign-off is pending.
-`remaining_sabotages` integer 0–3 is private to Mafia. Do not broadcast the actor.
-Errors: 401; 403 non-Mafia/eliminated/member; 404; 409 WRONG_PHASE/SABOTAGE_LIMIT;
-422 invalid action; 500. Gameplay owner allocation pending.
+There is no `/advance` endpoint. Phase changes happen inside `GameService` whenever
+any member reads `/game`, votes or sabotages, always from persisted deadlines under
+the room lock. Nobody, including the host, can skip a deadline. This replaces the
+earlier proposal of a host-only advance request.
 
-## 9. Phase advancement — PLANNED, PROPOSED
+## 11. Results — IMPLEMENTED (Michael)
 
-`POST /api/sessions/{code}/advance`, empty `{}` body. Authentication required;
-candidate caller policy: host only, including an eliminated host. It may request
-only a transition whose server deadline has passed. The eventual timer worker uses
-the same internal service; clients never set phase, round, or deadlines.
-
-```json
-{"room_code":"AB7K9Q","phase":"CHALLENGE","round":1,"winner":null}
-```
-
-200 proposed Phase/Round/Winner types. Never accept arbitrary client target phase
-or round. Validate readiness, apply effects/resolution/wins atomically, and honor
-terminal GAME_OVER. Errors: 401/403/404/409 WRONG_PHASE or not-ready/422/500.
-No endpoint is implemented until advancement rules and owner are approved.
-
-## 10. Results — PLANNED, PROPOSED
-
-`GET /api/sessions/{code}/results` — proposed room-member-only after GAME_OVER.
+`GET /api/sessions/{code}/results` — room member after GAME_OVER.
 
 ```json
 {
   "session_id":"11111111-1111-4111-8111-111111111111","winner":"NON_MAFIA",
-  "reason":"ESCAPED","solved_count":8,"final_round":4,
-  "completed_at":"2026-11-09T20:00:00Z",
+  "reason":"MAFIA_ELIMINATED","solved_count":5,"final_round":3,
+  "completed_at":"2026-11-30T18:09:35Z",
   "players":[
     {"player_id":"22222222-2222-4222-8222-222222222222","role":"DETECTIVE","score":0},
-    {"player_id":"44444444-4444-4444-8444-444444444444","role":"MAFIA","score":0},
-    {"player_id":"55555555-5555-4555-8555-555555555555","role":"HACKER","score":0},
-    {"player_id":"66666666-6666-4666-8666-666666666666","role":"CIVILIAN","score":0}
+    {"player_id":"44444444-4444-4444-8444-444444444444","role":"MAFIA","score":0}
   ]
 }
 ```
 
-200 proposed result object; the candidate MVP keeps individual scores at zero; reason enum ESCAPED|MAFIA_ELIMINATED|ROUND_LIMIT|MAFIA_PARITY is
-proposed. Role reveal only after GAME_OVER. Errors: 401/403/404/409 GAME_NOT_OVER/500.
-Gabriella owns persistent result storage; resolution/API owner requires agreement.
+Reasons: ESCAPED | MAFIA_ELIMINATED | MAFIA_PARITY | ROUND_LIMIT. Scores are zero in
+the MVP. Display names come from `/game`. Errors: 401; 403; 404; 409 GAME_NOT_OVER;
+422; 500.
 
-## 11. History — PLANNED, PROPOSED
-
-`GET /api/sessions/{code}/history?limit=20&cursor=<opaque>` — proposed room-member
-authorization, `limit` integer 1–100; cursor optional string.
-
-```json
-{
-  "items":[{"session_id":"11111111-1111-4111-8111-111111111111","winner":"NON_MAFIA","completed_at":"2026-11-09T20:00:00Z"}],
-  "next_cursor":null
-}
-```
-
-200 proposed page. A room currently represents one match, so its history has at
-most one completed result. Cross-room/account history and rematches are not
-defined. Persist records across restarts, never publicize tokens/answers. Errors:
-401/403/404/422 invalid pagination/500. Scope, retention and access need approval.
+History across matches (`/history`) is **not implemented**: a room is one match, and
+rematches/accounts are outside the MVP.
 
 ## Integration and model requirements
 
@@ -376,6 +384,6 @@ errors, CORS, request limits, rate limiting, deployment, and CI.
 
 See [SESSION_INTEGRATION.md](docs/SESSION_INTEGRATION.md) for exact imports,
 registration, adapter operations and PostgreSQL verification gates. Both isolated unit tests and real PostgreSQL/application tests are provided.
-CI also runs frontend unit/build checks and a four-player browser integration test. API.md and SPECIFICATION.md must both change when a
-proposed rule becomes approved. Planned shapes are review targets, not completed
-implementations or authorization for additional Week 11 features.
+CI also runs frontend unit/build checks and two four-browser integration tests (lobby/
+roles, and a full synchronized first round). API.md and SPECIFICATION.md must change
+together whenever the team changes a rule.
