@@ -128,14 +128,33 @@ def is_active(snap, player):
     return next(p for p in snap.players if p.player_id == player.player_id).is_active
 
 
+def finish_voting(game, round_number):
+    """Advance past this round's VOTING deadline; return the snapshot after resolution."""
+    snap = game.snap()
+    for _ in range(10):
+        if not (snap.phase.value == "VOTING" and snap.round == round_number):
+            return snap
+        game.clock.advance(snap.seconds_remaining or 1)
+        snap = game.snap()
+    raise AssertionError(f"voting in round {round_number} never resolved")
+
+
 @pytest.mark.parametrize("round_number", [3, 4, 5])
 def test_three_of_four_eliminates_a_player(game, round_number):
     target = game.town[0]
     to_phase(game, "VOTING", round_number)
     cast(game, round_number, [(p, target) for p in game.players if p is not target])
-    snap = to_phase(game, "ROUND_RESULTS", round_number)
+    snap = finish_voting(game, round_number)
+    assert snap.last_round.round == round_number
     assert snap.last_round.eliminated_player_id == target.player_id
     assert not is_active(snap, target)
+    if round_number == 5:
+        # Round 5 is final: the engine ends the game at the vote (no ROUND_RESULTS,
+        # never a round 6). The Mafia survived, so it wins on the round limit.
+        assert (snap.phase.value, snap.round) == ("GAME_OVER", 5)
+        assert snap.result.reason == WinReason.ROUND_LIMIT
+    else:
+        assert (snap.phase.value, snap.round) == ("ROUND_RESULTS", round_number)
 
 
 @pytest.mark.parametrize("round_number", [1, 2])
