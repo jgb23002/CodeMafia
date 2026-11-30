@@ -23,6 +23,8 @@ class FakeChallengeRepository(FakeRepository):
         self.completions: dict[str, dict[str, str]] = {}
         self.timers: dict[tuple[str, int], object] = {}
         self.results: dict[str, dict] = {}
+        self.versions: dict[str, int] = {}
+        self.hidden_clues: dict[tuple[str, int], object] = {}
 
     def _state(self):
         return (
@@ -115,6 +117,13 @@ class FakeChallengeTransaction(FakeTransaction):
         if challenge_id in solved:
             raise StateConflict("duplicate completion")
         solved[challenge_id] = player_id
+
+    def bump_version(self, session_id):
+        self._require_lock(session_id, exclusive=True)
+        self.repo.versions[session_id] = self.repo.versions.get(session_id, 0) + 1
+
+    def clue_hidden_until(self, session_id, round_number):
+        return self.repo.hidden_clues.get((session_id, round_number))
 
     def get_winner(self, session_id):
         result = self.repo.results.get(session_id)

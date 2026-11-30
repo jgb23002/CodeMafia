@@ -57,6 +57,7 @@ def test_board_contract_has_no_private_fields(setup):
         "deadline",
         "seconds_remaining",
         "challenges",
+        "clue_hidden_until",
         "winner",
     }
     assert all(
