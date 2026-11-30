@@ -282,9 +282,22 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
   );
 }
 
+/** Display only: the server decides eliminations (strict majority of all active players). */
+function majorityOf(activeCount: number): number {
+  return Math.floor(activeCount / 2) + 1;
+}
+
+/** Why nobody was eliminated, from public numbers only (never who voted for whom). */
+function noEliminationReason(votesCast: number, active: number): string {
+  if (votesCast === 0) return 'Nobody voted this round.';
+  return `Nobody got the ${majorityOf(active)} of ${active} votes needed: the vote was split or too few players voted.`;
+}
+
 function RoundResultsPanel({ game }: { game: GameSnapshot }) {
   const outcome = game.lastRound;
   const eliminated = game.players.find((p) => p.id === outcome?.eliminatedPlayerId);
+  // Nobody left the game this round, so today's active count is the count at the vote.
+  const active = game.players.filter((p) => p.isActive).length;
   return (
     <section className="phase-panel" aria-labelledby="round-results-heading">
       <h2 id="round-results-heading">Round {outcome?.round ?? game.round} results</h2>
@@ -295,6 +308,9 @@ function RoundResultsPanel({ game }: { game: GameSnapshot }) {
             ? 'Nobody reached a majority. Nobody was eliminated.'
             : 'Suspicion vote recorded. Nobody is eliminated in rounds 1 and 2.'}
       </p>
+      {!eliminated && outcome?.eliminationRound && (
+        <p>{noEliminationReason(outcome.votesCast, active)}</p>
+      )}
       <p className="field__hint">
         {outcome?.votesCast ?? 0} vote(s) cast · {game.solvedCount} of 10 challenges solved. The next round starts when
         the timer ends.
