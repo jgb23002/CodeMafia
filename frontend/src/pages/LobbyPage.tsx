@@ -26,9 +26,12 @@ export function LobbyPage() {
   const leavingRef = useRef(false);
 
   const started = room?.status === 'in_progress';
+  // A finished game has nothing left to wait for: show its results instead of an old lobby.
+  const finished = room?.status === 'finished';
   useEffect(() => {
     if (started) navigate(`/room/${code}/role`, { replace: true });
-  }, [started, code, navigate]);
+    else if (finished) navigate(`/room/${code}/result`, { replace: true });
+  }, [started, finished, code, navigate]);
 
   // No seat for this room in this tab: send them to Join with the code filled in.
   if (!mySeat) return leavingRef.current ? null : <Navigate to={`/?code=${encodeURIComponent(code)}`} replace />;

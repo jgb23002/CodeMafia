@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
@@ -88,6 +88,11 @@ describe('LobbyPage', () => {
       getPrivateState: async () => ({ roomCode: 'ABC234', phase: 'SABOTAGE', round: 1, myPlayerId: NON_HOST_SEAT.playerId, myRole: 'CIVILIAN' }),
     }), NON_HOST_SEAT);
     expect(await screen.findByRole('heading', { name: 'Your role' })).toBeInTheDocument();
+  });
+
+  it('a finished game goes to the results instead of showing an old lobby', async () => {
+    renderApp(LOBBY, fakeApi({ getRoom: async () => makeRoom(4, { status: 'finished' }) }), SEAT);
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/room/ABC234/result'));
   });
 
   it('error state: shows the message and "Try again" reloads the room', async () => {
