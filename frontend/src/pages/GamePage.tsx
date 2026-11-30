@@ -223,13 +223,19 @@ function SabotagePanel({ game, code, token, onChange }: PanelProps) {
 function VotingPanel({ game, code, token, onChange }: PanelProps) {
   const api = useApi();
   const [choice, setChoice] = useState<string>('');
+  // Two steps: "Cast vote" asks for confirmation, because votes are final.
+  const [confirming, setConfirming] = useState(false);
   const vote = useMutation((candidate: string) => api.castVote(code, token, game.round, candidate));
   const voting = game.voting;
   const candidates = game.players.filter((p) => p.isActive && p.id !== game.me.id);
   const nameOf = (id: string | null) => game.players.find((p) => p.id === id)?.name ?? 'someone';
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
+    if (choice) setConfirming(true);
+  }
+
+  async function confirm() {
     if (!choice || vote.pending) return;
     const result = await vote.run(choice);
     if (result.ok || !result.error.isTerminal) onChange();
@@ -252,8 +258,22 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
         <p>You’ve been eliminated, so you can’t vote. Watch how the others decide.</p>
       ) : voting?.hasVoted ? (
         <p role="status" className="challenge-feedback challenge-feedback--correct">
-          You voted for {nameOf(voting.myVote)}. Votes are final.
+          Vote locked in. You voted for {nameOf(voting.myVote)}. Votes are final.
         </p>
+      ) : confirming ? (
+        <div className="vote-confirm">
+          <p>
+            Vote for <strong>{nameOf(choice)}</strong>? You can’t change your vote this round.
+          </p>
+          <div className="sabotage-actions">
+            <Button loading={vote.pending} loadingText="Voting…" onClick={() => void confirm()}>
+              Confirm vote
+            </Button>
+            <Button variant="ghost" disabled={vote.pending} onClick={() => setConfirming(false)}>
+              Change
+            </Button>
+          </div>
+        </div>
       ) : (
         <form onSubmit={submit} className="vote-form">
           <fieldset>
@@ -271,7 +291,7 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
               </label>
             ))}
           </fieldset>
-          <Button type="submit" disabled={!choice} loading={vote.pending} loadingText="Voting…">
+          <Button type="submit" disabled={!choice}>
             Cast vote
           </Button>
         </form>

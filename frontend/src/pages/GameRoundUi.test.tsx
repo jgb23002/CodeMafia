@@ -1,5 +1,6 @@
-import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/errors';
 import type { GameSnapshot } from '../api/types';
 import { SEAT, fakeApi, makeGame, renderApp } from '../test/renderApp';
 
@@ -94,5 +95,46 @@ describe('eliminated players spectate', () => {
     show(makeGame({ phase: 'DISCUSSION' }));
     expect(await screen.findByTestId('game-phase')).toHaveTextContent('Discussion');
     expect(screen.queryByText('Eliminated · spectating')).not.toBeInTheDocument();
+  });
+});
+
+describe('voting asks for confirmation, then shows "Vote locked in"', () => {
+  const voting = { votesCast: 0, eligibleVoters: 4, hasVoted: false, myVote: null, canEliminate: true, threshold: 3 };
+
+  it('pick, confirm, then locked in; "Change" goes back without voting', async () => {
+    let snapshot = makeGame({ phase: 'VOTING', round: 3, voting });
+    const castVote = vi.fn(async () => {
+      snapshot = makeGame({ phase: 'VOTING', round: 3, voting: { ...voting, votesCast: 1, hasVoted: true, myVote: 'p3' } });
+      return { round: 3, phase: 'VOTING' as const, stateVersion: 2 };
+    });
+    renderApp(PAGE, fakeApi({ getGame: async () => snapshot, castVote }), SEAT);
+
+    fireEvent.click(await screen.findByLabelText('Cara'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast vote' }));
+    expect(screen.getByText(/can’t change your vote/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByLabelText('Cara')).toBeChecked();
+    expect(castVote).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cast vote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm vote' }));
+    await waitFor(() => expect(castVote).toHaveBeenCalledWith('ABC234', 'token-p1', 3, 'p3'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Vote locked in. You voted for Cara.');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('a duplicate vote error is shown and the screen resyncs to the locked-in vote', async () => {
+    let snapshot = makeGame({ phase: 'VOTING', round: 3, voting });
+    const castVote = vi.fn(async () => {
+      snapshot = makeGame({ phase: 'VOTING', round: 3, voting: { ...voting, votesCast: 1, hasVoted: true, myVote: 'p2' } });
+      throw new ApiError('DUPLICATE_VOTE', 409);
+    });
+    renderApp(PAGE, fakeApi({ getGame: async () => snapshot, castVote }), SEAT);
+
+    fireEvent.click(await screen.findByLabelText('Cara'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast vote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm vote' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already voted/i);
+    expect(await screen.findByText(/Vote locked in. You voted for Bob/)).toBeInTheDocument();
   });
 });
