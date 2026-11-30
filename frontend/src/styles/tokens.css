@@ -32,9 +32,15 @@
   --text-code: clamp(2.25rem, 1.4rem + 5vw, 3.75rem);
   --weight-regular: 400;
   --weight-medium: 500;
+  --weight-semibold: 600;
   --weight-bold: 700;
+  --weight-heavy: 800; /* JetBrains Mono only: display headline */
   --leading-tight: 1.2;
+  --leading-snug: 1.35;
   --leading-normal: 1.5;
+  --leading-relaxed: 1.6;
+  --tracking-tight: -0.02em; /* large Space Grotesk headings */
+  --tracking-wide: 0.12em; /* mono eyebrows and labels */
 
   /* ---- Spacing (4px base) ---- */
   --space-1: 0.25rem;
