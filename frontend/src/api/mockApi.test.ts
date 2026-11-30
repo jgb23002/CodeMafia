@@ -405,5 +405,7 @@ describe('mockApi round engine', () => {
     const after = await snap();
     expect(after.lastRound).toMatchObject({ round: 3, votesCast: 3, eliminatedPlayerId: host.playerId });
     expect(after.me.isActive).toBe(false);
+    // Bots never poll, but they still show as connected.
+    expect(after.players.filter((p) => p.id !== host.playerId).every((p) => p.connected)).toBe(true);
   });
 });

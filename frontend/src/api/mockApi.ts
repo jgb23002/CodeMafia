@@ -710,7 +710,11 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         const { room, player } = authorize(state, code, token);
         const game = gameFor(room);
         advance(room, game);
-        if (bots) botsVote(room, game);
+        if (bots) {
+          botsVote(room, game);
+          // Bots never poll; count them as connected so the roster doesn't say "Reconnecting…".
+          for (const bot of room.players) if (bot.isBot) game.lastSeen[bot.id] = now();
+        }
         game.lastSeen[player.id] = now();
         return toSnapshot(room, game, player);
       });
