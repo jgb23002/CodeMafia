@@ -7,6 +7,7 @@ import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
+import { PhaseTrack } from '../components/game/PhaseTrack';
 import { useGame } from '../hooks/useGame';
 import { useMutation } from '../hooks/useMutation';
 import { normalizeCode } from '../lib/validation';
@@ -74,6 +75,7 @@ export function GamePage() {
     <div className="game">
       {stale && <Banner>Connection lost. Showing the last known game state while we reconnect…</Banner>}
       <GameHeader game={game} />
+      <PhaseTrack phase={game.phase} />
       {!game.me.isActive && (
         <Banner>You were voted out. You can keep watching, but you can’t answer, vote or sabotage.</Banner>
       )}

@@ -1,0 +1,83 @@
+/*
+ * Game visuals added on top of the base styles: the round phase track.
+ * Every decorative animation lives inside a `no-preference` block, so with
+ * prefers-reduced-motion the static styles are the calm fallback.
+ */
+
+/* ---- Phase track: the five phases of a round, current one highlighted ---- */
+
+.phase-track {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phase-track__step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.phase-track__num {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-cyan);
+}
+
+.phase-track__name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.phase-track__step--done {
+  opacity: 0.55;
+}
+
+.phase-track__step--done .phase-track__num::after {
+  content: ' ✓';
+}
+
+.phase-track__step--current {
+  border-color: var(--color-coral);
+}
+
+.phase-track__step--current .phase-track__num {
+  color: var(--color-coral);
+}
+
+.phase-track__step--next {
+  color: var(--color-text-muted);
+}
+
+/* Narrow phones: only the current phase is named (the others stay readable to screen readers). */
+@media (max-width: 29.99rem) {
+  .phase-track {
+    display: flex;
+  }
+
+  .phase-track__step {
+    flex: 1 1 0;
+  }
+
+  .phase-track__step--current {
+    flex-grow: 3;
+  }
+
+  .phase-track__step:not(.phase-track__step--current) .phase-track__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}

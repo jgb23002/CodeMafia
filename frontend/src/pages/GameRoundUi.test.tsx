@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
 import type { GameSnapshot } from '../api/types';
@@ -136,5 +136,23 @@ describe('voting asks for confirmation, then shows "Vote locked in"', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm vote' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/already voted/i);
     expect(await screen.findByText(/Vote locked in. You voted for Bob/)).toBeInTheDocument();
+  });
+});
+
+describe('phase indicator', () => {
+  it.each([
+    ['SABOTAGE', 'Sabotage', 0],
+    ['CHALLENGE', 'Challenge', 1],
+    ['DISCUSSION', 'Discussion', 2],
+    ['VOTING', 'Voting', 3],
+    ['ROUND_RESULTS', 'Results', 4],
+  ] as const)('shows all five phases with %s as the current step', async (phase, name, index) => {
+    show(makeGame({ phase, round: 2, lastRound: phase === 'ROUND_RESULTS' ? { round: 2, votesCast: 0, eliminatedPlayerId: null, eliminationRound: false } : null }));
+    const track = await screen.findByRole('list', { name: 'Round progress' });
+    const steps = within(track).getAllByRole('listitem');
+    expect(steps.map((s) => s.textContent?.replace(/[\d\s✓]/g, ''))).toEqual(['Sabotage', 'Challenge', 'Discussion', 'Voting', 'Results']);
+    expect(steps.filter((s) => s.getAttribute('aria-current') === 'step')).toEqual([steps[index]]);
+    expect(steps[index]).toHaveTextContent(name);
+    expect(screen.getByText('Round 2 of 5')).toBeInTheDocument();
   });
 });
