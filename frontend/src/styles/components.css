@@ -450,3 +450,186 @@
 }
 .role-reveal__name { margin: var(--space-3) 0; font-size: var(--text-2xl); color: var(--color-cyan); }
 .role-reveal__name--mafia { color: var(--color-coral); }
+
+/* ---- Integrated game screen ---- */
+
+.game {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.game-header {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.game-header__top,
+.game-header__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.game-header__round {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.game-header__phase {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+
+.game-header__progress {
+  display: flex;
+  flex: 1 1 12rem;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.game-header__progress .escape-progress__track {
+  display: block;
+  flex: 1 1 6rem;
+  min-width: 4rem;
+}
+
+.game-header__progress .escape-progress__fill {
+  display: block;
+}
+
+.role-chip {
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.phase-panel {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.phase-panel h2 {
+  margin: 0;
+}
+
+.sabotage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.vote-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.vote-form fieldset {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.vote-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.vote-option:has(input:checked) {
+  border-color: var(--color-cyan);
+}
+
+.slot--out {
+  opacity: 0.55;
+}
+
+.slot--out .slot__name {
+  text-decoration: line-through;
+}
+
+.tag--out,
+.tag--mafia {
+  color: var(--color-coral);
+  border-color: var(--color-coral);
+}
+
+.tag--offline {
+  color: var(--color-text-muted);
+}
+
+.results {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.results h1 {
+  margin: 0;
+}
+
+.results__reason,
+.results__you {
+  margin: 0;
+}
+
+.results__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  margin: 0;
+}
+
+.results__stats dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.results__stats dd {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.rejoin__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rejoin__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.rejoin__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
