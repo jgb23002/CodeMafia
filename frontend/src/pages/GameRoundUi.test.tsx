@@ -56,3 +56,43 @@ describe('round results explain the outcome', () => {
     expect(screen.queryByText(/votes needed/)).not.toBeInTheDocument();
   });
 });
+
+describe('eliminated players spectate', () => {
+  const me = { id: 'p1', name: 'Alice', isHost: true, isActive: false, role: 'CIVILIAN' as const };
+
+  it('sees an "Eliminated · spectating" tag and no vote form, with a reason', async () => {
+    show(
+      makeGame({
+        phase: 'VOTING',
+        round: 4,
+        me,
+        players: without('p1'),
+        voting: { votesCast: 0, eligibleVoters: 3, hasVoted: false, myVote: null, canEliminate: true, threshold: 2 },
+      }),
+    );
+    expect(await screen.findByText('Eliminated · spectating')).toBeInTheDocument();
+    expect(screen.getByText(/so you can’t vote/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /vote/i })).not.toBeInTheDocument();
+  });
+
+  it('is told when the elimination was them', async () => {
+    show(
+      makeGame({
+        phase: 'ROUND_RESULTS',
+        round: 3,
+        me,
+        players: without('p1'),
+        lastRound: { round: 3, votesCast: 3, eliminatedPlayerId: 'p1', eliminationRound: true },
+      }),
+    );
+    expect(await screen.findByText('Alice was voted out.')).toBeInTheDocument();
+    expect(screen.getByText(/That’s you/)).toBeInTheDocument();
+  });
+
+  it('active players see no spectator tag', async () => {
+    show(makeGame({ phase: 'DISCUSSION' }));
+    expect(await screen.findByTestId('game-phase')).toHaveTextContent('Discussion');
+    expect(screen.queryByText('Eliminated · spectating')).not.toBeInTheDocument();
+  });
+});

@@ -126,6 +126,7 @@ function GameHeader({ game }: { game: GameSnapshot }) {
         >
           {showRole ? `You are the ${ROLE_NAMES[game.me.role]}` : 'Show my role'}
         </button>
+        {!game.me.isActive && <span className="tag tag--out">Eliminated · spectating</span>}
       </div>
     </header>
   );
@@ -247,7 +248,9 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
           {voting.votesCast} of {voting.eligibleVoters} votes in
         </p>
       )}
-      {!game.me.isActive ? null : voting?.hasVoted ? (
+      {!game.me.isActive ? (
+        <p>You’ve been eliminated, so you can’t vote. Watch how the others decide.</p>
+      ) : voting?.hasVoted ? (
         <p role="status" className="challenge-feedback challenge-feedback--correct">
           You voted for {nameOf(voting.myVote)}. Votes are final.
         </p>
@@ -308,6 +311,7 @@ function RoundResultsPanel({ game }: { game: GameSnapshot }) {
             ? 'Nobody reached a majority. Nobody was eliminated.'
             : 'Suspicion vote recorded. Nobody is eliminated in rounds 1 and 2.'}
       </p>
+      {eliminated?.id === game.me.id && <p>That’s you. You can keep watching as a spectator.</p>}
       {!eliminated && outcome?.eliminationRound && (
         <p>{noEliminationReason(outcome.votesCast, active)}</p>
       )}
