@@ -114,7 +114,13 @@ class MatchRepository:
                     ),
                 )
                 connection.execute(
-                    "UPDATE sessions SET phase = 'GAME_OVER', status = 'finished', completed_at = now() WHERE id = %s",
+                    # Keep the round-engine invariants: terminal phase has no deadline,
+                    # and the version bump tells polling clients something changed.
+                    """UPDATE sessions
+                       SET phase = 'GAME_OVER', status = 'finished', completed_at = now(),
+                           phase_started_at = now(), phase_deadline = NULL,
+                           state_version = state_version + 1
+                       WHERE id = %s""",
                     (result.session_id,),
                 )
         except psycopg.Error:
