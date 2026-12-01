@@ -34,7 +34,7 @@ Before it merges, type answers exactly as shown.
 | Engine rules: answer checking, 3 tries, −15 s penalty, counted once, 8-of-10 escape | `backend/tests/test_challenges.py`, `test_challenge_postgres.py` |
 | Answer rule (capitals, numbers by value, comma lists, all ten keys) | `backend/tests/test_answer_matching.py` |
 | Challenge screen (timer, penalty notice, rules line, locking) | `frontend/src/pages/ChallengePage.test.tsx` |
-| No answers in the production website | `frontend/src/api/bundle.test.ts` |
+| No answers in the production website | `frontend/scripts/check-no-answers.mjs` (runs in `npm run build`) |
 | Four browsers: shared penalty, reload mid-challenge, no answer keys in any response | `frontend/e2e/challenges.spec.ts` |
 | Cross-browser checklist and issues found/fixed | [QA_CHECKLIST.md](QA_CHECKLIST.md), [QA_ISSUE_LOG.md](QA_ISSUE_LOG.md) |
 

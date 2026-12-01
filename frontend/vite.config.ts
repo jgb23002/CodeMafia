@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
     define: {
       // Always a literal, defaulting to off. A build with the flag unset (CI, or a
       // deployment that forgets it) can then drop the browser mock, whose demo
-      // answers must never ship to players. Proven by src/api/bundle.test.ts.
+      // answers must never ship to players. Checked after every build by scripts/check-no-answers.mjs.
       'import.meta.env.VITE_USE_MOCK_API': JSON.stringify(env.VITE_USE_MOCK_API ?? 'false'),
     },
     test: {

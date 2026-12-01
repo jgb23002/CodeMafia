@@ -15,7 +15,7 @@ export function createApiFromEnv(): GameApi {
   const env = import.meta.env;
   // Read the flag directly from import.meta.env so a production build can see the
   // mock branch is dead and leave mockApi (which holds demo answers) out of the bundle.
-  // Proven by src/api/bundle.test.ts.
+  // Checked after every build by scripts/check-no-answers.mjs.
   if (import.meta.env.VITE_USE_MOCK_API === 'true') {
     return createMockApi({
       bots: env.VITE_MOCK_BOTS === 'true',
