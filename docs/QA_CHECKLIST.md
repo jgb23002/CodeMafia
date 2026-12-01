@@ -6,7 +6,7 @@ Log every failure in [QA_ISSUE_LOG.md](QA_ISSUE_LOG.md), fix it or assign it, th
 > **Deployed URL:** none exists yet (deployment is CM-14-MI-1). Until it does, this pass runs on
 > a local build. When a public URL exists, repeat sections B and C there and record the URL below.
 >
-> Tested build: branch `__________`, commit `_______`, date `_______`, URL `local / ______________`
+> Tested build: branch `feature/w14-gabriella-release`, commit `931bc03`, date `2026-12-01`, URL `local (Windows 11 PC, real backend + PostgreSQL 16)`
 
 ## A. Automated pass (Playwright, real backend + PostgreSQL)
 
@@ -23,10 +23,10 @@ Run each line from `frontend/` (PowerShell shown; see "Setup" at the end). Tick 
 
 | Browser | Command | Result |
 |---|---|---|
-| Chromium (CI default) | `npm run test:e2e` | [ ] |
-| Microsoft Edge | `$env:PW_CHANNEL="msedge"; npm run test:e2e` | [ ] |
+| Chromium (CI default) | `npm run test:e2e` | [x] 3/3 passed (1.3 min) |
+| Microsoft Edge | `$env:PW_CHANNEL="msedge"; npm run test:e2e` | [x] 3/3 passed (1.3 min) |
 | Google Chrome | `$env:PW_CHANNEL="chrome"; npm run test:e2e` | [ ] |
-| Firefox | `npx playwright install firefox; $env:PW_BROWSER="firefox"; npm run test:e2e` | [ ] |
+| Firefox | `npx playwright install firefox; $env:PW_BROWSER="firefox"; npm run test:e2e` | [x] 3/3 passed (1.5 min) |
 | WebKit (Safari's engine) | `npx playwright install webkit; $env:PW_BROWSER="webkit"; npm run test:e2e` | [ ] |
 | Phone width (Chromium, 360 px) | `$env:PW_VIEWPORT="360x740"; npm run test:e2e` | [ ] |
 
