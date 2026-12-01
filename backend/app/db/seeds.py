@@ -39,8 +39,11 @@ def load_challenges(path: Path = SEED_FILE) -> list[dict]:
 
 
 def answer_matches(answer_key: dict, submitted: str) -> bool:
-    """Exact text after outer whitespace trimming; never execute submitted code."""
-    return submitted.strip() in answer_key["accepted"]
+    """Same rule the challenge engine uses; see backend/app/challenges/matching.py."""
+    # Imported here: the challenges package imports this module at load time.
+    from backend.app.challenges.matching import answer_matches as matches
+
+    return matches(answer_key, submitted)
 
 
 def seed_challenges(database: Database) -> int:

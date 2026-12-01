@@ -31,7 +31,7 @@ import { GENERATED_CODE_ALPHABET, ROOM_CODE_LENGTH } from '../lib/validation';
  * -> DISCUSSION -> VOTING -> ROUND_RESULTS for five rounds on server-style deadlines.
  * Like the server, only getGame/castVote/sabotage apply due phase changes; the
  * challenge endpoints never advance phases. Same challenge rules as the backend:
- * trimmed, case-sensitive answers; 3 tries per player per challenge; a wrong answer
+ * answers ignore capitals and compare numbers by value; 3 tries per player per challenge; a wrong answer
  * takes 15 s off the shared timer; a challenge counts once; 8 of 10 solves escapes.
  */
 
@@ -174,6 +174,32 @@ function seededRooms(): MockState {
       expiresAt: new Date(0).toISOString(),
     },
   };
+}
+
+/**
+ * Same answer rule as the backend (backend/app/challenges/matching.py): trim and
+ * collapse spaces, ignore capitals, compare numbers by value (12 = 12.0 = +12 = 012),
+ * and compare comma lists item by item (1, 2, 4 = 1,2,4).
+ */
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+function canonicalNumber(text: string): string | null {
+  if (!NUMBER.test(text)) return null;
+  const sign = text.startsWith('-') ? '-' : '';
+  const [whole = '', fraction = ''] = text.replace(/^[+-]/, '').split('.');
+  const integer = whole.replace(/^0+/, '') || '0';
+  const decimals = fraction.replace(/0+$/, '');
+  const value = decimals ? `${integer}.${decimals}` : integer;
+  return value === '0' ? '0' : sign + value;
+}
+
+function canonicalItem(text: string): string {
+  const collapsed = text.trim().split(/\s+/).join(' ');
+  return canonicalNumber(collapsed) ?? collapsed.toLowerCase();
+}
+
+export function canonicalAnswer(text: string): string {
+  return text.trim().split(',').map(canonicalItem).join(',');
 }
 
 function fail(code: ApiErrorCode): never {
@@ -680,7 +706,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         game.attempts[key] = used + 1;
         game.version++;
 
-        const correct = submitted === challenge.answer;
+        const correct = canonicalAnswer(submitted) === canonicalAnswer(challenge.answer);
         let penaltySeconds = 0;
         if (correct) {
           game.solved.push(challenge.id);
