@@ -156,3 +156,48 @@ describe('phase indicator', () => {
     expect(screen.getByText('Round 2 of 5')).toBeInTheDocument();
   });
 });
+
+describe('final results reflect a game-ending elimination', () => {
+  const results = (finalRound: number, reason: 'ROUND_LIMIT' | 'MAFIA_ELIMINATED', winner: 'MAFIA' | 'NON_MAFIA') => ({
+    winner,
+    reason,
+    solvedCount: 0,
+    finalRound,
+    completedAt: '2026-12-01T18:20:00Z',
+    players: [
+      { id: 'p1', role: 'DETECTIVE' as const },
+      { id: 'p2', role: 'MAFIA' as const },
+      { id: 'p3', role: 'HACKER' as const },
+      { id: 'p4', role: 'CIVILIAN' as const },
+    ],
+  });
+
+  it('round 5: names who the final vote eliminated and marks them Out', async () => {
+    const over = makeGame({
+      phase: 'GAME_OVER',
+      round: 5,
+      secondsRemaining: null,
+      players: without('p3'),
+      lastRound: { round: 5, votesCast: 4, eliminatedPlayerId: 'p3', eliminationRound: true },
+      result: { winner: 'MAFIA', reason: 'ROUND_LIMIT' },
+    });
+    renderApp('/room/ABC234/result', fakeApi({ getGame: async () => over, getResults: async () => results(5, 'ROUND_LIMIT', 'MAFIA') }), SEAT);
+    expect(await screen.findByText('Final vote (round 5): Cara was voted out.')).toBeInTheDocument();
+    const cara = screen.getAllByTestId('result-player').find((li) => li.textContent?.includes('Cara'))!;
+    expect(within(cara).getByText('Out')).toBeInTheDocument();
+  });
+
+  it('says nothing about a final vote when the last round eliminated nobody', async () => {
+    const over = makeGame({
+      phase: 'GAME_OVER',
+      round: 5,
+      secondsRemaining: null,
+      lastRound: { round: 5, votesCast: 2, eliminatedPlayerId: null, eliminationRound: true },
+      result: { winner: 'MAFIA', reason: 'ROUND_LIMIT' },
+    });
+    renderApp('/room/ABC234/result', fakeApi({ getGame: async () => over, getResults: async () => results(5, 'ROUND_LIMIT', 'MAFIA') }), SEAT);
+    expect(await screen.findByTestId('winner')).toHaveTextContent('The Mafia wins');
+    expect(screen.queryByText(/Final vote/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Out')).not.toBeInTheDocument();
+  });
+});

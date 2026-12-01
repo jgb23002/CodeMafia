@@ -268,15 +268,18 @@ a {
   font-weight: var(--weight-bold);
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
-  color: var(--color-on-accent);
+  /* Plain tags (e.g. role names on the results page) sit on dark surfaces. */
+  color: var(--color-text);
 }
 
 .tag--host {
   background: var(--color-coral);
+  color: var(--color-on-accent);
 }
 
 .tag--you {
   background: var(--color-cyan);
+  color: var(--color-on-accent);
 }
 
 .lobby__actions {
