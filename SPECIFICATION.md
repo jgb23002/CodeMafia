@@ -3,41 +3,40 @@
 CSE 4095 — Agentic Programming. Team: Jiya Gorasiya, Priyanshi Sitlani,
 Gabriella Luciani and Michael Garcia.
 
+> **Approval status:** this is the final candidate rulebook for team sign-off.
+> It is approved only when all four members have recorded agreement in
+> [DECISIONS.md](docs/DECISIONS.md#required-agreement-record). Until then every rule
+> below is the implemented candidate, not an approved rule.
+
 ## Scope and implementation status
 
 Four private browser clients play a social-deduction game with coding and escape
-puzzles. Phase 1 implements PostgreSQL-backed create/join/lobby/start, frontend
-mock/live adapters and waiting UI, ten deterministic seeded challenges, durable
-match storage, migration tooling, CI and deployment/setup documentation.
-Week 12 on `jiya` implements the private role screen and authenticated `/state`
-role slice. Challenge/vote/result screens and the gameplay engine/actions remain
-later Phase 2 work. Optional AI puzzles, hints, chat and extra roles
-are outside MVP scope. See [API.md](API.md) and [DECISIONS.md](docs/DECISIONS.md).
-
-The decision document specifies complete candidate policies, including timings,
-answer retries, disconnects, votes, sabotage and win priority. All-four agreement
-remains a human acceptance gate; candidate details are not claimed approved.
+puzzles. The MVP is implemented end to end with React/TypeScript, FastAPI and
+PostgreSQL. It covers create/join/lobby/start, secret roles, a server-owned five-round
+engine (sabotage → challenges → discussion → voting → round results), ten seeded
+challenges, voting and elimination, Mafia sabotage, win resolution, final results,
+reconnect/reload and cross-browser state synchronization. Optional AI puzzles,
+hints, built-in chat, extra roles, rematches and public hosting are outside MVP scope.
+See [API.md](API.md) for HTTP contracts and [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md)
+for the requirement-by-requirement evidence.
 
 ## Identity, lobby and start
 
 A creator becomes host; three others join with the generated room code. Capacity
-is four identities, including host. Only waiting rooms accept joins. Full,
+is four identities, including the host. Only waiting rooms accept joins. Full,
 unknown and started rooms reject registration. Names are labels, not credentials.
-Independent bearer tokens authenticate players; persist only SHA-256 digests.
-A room code is never authority to read private state or act for another player.
-Retained-token resume reads the existing identity; authenticated duplicate join
-attempts return ALREADY_JOINED. Anonymous matching names remain separate identities.
+Independent bearer tokens authenticate players; only SHA-256 digests are stored.
+A room code never grants access to private state or lets anyone act for another player.
+An authenticated duplicate join returns ALREADY_JOINED. Anonymous matching names
+remain separate identities.
 
-The host starts only once with exactly four active players. The server randomly
-assigns exactly one MAFIA, DETECTIVE, HACKER and CIVILIAN, and atomically commits
-four assignments plus SABOTAGE/round 1. Host is independent of role and can be
-Mafia. The three non-Mafia roles have identical MVP powers. Lobby responses
-never contain roles, tokens or answers. Start returns only the caller's role;
-every member retrieves only their own role from the implemented `/state` endpoint.
-
-Creation, membership and start use database transactions. Join/start serialize
-on the same session row; failures cannot leave partial hosts, players or roles.
-Fresh connections make state durable across workers and process restarts.
+The host starts only once, with exactly four active players. The server randomly
+assigns exactly one MAFIA, DETECTIVE, HACKER and CIVILIAN. It atomically commits the
+four assignments plus SABOTAGE/round 1. The host is independent of role and can be
+Mafia. The three non-Mafia roles have identical MVP powers. Lobby and game responses
+never contain other players' roles, tokens or answers. Each member retrieves only
+their own role (`/state`, `/game`). Every role is revealed to room members only at
+GAME_OVER (`/results`).
 
 ## Shared state machine and round rules
 
@@ -45,62 +44,89 @@ Fresh connections make state durable across workers and process restarts.
 WAITING (round 0) -- host + exactly four --> SABOTAGE (round 1)
 SABOTAGE -> CHALLENGE -> DISCUSSION -> VOTING -> ROUND_RESULTS
 ROUND_RESULTS -- no winner, round < 5 --> SABOTAGE (round + 1)
-ROUND_RESULTS -- winner or round 5 ends --> GAME_OVER
-Any eligible winning action/resolution --> GAME_OVER
+VOTING resolution with a winner, or round 5 resolved --> GAME_OVER
+Eighth unique solve during CHALLENGE --> GAME_OVER
 ```
 
-NEXT_ROUND is not stored. GAME_OVER is terminal; only the server advances phases.
-Candidate phase windows are 15/180/60/30/10 seconds respectively, persisted as
-server deadlines. A host request cannot bypass the server's deadline. Every
-future phase/action writer must lock the same session row before validation.
+Only the server advances phases. There is no client-chosen phase, round, deadline,
+role or winner. Implemented candidate windows are **15 / 120 / 60 / 30 / 10 seconds**
+(sabotage / challenge / discussion / voting / round results). They are persisted as
+server deadlines and are configurable for demos and tests with
+`CODEMAFIA_PHASE_SECONDS` (for example `5,60,20,20,5`). The previous 180 s challenge
+proposal was replaced by the 120 s window that Gabriella's challenge engine implements.
 
-Ten predefined challenges form five fixed coding/escape pairs, one per round.
-Server-only answers use exact comparison after outer-whitespace trimming. Active
-players, including Mafia, may submit up to three attempts per challenge/round;
-wrong accepted answers remove 15s from the shared timer. Unique session/challenge
-completions prevent duplicate progress. Detailed boundary rules are in DECISIONS.md.
+**Engine model.** There is no background worker. Every authenticated game read or
+action takes the room's exclusive row lock and applies each transition whose stored
+deadline has passed. The next phase starts at the previous deadline, not at the time
+someone polled, so one late poll catches up deterministically. CHALLENGE closes early
+when both round challenges are solved; VOTING closes early when every active player
+has voted. A NEXT_ROUND phase is never stored, and GAME_OVER is terminal.
 
-Only active Mafia may sabotage: one action/round, three/match. Candidate effects
-are a 30s challenge-time reduction or hiding the escape prompt for the first 30s;
-no action is pass. Effects expire that round. Discussion happens externally.
+**Challenges.** Rounds 1–5 use pairs CM01/02 … CM09/10. Answers are trimmed, then
+compared exactly (case-sensitive) with server-only keys; submitted code is never
+executed. Active players, including the Mafia, get three attempts per challenge. A
+wrong answer removes 15 s from the shared challenge deadline, never earlier than now.
+A challenge counts once per match. The eighth unique solve ends the match immediately.
 
-Rounds 1–2 record suspicion votes without elimination. Rounds 3–5 eliminate one
-candidate only with floor(all active players/2)+1 votes: 3 of 4, 2 of 3, 2 of 2.
-Ties/insufficient votes eliminate nobody. One immutable vote per voter/round;
-no self-voting; missing votes abstain at deadline. Eliminated players cannot
-answer, vote or sabotage. Disconnects do not pause timers or remove identities.
+**Sabotage.** Only the active Mafia may sabotage during SABOTAGE: one action per round,
+three per match. Doing nothing is a pass. REDUCE_TIME removes 30 s from that round's
+challenge window (never below 15 s). HIDE_CLUE masks the escape prompt for the first
+30 s of that round's CHALLENGE. Effects never carry over. While SABOTAGE is open, nobody
+else can tell whether the Mafia acted.
+
+**Discussion** happens on the team's own voice/video call; there is no built-in chat.
+
+**Voting.** One immutable vote per active player per round. Self-votes, votes for
+eliminated or unknown players, and replacements are rejected. Missing votes abstain.
+Rounds 1–2 record suspicion votes without elimination. Rounds 3–5 eliminate one player
+only with floor(active/2)+1 votes (3 of 4, 2 of 3, 2 of 2). Ties or insufficient votes
+eliminate nobody. Individual votes are never published, only counts. Eliminated players
+stay in the room as spectators and cannot answer, vote or sabotage.
 
 ## Wins and completed results
 
-NON_MAFIA wins at eight unique solved challenges or Mafia elimination. MAFIA
-wins when only one non-Mafia remains, or round 5 ends without a NON_MAFIA win.
-Evaluate NON_MAFIA first when conditions coincide. Eligible wins end play
-immediately and atomically. At GAME_OVER, candidate result visibility reveals
-roles only to authenticated room members; MVP individual scores stay zero.
-Persist winner/reason/progress/round/time. MatchRepository supplies durable
-internal result storage; gameplay resolution/public result APIs are not Phase 1.
+NON_MAFIA wins at eight unique solves (ESCAPED) or when the Mafia is voted out
+(MAFIA_ELIMINATED). MAFIA wins when at most one non-Mafia player remains active
+(MAFIA_PARITY), or when round 5 resolves without a NON_MAFIA win (ROUND_LIMIT).
+NON_MAFIA conditions are evaluated first. Winner, reason, solved count, final round and
+completion time are stored in the same transaction that sets GAME_OVER. MVP individual
+scores are zero.
+
+## Reconnect, synchronization and stale clients
+
+- **One timeline for every browser.** All clients poll `GET /game` (1 s) and receive the
+  same phase, round, deadline and `state_version`. Each client gets only its own role.
+- **Reload** keeps the tab's seat (sessionStorage) and resumes the current phase without
+  registering again.
+- **Closed tab / crash.** The browser also remembers up to four recent seats
+  (localStorage). The home page offers "Rejoin as …", an explicit choice that never
+  registers a new player. Leaving a room removes it from the list.
+- **Disconnects** never pause timers or remove seats. The roster shows players who have
+  not polled for 10 s as "Reconnecting…". Their missing actions are passes/abstentions.
+- **Outdated state cannot win.** Every action carries the round the client is showing.
+  The server rejects a mismatch with 409 STALE_STATE, and phase/eligibility are always
+  re-checked under the room lock. The client never replaces a snapshot with an older
+  `state_version`, and it resyncs after any stale or phase error.
 
 ## Frontend, errors and security
 
-React/TypeScript renders safe server state and never assigns roles, validates
-private answers, declares winners or advances official state locally. It sends
-credentials only in Authorization headers, retains each tab's seat on refresh,
-and renders names as plain text. Mock mode remains available independently.
+The React UI renders server state. It never assigns roles, checks answers, counts votes,
+advances phases or declares winners. Credentials travel only in Authorization headers
+and are never put in URLs. Names render as plain text. Mock mode
+(`VITE_USE_MOCK_API=true`) mirrors the server engine for offline demos; its data is
+client-visible and is not a security boundary.
 
-The shared error envelope is `{ "error": { "code": "...", "message": "...",
-"details": {} } }`; field validation reports locations/types without input.
-Keep secrets and internal errors out of logs/DTOs. Distinguish 401/403/404/409/422,
-413 body limits, 500 failures and 503 readiness. Private responses are no-store.
-Use explicit CORS origins, parameterized SQL and HTTPS outside local development.
-No public deployment until rate limits, token expiry, backups and TLS are reviewed.
+Errors use one envelope, `{ "error": { "code", "message", "details" } }`. Validation
+reports field locations/types without echoing input. Responses distinguish 401/403/404/
+409/422, 413 body limits, 500 failures and 503 readiness. Private responses are
+`no-store`. CORS origins are explicit, SQL is parameterized, and HTTPS is required outside
+local development. There is no public deployment until rate limits, token expiry,
+backups and TLS are reviewed ([DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 ## Verification and remaining human gates
 
-Phase 1 tests cover fake-backed session contracts and real PostgreSQL constraints,
-transactions, independent-process joins, duplicate starts, rollback, persistence,
-health/CORS/errors, frontend unit coverage/build, and four-player browser flow.
-Setup/migrations/reset instructions are in [DATABASE.md](DATABASE.md); the verified
-local deployment path and public-hosting blockers are in [DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-Approval by all four teammates, independent PR review and a reviewed merge remain
-separate acceptance steps. Phase 1 verification does not claim a completed game.
+Automated evidence covers unit and real-PostgreSQL backend tests (engine timeline,
+catch-up, concurrency, voting, sabotage, every win reason, privacy), frontend unit tests,
+and two four-browser Playwright runs. See [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md).
+Still pending: approval by all four teammates, independent PR review, and the reviewed
+merge to `main`.

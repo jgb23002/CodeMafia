@@ -249,7 +249,19 @@ def test_result_write_read_and_new_connection_persistence(
     pg_service.start(host.room_code, auth(host))
     result = MatchResult(host.session_id, Winner.NON_MAFIA, WinReason.ESCAPED, 8, 1)
     repository = MatchRepository(pg_database)
+    with pg_database.connect() as connection:
+        version_before = connection.execute(
+            "SELECT state_version FROM sessions WHERE id = %s", (host.session_id,)
+        ).fetchone()["state_version"]
     repository.record_result(result)
+    with pg_database.connect() as connection:
+        row = connection.execute(
+            "SELECT state_version, phase_deadline FROM sessions WHERE id = %s",
+            (host.session_id,),
+        ).fetchone()
+    # Polling clients must see the game-over change; terminal phase has no deadline.
+    assert row["state_version"] == version_before + 1
+    assert row["phase_deadline"] is None
     stored = repository.read_result(host.session_id)
     assert isinstance(stored, StoredMatchResult)
     assert stored.session_id == result.session_id

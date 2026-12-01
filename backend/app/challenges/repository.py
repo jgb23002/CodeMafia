@@ -59,6 +59,14 @@ class ChallengeTransaction(SessionTransaction, Protocol):
         """Record a unique solve. A second solve of the same challenge is a StateConflict."""
         ...
 
+    def bump_version(self, session_id: str) -> None:
+        """Advance the room's monotonic state version. Requires the exclusive lock."""
+        ...
+
+    def clue_hidden_until(
+        self, session_id: str, round_number: int
+    ) -> datetime | None: ...
+
     def get_winner(self, session_id: str) -> str | None: ...
 
     def finish_escape(

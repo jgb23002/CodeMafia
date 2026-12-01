@@ -31,6 +31,10 @@ MAX_ATTEMPTS = 3
 TOTAL_CHALLENGES = 10
 MAX_ANSWER_LENGTH = 2000
 ESCAPE_WINNER = Winner.NON_MAFIA.value
+HIDDEN_CLUE_PROMPT = (
+    "This clue is hidden by a sabotage. It will be revealed shortly — "
+    "work on the coding challenge meanwhile."
+)
 
 
 def utc_now() -> datetime:
@@ -108,6 +112,13 @@ class ChallengeService:
             seconds_left = self._seconds_left(deadline)
             completed = tx.completed_challenges(room.session_id)
             attempts = tx.attempt_counts(room.session_id, player.player_id)
+            hidden_until = (
+                tx.clue_hidden_until(room.session_id, room.round)
+                if room.phase == Phase.CHALLENGE
+                else None
+            )
+            if hidden_until is not None and hidden_until <= self.clock():
+                hidden_until = None
             accepting = (
                 room.phase == Phase.CHALLENGE
                 and seconds_left is not None
@@ -117,7 +128,11 @@ class ChallengeService:
                 {
                     "challenge_id": challenge.challenge_id,
                     "type": challenge.kind,
-                    "prompt": challenge.prompt,
+                    "prompt": (
+                        HIDDEN_CLUE_PROMPT
+                        if hidden_until is not None and challenge.kind == "ESCAPE"
+                        else challenge.prompt
+                    ),
                     "status": (
                         "SOLVED"
                         if challenge.challenge_id in completed
@@ -141,6 +156,7 @@ class ChallengeService:
                 "deadline": deadline.isoformat() if deadline else None,
                 "seconds_remaining": seconds_left,
                 "challenges": challenges,
+                "clue_hidden_until": hidden_until.isoformat() if hidden_until else None,
                 "winner": (
                     tx.get_winner(room.session_id)
                     if room.phase == Phase.GAME_OVER
@@ -155,6 +171,7 @@ class ChallengeService:
         authorization: str | None,
         challenge_id: str,
         answer: str,
+        expected_round: int | None = None,
     ) -> dict:
         digest = bearer_hash(authorization)
         validate_code(code)
@@ -165,6 +182,12 @@ class ChallengeService:
             )
         with self._transaction() as tx:
             room, player = self._room_and_player(tx, code, digest)
+            if expected_round is not None and expected_round != room.round:
+                raise SessionError(
+                    409,
+                    "STALE_STATE",
+                    "The game has moved on. Refresh to see the current round.",
+                )
             if room.phase != Phase.CHALLENGE:
                 raise SessionError(
                     409,
@@ -206,6 +229,7 @@ class ChallengeService:
                 submitted,
                 correct,
             )
+            tx.bump_version(room.session_id)
             penalty = 0
             phase = room.phase
             winner = None

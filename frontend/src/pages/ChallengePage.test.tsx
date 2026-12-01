@@ -75,7 +75,7 @@ describe('ChallengePage', () => {
     answer(cm01, ' 12 ');
 
     expect(await within(cm01).findByText('Correct!')).toBeInTheDocument();
-    expect(api.submitAnswer).toHaveBeenCalledWith('ABC234', 'token-p1', 'CM01', '12');
+    expect(api.submitAnswer).toHaveBeenCalledWith('ABC234', 'token-p1', 'CM01', '12', 1);
     expect(within(cm01).getByText('Solved ✓')).toBeInTheDocument();
     expect(within(cm01).getByRole('textbox')).toBeDisabled();
     expect(within(cm01).getByRole('button', { name: 'Submit' })).toBeDisabled();

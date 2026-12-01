@@ -11,7 +11,7 @@ import { useSession } from '../session/SessionProvider';
 
 export function HomePage() {
   const api = useApi();
-  const { seat, setSeat } = useSession();
+  const { seat, setSeat, recentSeats, forgetRecent } = useSession();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -79,6 +79,38 @@ export function HomePage() {
             Resume my room
           </Button>
         </div>
+      )}
+
+      {recentSeats.filter((r) => r.playerId !== seat?.playerId).length > 0 && (
+        <section className="card rejoin" aria-labelledby="rejoin-heading">
+          <h2 id="rejoin-heading">Reconnect to a game</h2>
+          <p className="card__text">Closed a tab by accident? Pick your seat to continue where the room is now.</p>
+          <ul className="rejoin__list">
+            {recentSeats
+              .filter((r) => r.playerId !== seat?.playerId)
+              .map((r) => (
+                <li key={r.playerId} className="rejoin__item">
+                  <span>
+                    {r.playerName} · room {r.roomCode}
+                  </span>
+                  <span className="rejoin__buttons">
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setSeat(r);
+                        navigate(`/room/${r.roomCode}`);
+                      }}
+                    >
+                      Rejoin as {r.playerName}
+                    </Button>
+                    <Button variant="ghost" aria-label={`Forget ${r.playerName} in room ${r.roomCode}`} onClick={() => forgetRecent(r.playerId)}>
+                      Forget
+                    </Button>
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </section>
       )}
 
       <TextField

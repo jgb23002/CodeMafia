@@ -1,12 +1,12 @@
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './layout/Layout';
 import { ChallengePage } from './pages/ChallengePage';
+import { GamePage } from './pages/GamePage';
 import { HomePage } from './pages/HomePage';
 import { LobbyPage } from './pages/LobbyPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ResultPage } from './pages/ResultPage';
 import { RolePage } from './pages/RolePage';
-import { VotePage } from './pages/VotePage';
 
 /** Opt into React Router v7 behavior now (silences upgrade warnings). Used by main.tsx and tests. */
 export const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true } as const;
@@ -20,7 +20,8 @@ export function App() {
         <Route path="room/:code" element={<LobbyPage />} />
         <Route path="room/:code/role" element={<RolePage />} />
         <Route path="room/:code/challenge" element={<ChallengePage />} />
-        <Route path="room/:code/vote" element={<VotePage />} />
+        <Route path="room/:code/play" element={<GamePage />} />
+        <Route path="room/:code/vote" element={<Navigate to="../play" relative="path" replace />} />
         <Route path="room/:code/result" element={<ResultPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
