@@ -79,7 +79,8 @@ before the demo. Everything else is logged and can wait.
    `python -m backend.app.db migrate up` and `python -m backend.app.db seed`.
 4. **Frontend:** install Node 22 LTS if `node --version` fails, then `cd frontend`, `npm ci`,
    `npx playwright install chromium`. For the automated pass also set
-   `$env:CODEMAFIA_PYTHON="..\.venv\Scripts\python.exe"`.
+   `$env:CODEMAFIA_PYTHON="C:\Users\gluci\code\CodeMafia\.venv\Scripts\python.exe"`
+   (a full path: the backend starts from the repo folder, so `..\.venv\...` points to the wrong place).
 5. **Manual pass:** backend in one window:
    `$env:CODEMAFIA_PHASE_SECONDS="8,60,20,20,6"; python -m uvicorn backend.app.main:create_app --factory`
    and frontend in another: `cd frontend; npm run dev`, then open http://localhost:5173.
