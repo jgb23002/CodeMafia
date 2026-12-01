@@ -64,8 +64,8 @@ has voted. A NEXT_ROUND phase is never stored, and GAME_OVER is terminal.
 
 **Challenges.** Rounds 1–5 use pairs CM01/02 … CM09/10. Answers are compared with
 server-only keys after normalizing both sides: capitals ignored, extra spaces ignored,
-numbers compared by value (12 = 12.0), comma lists item by item (PROPOSED by Gabriella,
-Week 14; see backend/app/challenges/matching.py). Submitted code is never executed. Active players, including the Mafia, get three attempts per challenge. A
+numbers compared by value (12 = 12.0), comma lists item by item (agreed by the team
+Dec 1, Week 14; see backend/app/challenges/matching.py). Submitted code is never executed. Active players, including the Mafia, get three attempts per challenge. A
 wrong answer removes 15 s from the shared challenge deadline, never earlier than now.
 A challenge counts once per match. The eighth unique solve ends the match immediately.
 

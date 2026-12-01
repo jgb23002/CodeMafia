@@ -254,7 +254,7 @@ rejected with 409 STALE_STATE before any attempt is recorded.
  "seconds_remaining":87,"phase":"CHALLENGE","winner":null}
 ```
 
-Implemented candidate policy (team approval still needed): the answer is
+Agreed policy (team, Dec 1): the answer is
 1–2000 characters and is compared after normalizing both sides (Week 14,
 `backend/app/challenges/matching.py`): capitals and extra spaces are ignored,
 numbers compare by value (`12` = `12.0` = `+12`), and comma lists compare item by

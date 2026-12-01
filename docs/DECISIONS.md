@@ -36,7 +36,7 @@ agreement must be recorded below by that member. No approval is inferred here.
   available simultaneously. A unique challenge can increase team progress once.
 - Active players, including Mafia, may answer. Answers are 1–2000 characters;
   compare with a server-only key after normalizing both sides (capitals and extra
-  spaces ignored, numbers by value, comma lists item by item; PROPOSED Week 14,
+  spaces ignored, numbers by value, comma lists item by item; AGREED Dec 1, Week 14,
   backend/app/challenges/matching.py; earlier candidate was case-sensitive).
   At most three attempts per player/challenge/round. A wrong accepted answer
   subtracts 15s from the shared challenge deadline, floored at database time.
