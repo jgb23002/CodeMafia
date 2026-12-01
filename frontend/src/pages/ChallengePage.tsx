@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
@@ -206,6 +206,49 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
   );
 }
 
+/** One line telling players the rules of the challenge phase. */
+export const CHALLENGE_INSTRUCTIONS =
+  'Solve both challenges before the timer runs out. Each player gets 3 tries per challenge, and every wrong answer costs the whole team 15 seconds. Capitals and extra spaces don’t matter.';
+
+const PENALTY_NOTICE_MS = 4000;
+
+/**
+ * Seconds the shared deadline just dropped within the same round (any player's
+ * wrong answer), shown briefly so everyone notices the penalty, not only the
+ * person who answered. Null when there's nothing to show.
+ */
+function usePenaltyNotice(board: ChallengeBoard | null): number | null {
+  const [lost, setLost] = useState<number | null>(null);
+  const previous = useRef<{ round: number; deadline: string | null } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const round = board?.round;
+  const deadline = board?.deadline ?? null;
+
+  useEffect(() => {
+    if (round == null) return;
+    const last = previous.current;
+    previous.current = { round, deadline };
+    if (!last || last.round !== round || !last.deadline || !deadline) return;
+    const seconds = Math.round((Date.parse(last.deadline) - Date.parse(deadline)) / 1000);
+    if (seconds < 1) return;
+    setLost(seconds);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setLost(null), PENALTY_NOTICE_MS);
+  }, [round, deadline]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return lost;
+}
+
+function PenaltyNotice({ seconds }: { seconds: number | null }) {
+  if (seconds == null) return null;
+  return (
+    <p className="penalty-notice" role="status">
+      −{seconds} s: a wrong answer cost the team time.
+    </p>
+  );
+}
+
 interface ChallengePageProps {
   /** Rendered inside the game screen, which already shows the round, timer and progress. */
   embedded?: boolean;
@@ -221,6 +264,7 @@ export function ChallengePage({ embedded = false, onChange }: ChallengePageProps
 
   const { board, error, loading, stale, replace, retry } = useChallengeBoard(code, mySeat?.playerToken);
   const secondsLeft = useCountdown(board?.secondsRemaining, board);
+  const penaltyLost = usePenaltyNotice(board);
 
   if (!mySeat) return <Navigate to={`/?code=${encodeURIComponent(code)}`} replace />;
   if (loading) return <LoadingState label="Loading challenges…" />;
@@ -256,6 +300,8 @@ export function ChallengePage({ embedded = false, onChange }: ChallengePageProps
     return (
       <div className="challenge-page challenge-page--embedded">
         {stale && <Banner>Connection lost. Showing the last known challenges while we reconnect…</Banner>}
+        <p className="challenge-instructions">{CHALLENGE_INSTRUCTIONS}</p>
+        <PenaltyNotice seconds={penaltyLost} />
         {board.clueHiddenUntil && (
           <Banner>The Mafia sabotaged this round: the escape clue is hidden for a moment.</Banner>
         )}
@@ -305,6 +351,8 @@ export function ChallengePage({ embedded = false, onChange }: ChallengePageProps
       </header>
 
       <Progress solved={board.solvedCount} target={board.escapeTarget} total={board.totalChallenges} />
+      <p className="challenge-instructions">{CHALLENGE_INSTRUCTIONS}</p>
+      <PenaltyNotice seconds={penaltyLost} />
 
       {board.phase !== 'CHALLENGE' && board.phase !== 'GAME_OVER' && (
         <p className="challenge-page__note">Challenges open during the challenge phase. Hang tight…</p>
