@@ -150,14 +150,10 @@ def test_correct_answer_counts_and_is_trimmed(challenges, game):
     assert board["challenges"][0]["status"] == "SOLVED"
 
 
-def test_answers_are_case_sensitive_per_api_contract(challenges, game):
+def test_answers_ignore_capitals_and_compare_numbers_by_value(challenges, game):
     code, players = game
-    assert (
-        challenges.answer(code, bearer(players[0]), "CM02", "hello")["correct"] is False
-    )
-    assert (
-        challenges.answer(code, bearer(players[0]), "CM02", "HELLO")["correct"] is True
-    )
+    assert challenges.answer(code, bearer(players[0]), "CM02", "hello")["correct"]
+    assert challenges.answer(code, bearer(players[1]), "CM01", " 12.0 ")["correct"]
 
 
 def test_wrong_answer_costs_fifteen_seconds_of_shared_time(challenges, game):

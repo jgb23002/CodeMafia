@@ -1,7 +1,7 @@
 """Server-owned challenge rules: serve each round's pair, check answers, track escape.
 
-Candidate policy from API.md section 6: answers are trimmed and compared exactly
-(case-sensitive), each player has three attempts per challenge, a wrong answer
+Policy from API.md section 6: answers are compared after normalizing (capitals
+ignored, numbers by value, see matching.py), each player has three attempts per challenge, a wrong answer
 takes 15 seconds off the round's shared deadline, and eight unique solves end the
 match with a NON_MAFIA escape. Answer keys and submitted answers are never returned.
 """
@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from backend.app.db.seeds import answer_matches
 from backend.app.matches import ESCAPE_TARGET, Winner
 from backend.app.sessions.repository import (
     Phase,
@@ -23,6 +22,7 @@ from backend.app.sessions.repository import (
 )
 from backend.app.sessions.service import SessionError, bearer_hash, validate_code
 
+from .matching import answer_matches
 from .repository import ChallengeRecord, ChallengeRepository, ChallengeTransaction
 
 CHALLENGE_SECONDS = 120

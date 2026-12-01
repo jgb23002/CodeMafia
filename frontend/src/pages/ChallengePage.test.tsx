@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
 import type { AnswerResult, ChallengeBoard } from '../api/types';
 import { SEAT, fakeApi, makeBoard, renderApp } from '../test/renderApp';
-import { formatClock } from './ChallengePage';
+import { CHALLENGE_INSTRUCTIONS, formatClock } from './ChallengePage';
 
 const PAGE = '/room/ABC234/challenge';
 
@@ -163,6 +163,43 @@ describe('ChallengePage', () => {
     await advance(3000);
     expect(screen.getByText('1 / 10 solved — 8 to escape')).toBeInTheDocument();
     expect(getChallenges).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains the rules of the challenge phase', async () => {
+    renderApp(PAGE, fakeApi({ getChallenges: async () => makeBoard() }), SEAT);
+    expect(await screen.findByText(CHALLENGE_INSTRUCTIONS)).toBeInTheDocument();
+    expect(CHALLENGE_INSTRUCTIONS).toContain('3 tries');
+    expect(CHALLENGE_INSTRUCTIONS).toContain('15 seconds');
+  });
+
+  it('tells everyone when a teammate’s wrong answer cuts the shared timer', async () => {
+    vi.useFakeTimers();
+    const getChallenges = vi
+      .fn<() => Promise<ChallengeBoard>>()
+      .mockResolvedValueOnce(makeBoard())
+      .mockResolvedValue(makeBoard({ deadline: '2026-11-19T18:29:45+00:00', secondsRemaining: 102 }));
+    renderApp(PAGE, fakeApi({ getChallenges }), SEAT);
+    await advance();
+    expect(screen.queryByText(/cost the team time/)).not.toBeInTheDocument();
+
+    await advance(3000);
+    expect(screen.getByText('−15 s: a wrong answer cost the team time.')).toBeInTheDocument();
+
+    await advance(4000);
+    expect(screen.queryByText(/cost the team time/)).not.toBeInTheDocument();
+  });
+
+  it('does not show a penalty when a new round starts with a different timer', async () => {
+    vi.useFakeTimers();
+    const getChallenges = vi
+      .fn<() => Promise<ChallengeBoard>>()
+      .mockResolvedValueOnce(makeBoard())
+      .mockResolvedValue(makeBoard({ round: 2, deadline: '2026-11-19T18:20:00+00:00' }));
+    renderApp(PAGE, fakeApi({ getChallenges }), SEAT);
+    await advance();
+    await advance(3000);
+    expect(screen.getByText('Round 2 of 5')).toBeInTheDocument();
+    expect(screen.queryByText(/cost the team time/)).not.toBeInTheDocument();
   });
 
   it('shows the escape banner with a link to the results when the team wins', async () => {

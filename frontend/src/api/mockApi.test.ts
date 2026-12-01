@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './errors';
-import { SEEDED_CODES, createMockApi } from './mockApi';
+import { SEEDED_CODES, canonicalAnswer, createMockApi } from './mockApi';
 import type { GameApi, JoinResult } from './types';
 
 async function errorCode(promise: Promise<unknown>): Promise<string> {
@@ -253,10 +253,22 @@ describe('mockApi challenges', () => {
     expect((await api.getChallenges(code, host.playerToken)).secondsRemaining).toBe(105);
   });
 
-  it('answers are trimmed but case-sensitive', async () => {
-    const { api, host, code } = await startedRoom();
-    expect((await api.submitAnswer(code, host.playerToken, 'CM02', 'hello')).correct).toBe(false);
-    expect((await api.submitAnswer(code, host.playerToken, 'CM02', '  HELLO  ')).correct).toBe(true);
+  it('answers ignore capitals and spacing, and numbers compare by value', async () => {
+    const { api, players, code } = await startedRoom();
+    const [p1, p2] = players;
+    expect((await api.submitAnswer(code, p1!.playerToken, 'CM02', '  hello  ')).correct).toBe(true);
+    expect((await api.submitAnswer(code, p2!.playerToken, 'CM01', '12.0')).correct).toBe(true);
+  });
+
+  it('canonicalAnswer matches the backend rule', () => {
+    expect(canonicalAnswer(' Hello   World ')).toBe('hello world');
+    expect(canonicalAnswer('+012')).toBe('12');
+    expect(canonicalAnswer('2.50')).toBe('2.5');
+    expect(canonicalAnswer('-0')).toBe('0');
+    expect(canonicalAnswer('.5')).toBe('0.5');
+    expect(canonicalAnswer('1, 2, 4')).toBe('1,2,4');
+    expect(canonicalAnswer('1e1')).toBe('1e1');
+    expect(canonicalAnswer('4,2,1')).not.toBe(canonicalAnswer('1,2,4'));
   });
 
   it('allows 3 tries per player per challenge', async () => {
