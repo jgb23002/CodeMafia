@@ -8,7 +8,15 @@ CODEMAFIA_TEST_DATABASE_URL. No engine behaviour is changed here.
 import pytest
 
 from backend.app.game.rules import elimination_threshold, resolve_votes
-from backend.app.matches import MatchOutcome, Winner, WinReason, evaluate_winner
+from backend.app.matches import (
+    MatchOutcome,
+    MatchRepository,
+    Winner,
+    WinReason,
+    evaluate_winner,
+)
+from backend.app.results import ResultsService
+from backend.app.sessions.postgres import PostgresRepository
 from backend.tests import test_game_engine as engine_tests
 from backend.tests.test_game_engine import bearer, error_of, to_phase
 
@@ -153,6 +161,15 @@ def test_three_of_four_eliminates_a_player(game, round_number):
         # never a round 6). The Mafia survived, so it wins on the round limit.
         assert (snap.phase.value, snap.round) == ("GAME_OVER", 5)
         assert snap.result.reason == WinReason.ROUND_LIMIT
+        # The final results reflect the round-5 resolution.
+        results = ResultsService(
+            PostgresRepository(game.db), MatchRepository(game.db)
+        ).results(game.code, bearer(target))
+        assert (results.winner, results.reason, results.final_round) == (
+            Winner.MAFIA,
+            WinReason.ROUND_LIMIT,
+            5,
+        )
     else:
         assert (snap.phase.value, snap.round) == ("ROUND_RESULTS", round_number)
 
@@ -216,3 +233,27 @@ def test_voting_out_the_mafia_ends_the_game_that_round(game, round_number):
     snap = game.snap()
     assert (snap.phase.value, snap.round) == ("GAME_OVER", round_number)
     assert snap.result.reason == WinReason.MAFIA_ELIMINATED
+
+
+@pytest.mark.parametrize("first_round", [3, 4])
+def test_four_to_three_to_two_players_ends_at_mafia_parity(game, first_round):
+    """Two non-Mafia eliminations in a row: 4 -> 3 active, then 3 -> 2 ends the game.
+
+    Starting at round 4, the second elimination is in the final round: parity
+    is checked before the round limit, so the reason is MAFIA_PARITY.
+    """
+    first, second, third = game.town
+    to_phase(game, "VOTING", first_round)
+    cast(game, first_round, [(second, first), (third, first), (game.mafia, first)])
+    snap = finish_voting(game, first_round)
+    assert sum(p.is_active for p in snap.players) == 3
+    to_phase(game, "VOTING", first_round + 1)
+    assert game.snap(second).voting.threshold == 2
+    cast(game, first_round + 1, [(game.mafia, second), (third, second)])
+    snap = finish_voting(game, first_round + 1)
+    assert sum(p.is_active for p in snap.players) == 2
+    assert (snap.phase.value, snap.round) == ("GAME_OVER", first_round + 1)
+    assert (snap.result.winner, snap.result.reason) == (
+        Winner.MAFIA,
+        WinReason.MAFIA_PARITY,
+    )
