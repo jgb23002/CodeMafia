@@ -7,6 +7,7 @@ import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
+import { PhaseTrack } from '../components/game/PhaseTrack';
 import { useGame } from '../hooks/useGame';
 import { useMutation } from '../hooks/useMutation';
 import { normalizeCode } from '../lib/validation';
@@ -74,6 +75,7 @@ export function GamePage() {
     <div className="game">
       {stale && <Banner>Connection lost. Showing the last known game state while we reconnect…</Banner>}
       <GameHeader game={game} />
+      <PhaseTrack phase={game.phase} />
       {!game.me.isActive && (
         <Banner>You were voted out. You can keep watching, but you can’t answer, vote or sabotage.</Banner>
       )}
@@ -126,6 +128,7 @@ function GameHeader({ game }: { game: GameSnapshot }) {
         >
           {showRole ? `You are the ${ROLE_NAMES[game.me.role]}` : 'Show my role'}
         </button>
+        {!game.me.isActive && <span className="tag tag--out">Eliminated · spectating</span>}
       </div>
     </header>
   );
@@ -222,13 +225,19 @@ function SabotagePanel({ game, code, token, onChange }: PanelProps) {
 function VotingPanel({ game, code, token, onChange }: PanelProps) {
   const api = useApi();
   const [choice, setChoice] = useState<string>('');
+  // Two steps: "Cast vote" asks for confirmation, because votes are final.
+  const [confirming, setConfirming] = useState(false);
   const vote = useMutation((candidate: string) => api.castVote(code, token, game.round, candidate));
   const voting = game.voting;
   const candidates = game.players.filter((p) => p.isActive && p.id !== game.me.id);
   const nameOf = (id: string | null) => game.players.find((p) => p.id === id)?.name ?? 'someone';
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
+    if (choice) setConfirming(true);
+  }
+
+  async function confirm() {
     if (!choice || vote.pending) return;
     const result = await vote.run(choice);
     if (result.ok || !result.error.isTerminal) onChange();
@@ -247,10 +256,26 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
           {voting.votesCast} of {voting.eligibleVoters} votes in
         </p>
       )}
-      {!game.me.isActive ? null : voting?.hasVoted ? (
+      {!game.me.isActive ? (
+        <p>You’ve been eliminated, so you can’t vote. Watch how the others decide.</p>
+      ) : voting?.hasVoted ? (
         <p role="status" className="challenge-feedback challenge-feedback--correct">
-          You voted for {nameOf(voting.myVote)}. Votes are final.
+          Vote locked in. You voted for {nameOf(voting.myVote)}. Votes are final.
         </p>
+      ) : confirming ? (
+        <div className="vote-confirm">
+          <p>
+            Vote for <strong>{nameOf(choice)}</strong>? You can’t change your vote this round.
+          </p>
+          <div className="sabotage-actions">
+            <Button loading={vote.pending} loadingText="Voting…" onClick={() => void confirm()}>
+              Confirm vote
+            </Button>
+            <Button variant="ghost" disabled={vote.pending} onClick={() => setConfirming(false)}>
+              Change
+            </Button>
+          </div>
+        </div>
       ) : (
         <form onSubmit={submit} className="vote-form">
           <fieldset>
@@ -268,7 +293,7 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
               </label>
             ))}
           </fieldset>
-          <Button type="submit" disabled={!choice} loading={vote.pending} loadingText="Voting…">
+          <Button type="submit" disabled={!choice}>
             Cast vote
           </Button>
         </form>
@@ -282,9 +307,22 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
   );
 }
 
+/** Display only: the server decides eliminations (strict majority of all active players). */
+function majorityOf(activeCount: number): number {
+  return Math.floor(activeCount / 2) + 1;
+}
+
+/** Why nobody was eliminated, from public numbers only (never who voted for whom). */
+function noEliminationReason(votesCast: number, active: number): string {
+  if (votesCast === 0) return 'Nobody voted this round.';
+  return `Nobody got the ${majorityOf(active)} of ${active} votes needed: the vote was split or too few players voted.`;
+}
+
 function RoundResultsPanel({ game }: { game: GameSnapshot }) {
   const outcome = game.lastRound;
   const eliminated = game.players.find((p) => p.id === outcome?.eliminatedPlayerId);
+  // Nobody left the game this round, so today's active count is the count at the vote.
+  const active = game.players.filter((p) => p.isActive).length;
   return (
     <section className="phase-panel" aria-labelledby="round-results-heading">
       <h2 id="round-results-heading">Round {outcome?.round ?? game.round} results</h2>
@@ -295,6 +333,10 @@ function RoundResultsPanel({ game }: { game: GameSnapshot }) {
             ? 'Nobody reached a majority. Nobody was eliminated.'
             : 'Suspicion vote recorded. Nobody is eliminated in rounds 1 and 2.'}
       </p>
+      {eliminated?.id === game.me.id && <p>That’s you. You can keep watching as a spectator.</p>}
+      {!eliminated && outcome?.eliminationRound && (
+        <p>{noEliminationReason(outcome.votesCast, active)}</p>
+      )}
       <p className="field__hint">
         {outcome?.votesCast ?? 0} vote(s) cast · {game.solvedCount} of 10 challenges solved. The next round starts when
         the timer ends.

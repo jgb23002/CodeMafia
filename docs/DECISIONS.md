@@ -35,7 +35,9 @@ agreement must be recorded below by that member. No approval is inferred here.
 - Use challenge pair CM01/02 in round 1 through CM09/10 in round 5. Both are
   available simultaneously. A unique challenge can increase team progress once.
 - Active players, including Mafia, may answer. Answers are 1–2000 characters;
-  trim outer whitespace, then compare case-sensitively with a server-only key.
+  compare with a server-only key after normalizing both sides (capitals and extra
+  spaces ignored, numbers by value, comma lists item by item; AGREED Dec 1, Week 14,
+  backend/app/challenges/matching.py; earlier candidate was case-sensitive).
   At most three attempts per player/challenge/round. A wrong accepted answer
   subtracts 15s from the shared challenge deadline, floored at database time.
   Solving both challenges closes CHALLENGE early; otherwise wait for its deadline.

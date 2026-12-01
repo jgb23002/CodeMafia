@@ -8,6 +8,7 @@ import { SessionProvider } from './session/SessionProvider';
 import './styles/tokens.css';
 import './styles/global.css';
 import './styles/components.css';
+import './styles/game.css';
 
 const api = createApiFromEnv();
 

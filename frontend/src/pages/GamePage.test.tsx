@@ -59,6 +59,7 @@ describe('GamePage', () => {
     expect(screen.getAllByRole('radio')).toHaveLength(3);
     fireEvent.click(screen.getByLabelText('Cara'));
     fireEvent.click(screen.getByRole('button', { name: 'Cast vote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm vote' }));
     await waitFor(() => expect(api.castVote).toHaveBeenCalledWith('ABC234', 'token-p1', 3, 'p3'));
   });
 
@@ -77,6 +78,7 @@ describe('GamePage', () => {
     renderApp(PAGE, api, SEAT);
     fireEvent.click(await screen.findByLabelText('Bob'));
     fireEvent.click(screen.getByRole('button', { name: 'Cast vote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm vote' }));
     expect(await screen.findByTestId('game-phase')).toHaveTextContent('Round results');
     expect(screen.getByText(/Suspicion vote recorded/)).toBeInTheDocument();
   });

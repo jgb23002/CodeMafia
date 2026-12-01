@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './errors';
-import { SEEDED_CODES, createMockApi } from './mockApi';
+import { SEEDED_CODES, canonicalAnswer, createMockApi } from './mockApi';
 import type { GameApi, JoinResult } from './types';
 
 async function errorCode(promise: Promise<unknown>): Promise<string> {
@@ -253,10 +253,22 @@ describe('mockApi challenges', () => {
     expect((await api.getChallenges(code, host.playerToken)).secondsRemaining).toBe(105);
   });
 
-  it('answers are trimmed but case-sensitive', async () => {
-    const { api, host, code } = await startedRoom();
-    expect((await api.submitAnswer(code, host.playerToken, 'CM02', 'hello')).correct).toBe(false);
-    expect((await api.submitAnswer(code, host.playerToken, 'CM02', '  HELLO  ')).correct).toBe(true);
+  it('answers ignore capitals and spacing, and numbers compare by value', async () => {
+    const { api, players, code } = await startedRoom();
+    const [p1, p2] = players;
+    expect((await api.submitAnswer(code, p1!.playerToken, 'CM02', '  hello  ')).correct).toBe(true);
+    expect((await api.submitAnswer(code, p2!.playerToken, 'CM01', '12.0')).correct).toBe(true);
+  });
+
+  it('canonicalAnswer matches the backend rule', () => {
+    expect(canonicalAnswer(' Hello   World ')).toBe('hello world');
+    expect(canonicalAnswer('+012')).toBe('12');
+    expect(canonicalAnswer('2.50')).toBe('2.5');
+    expect(canonicalAnswer('-0')).toBe('0');
+    expect(canonicalAnswer('.5')).toBe('0.5');
+    expect(canonicalAnswer('1, 2, 4')).toBe('1,2,4');
+    expect(canonicalAnswer('1e1')).toBe('1e1');
+    expect(canonicalAnswer('4,2,1')).not.toBe(canonicalAnswer('1,2,4'));
   });
 
   it('allows 3 tries per player per challenge', async () => {
@@ -382,5 +394,30 @@ describe('mockApi round engine', () => {
   it('results are unavailable before the game ends', async () => {
     const g = await game();
     expect(await errorCode(g.api.getResults(g.code, g.host.playerToken))).toBe('GAME_NOT_OVER');
+  });
+
+  it('bots vote by themselves during VOTING so one tab can play (VITE_MOCK_BOTS)', async () => {
+    vi.useFakeTimers();
+    let clock = Date.parse('2026-11-30T18:00:00Z');
+    const api = createMockApi({ latencyMs: 0, bots: true, botIntervalMs: 100, now: () => clock });
+    const host = await api.createRoom('Alice');
+    await vi.advanceTimersByTimeAsync(300);
+    await api.startGame(host.roomCode, host.playerToken);
+    // random() = 0: each round's shared suspect is the first active player (Alice), and
+    // every bot follows it. Set before walking, because bots vote on the first VOTING fetch.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const snap = () => api.getGame(host.roomCode, host.playerToken);
+    for (let i = 0; i < 40; i++) {
+      const s = await snap();
+      if (s.phase === 'VOTING' && s.round === 3) break;
+      clock += (s.secondsRemaining ?? 0) * 1000;
+    }
+    expect((await snap()).voting).toMatchObject({ votesCast: 3, hasVoted: false });
+    clock += 30_000;
+    const after = await snap();
+    expect(after.lastRound).toMatchObject({ round: 3, votesCast: 3, eliminatedPlayerId: host.playerId });
+    expect(after.me.isActive).toBe(false);
+    // Bots never poll, but they still show as connected.
+    expect(after.players.filter((p) => p.id !== host.playerId).every((p) => p.connected)).toBe(true);
   });
 });

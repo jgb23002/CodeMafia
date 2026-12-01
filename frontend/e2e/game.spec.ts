@@ -108,6 +108,7 @@ test('four browsers play a synchronized first round with reload, reconnect and s
       const choice = page === target ? 'Host' : 'Guest 3';
       await page.getByLabel(choice, { exact: true }).check();
       await page.getByRole('button', { name: 'Cast vote' }).click();
+      await page.getByRole('button', { name: 'Confirm vote' }).click();
       if (page !== pages[3]) await expect(page.getByText(`You voted for ${choice}`)).toBeVisible();
     }
     for (const page of pages) {

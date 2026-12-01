@@ -31,7 +31,7 @@ import { GENERATED_CODE_ALPHABET, ROOM_CODE_LENGTH } from '../lib/validation';
  * -> DISCUSSION -> VOTING -> ROUND_RESULTS for five rounds on server-style deadlines.
  * Like the server, only getGame/castVote/sabotage apply due phase changes; the
  * challenge endpoints never advance phases. Same challenge rules as the backend:
- * trimmed, case-sensitive answers; 3 tries per player per challenge; a wrong answer
+ * answers ignore capitals and compare numbers by value; 3 tries per player per challenge; a wrong answer
  * takes 15 s off the shared timer; a challenge counts once; 8 of 10 solves escapes.
  */
 
@@ -119,6 +119,8 @@ interface MockGame {
 
 interface MockPlayer extends Player {
   token: string;
+  /** Added by the bot timer (VITE_MOCK_BOTS); bots also vote on their own. */
+  isBot?: boolean;
 }
 
 interface MockRoom {
@@ -172,6 +174,32 @@ function seededRooms(): MockState {
       expiresAt: new Date(0).toISOString(),
     },
   };
+}
+
+/**
+ * Same answer rule as the backend (backend/app/challenges/matching.py): trim and
+ * collapse spaces, ignore capitals, compare numbers by value (12 = 12.0 = +12 = 012),
+ * and compare comma lists item by item (1, 2, 4 = 1,2,4).
+ */
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+function canonicalNumber(text: string): string | null {
+  if (!NUMBER.test(text)) return null;
+  const sign = text.startsWith('-') ? '-' : '';
+  const [whole = '', fraction = ''] = text.replace(/^[+-]/, '').split('.');
+  const integer = whole.replace(/^0+/, '') || '0';
+  const decimals = fraction.replace(/0+$/, '');
+  const value = decimals ? `${integer}.${decimals}` : integer;
+  return value === '0' ? '0' : sign + value;
+}
+
+function canonicalItem(text: string): string {
+  const collapsed = text.trim().split(/\s+/).join(' ');
+  return canonicalNumber(collapsed) ?? collapsed.toLowerCase();
+}
+
+export function canonicalAnswer(text: string): string {
+  return text.trim().split(',').map(canonicalItem).join(',');
 }
 
 function fail(code: ApiErrorCode): never {
@@ -424,6 +452,26 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
     }
   }
 
+  /**
+   * Mock only (VITE_MOCK_BOTS): bots that haven't voted yet vote now, mostly for
+   * one shared suspect, so a single tab can play through eliminations.
+   */
+  function botsVote(room: MockRoom, game: MockGame): void {
+    if (game.phase !== 'VOTING') return;
+    const votes = (game.votes[game.round] ??= {});
+    const active = room.players.filter((p) => p.isActive);
+    const waiting = active.filter((p) => p.isBot && !votes[p.id]);
+    if (waiting.length === 0) return;
+    const suspect = active[Math.floor(Math.random() * active.length)]!;
+    for (const bot of waiting) {
+      const others = active.filter((p) => p.id !== bot.id);
+      const pick = suspect.id !== bot.id && Math.random() < 0.75 ? suspect : others[Math.floor(Math.random() * others.length)]!;
+      votes[bot.id] = pick.id;
+    }
+    game.version++;
+    advance(room, game);
+  }
+
   function clueHiddenUntil(game: MockGame): number | null {
     if (game.phase !== 'CHALLENGE' || game.sabotage[game.round] !== 'HIDE_CLUE') return null;
     const until = game.phaseStartedAt + 30_000;
@@ -524,7 +572,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         if (!room) return false;
         applyExpiry(room);
         if (room.status !== 'waiting' || room.players.length >= MAX_PLAYERS) return false;
-        addPlayer(room, BOT_NAMES[next++ % BOT_NAMES.length]!);
+        addPlayer(room, BOT_NAMES[next++ % BOT_NAMES.length]!).isBot = true;
         return room.players.length < MAX_PLAYERS;
       });
       if (!keepGoing) clearInterval(timer);
@@ -658,7 +706,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         game.attempts[key] = used + 1;
         game.version++;
 
-        const correct = submitted === challenge.answer;
+        const correct = canonicalAnswer(submitted) === canonicalAnswer(challenge.answer);
         let penaltySeconds = 0;
         if (correct) {
           game.solved.push(challenge.id);
@@ -688,6 +736,11 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         const { room, player } = authorize(state, code, token);
         const game = gameFor(room);
         advance(room, game);
+        if (bots) {
+          botsVote(room, game);
+          // Bots never poll; count them as connected so the roster doesn't say "Reconnecting…".
+          for (const bot of room.players) if (bot.isBot) game.lastSeen[bot.id] = now();
+        }
         game.lastSeen[player.id] = now();
         return toSnapshot(room, game, player);
       });

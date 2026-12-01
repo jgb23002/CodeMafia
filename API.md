@@ -254,8 +254,11 @@ rejected with 409 STALE_STATE before any attempt is recorded.
  "seconds_remaining":87,"phase":"CHALLENGE","winner":null}
 ```
 
-Implemented candidate policy (team approval still needed): the answer is
-trimmed and compared exactly (case-sensitive), 1–2000 characters; at most three
+Agreed policy (team, Dec 1): the answer is
+1–2000 characters and is compared after normalizing both sides (Week 14,
+`backend/app/challenges/matching.py`): capitals and extra spaces are ignored,
+numbers compare by value (`12` = `12.0` = `+12`), and comma lists compare item by
+item (`1, 2, 4` = `1,2,4`); at most three
 attempts per player per challenge; a wrong answer subtracts 15 seconds from the
 round's shared deadline, never earlier than now; a challenge is completed at most
 once per match; the eighth unique solve stores a NON_MAFIA result and moves the
