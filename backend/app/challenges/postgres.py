@@ -1,11 +1,12 @@
 """PostgreSQL challenge adapter, layered on the session adapter's room/player queries."""
 
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 
 from backend.app.database import Database
+from backend.app.game.rules import HIDE_CLUE_SECONDS
 from backend.app.matches import Winner, WinReason
 from backend.app.sessions.postgres import PostgresTransaction
 from backend.app.sessions.repository import RepositoryError, StateConflict
@@ -76,7 +77,7 @@ class PostgresChallengeTransaction(PostgresTransaction):
             "SELECT deadline FROM challenge_timers WHERE session_id = %s AND round = %s",
             (session_id, round_number),
         ).fetchone()
-        return row["deadline"] if row else None
+        return row["deadline"].astimezone(UTC) if row else None
 
     def set_deadline(
         self, session_id: str, round_number: int, deadline: datetime
@@ -118,6 +119,29 @@ class PostgresChallengeTransaction(PostgresTransaction):
         if row is None:
             raise StateConflict()
 
+    def bump_version(self, session_id: str) -> None:
+        """Advance the monotonic state version so clients can discard older snapshots."""
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            "UPDATE sessions SET state_version = state_version + 1 WHERE id = %s",
+            (session_id,),
+        )
+
+    def clue_hidden_until(self, session_id: str, round_number: int) -> datetime | None:
+        """End of this round's HIDE_CLUE sabotage window during CHALLENGE, if any."""
+        row = self.connection.execute(
+            """SELECT s.phase_started_at FROM sessions s
+               JOIN sabotage_actions a
+                 ON a.session_id = s.id AND a.round = s.round AND a.action = 'HIDE_CLUE'
+               WHERE s.id = %s AND s.round = %s AND s.phase = 'CHALLENGE'""",
+            (session_id, round_number),
+        ).fetchone()
+        if row is None or row["phase_started_at"] is None:
+            return None
+        return row["phase_started_at"].astimezone(UTC) + timedelta(
+            seconds=HIDE_CLUE_SECONDS
+        )
+
     def get_winner(self, session_id: str) -> str | None:
         row = self.connection.execute(
             "SELECT winner FROM results WHERE session_id = %s", (session_id,)
@@ -130,7 +154,9 @@ class PostgresChallengeTransaction(PostgresTransaction):
         self._require_exclusive(session_id)
         updated = self.connection.execute(
             """UPDATE sessions
-               SET phase = 'GAME_OVER', status = 'finished', completed_at = now()
+               SET phase = 'GAME_OVER', status = 'finished', completed_at = now(),
+                   phase_started_at = now(), phase_deadline = NULL,
+                   state_version = state_version + 1
                WHERE id = %s AND status = 'active' AND round = %s
                RETURNING id""",
             (session_id, rounds_played),

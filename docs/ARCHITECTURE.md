@@ -4,13 +4,19 @@
 flowchart LR
     Browser[React + TypeScript] -->|JSON + Bearer token| API[FastAPI app factory]
     API --> Sessions[Session router + service]
-    Sessions --> Adapter[PostgresRepository]
+    API --> Game[Round engine: /game, /votes, /sabotage]
+    API --> Challenges[Challenges + answers]
+    API --> ResultsAPI[Results]
+    Sessions --> Adapter[PostgreSQL adapters]
+    Game --> Adapter
+    Challenges --> Adapter
+    ResultsAPI --> Adapter
     Adapter --> DB[(PostgreSQL 16)]
     Seeds[Versioned challenge seeds] --> DB
     Results[Internal MatchRepository] --> DB
 ```
 
-The server owns identity, roles, phase, round and future win decisions. React
+The server owns identity, roles, phase, round, deadlines, votes, sabotage and win decisions. React
 renders authorized state. PostgreSQL persists identities, assignments, challenge
 content and match records across processes. No production in-memory fallback.
 
@@ -26,7 +32,9 @@ content and match records across processes. No production in-memory fallback.
 | backend/app/db | Checksummed migrations and deterministic immutable seed commands |
 | backend/migrations | Forward and reverse PostgreSQL schema |
 | backend/data | Ten server-only challenge definitions/answer keys |
-| backend/app/matches.py | Atomic internal result write/read |
+| backend/app/game | Round engine (lazy deadline catch-up under the room lock), synchronized snapshot, votes, sabotage |
+| backend/app/challenges | Round challenge board, answer checking, shared challenge timer |
+| backend/app/matches.py, results.py, sabotage.py | Win evaluation, result storage/API, sabotage validation |
 | backend/tests | Unit, real PostgreSQL, concurrency, persistence and application tests |
 | .github/workflows | Backend, frontend and four-player integration CI |
 
@@ -49,7 +57,15 @@ The browser holds a private bearer token per tab. Room codes never authenticate.
 Answer keys stay under backend/data and out of safe queries, DTOs and OpenAPI.
 
 Week 12 adds caller-private role retrieval through /state and a live reveal/hide
-screen. It queries only the authenticated player’s assignment; real role data is
-never stored in shared browser storage. Full gameplay state, timers, answers,
-voting, sabotage and public results remain planned Phase 2 endpoints. The database schema is foundation, not evidence
-that those endpoints or the resolution engine already exist.
+screen. Real role data is never stored in shared browser storage.
+
+## Round engine and synchronization (Week 13)
+
+`GameService` has no background worker. Every `/game` read, vote or sabotage locks
+the session row FOR UPDATE and applies every transition whose persisted deadline has
+passed. Each new phase starts at the previous deadline, so all browsers share one
+timeline, however irregularly they poll. Each change increments `sessions.state_version`.
+Clients render only snapshots with a non-decreasing version and send their visible
+round with every action, so the server rejects stale actions (409 STALE_STATE).
+Presence is a throttled `last_seen_at` heartbeat written on `/game` polls. The frontend
+polls `/game` every second in `useGame` and renders `GamePage` by phase.

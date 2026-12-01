@@ -6,6 +6,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from backend.app.game.rules import PhaseTimings
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -15,6 +17,7 @@ class Settings:
         "http://127.0.0.1:5173",
     )
     max_body_bytes: int = 16384
+    phase_timings: PhaseTimings = field(default_factory=PhaseTimings)
 
     def __post_init__(self):
         if not self.database_url:
@@ -40,4 +43,5 @@ class Settings:
                 if origin.strip()
             ),
             max_body_bytes=int(os.environ.get("CODEMAFIA_MAX_BODY_BYTES", "16384")),
+            phase_timings=PhaseTimings.from_env(),
         )

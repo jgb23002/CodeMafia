@@ -1,0 +1,267 @@
+"""PostgreSQL adapter for the round engine, layered on the challenge adapter.
+
+Every writer requires the session's exclusive row lock taken by ``get_room``.
+"""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import psycopg
+
+from backend.app.challenges.postgres import PostgresChallengeTransaction
+from backend.app.database import Database
+from backend.app.matches import Winner, WinReason
+from backend.app.sabotage import SabotageAction
+from backend.app.sessions.repository import Phase, RepositoryError, StateConflict
+
+
+def _utc(value: datetime | None) -> datetime | None:
+    return value.astimezone(UTC) if value is not None else None
+
+
+@dataclass(frozen=True)
+class PhaseClock:
+    state_version: int
+    phase_started_at: datetime | None
+    phase_deadline: datetime | None
+
+
+@dataclass(frozen=True)
+class GamePlayerRecord:
+    player_id: str
+    display_name: str
+    is_active: bool
+    last_seen_at: datetime | None
+
+
+@dataclass(frozen=True)
+class RoundOutcomeRecord:
+    round: int
+    votes_cast: int
+    eliminated_player_id: str | None
+
+
+class PostgresGameRepository:
+    def __init__(self, database: Database):
+        self.database = database
+
+    @contextmanager
+    def transaction(self):
+        try:
+            with self.database.connect() as connection:
+                yield PostgresGameTransaction(connection)
+        except psycopg.errors.UniqueViolation as error:
+            if error.diag.constraint_name in {
+                "votes_pkey",
+                "sabotage_actions_pkey",
+                "round_outcomes_pkey",
+                "challenge_completions_pkey",
+                "results_pkey",
+            }:
+                raise StateConflict() from None
+            raise RepositoryError() from None
+        except psycopg.Error:
+            raise RepositoryError() from None
+
+
+class PostgresGameTransaction(PostgresChallengeTransaction):
+    # ---- phase clock ----------------------------------------------------
+
+    def phase_clock(self, session_id: str) -> PhaseClock:
+        row = self.connection.execute(
+            """SELECT state_version, phase_started_at, phase_deadline
+               FROM sessions WHERE id = %s""",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            raise RepositoryError()
+        return PhaseClock(
+            row["state_version"],
+            _utc(row["phase_started_at"]),
+            _utc(row["phase_deadline"]),
+        )
+
+    def set_phase(
+        self,
+        session_id: str,
+        *,
+        from_phase: Phase,
+        from_round: int,
+        phase: Phase,
+        round_number: int,
+        started_at: datetime,
+        deadline: datetime | None,
+    ) -> None:
+        """Compare-and-set transition; a concurrent writer makes this a conflict."""
+        self._require_exclusive(session_id)
+        updated = self.connection.execute(
+            """UPDATE sessions
+               SET phase = %s, round = %s, phase_started_at = %s, phase_deadline = %s,
+                   state_version = state_version + 1
+               WHERE id = %s AND phase = %s AND round = %s AND status = 'active'
+               RETURNING id""",
+            (
+                phase.value,
+                round_number,
+                started_at,
+                deadline,
+                session_id,
+                from_phase.value,
+                from_round,
+            ),
+        ).fetchone()
+        if updated is None:
+            raise StateConflict()
+
+    def finish(
+        self,
+        session_id: str,
+        *,
+        winner: Winner,
+        reason: WinReason,
+        solved_count: int,
+        rounds_played: int,
+        at: datetime,
+    ) -> None:
+        """Store the result and move the room to terminal GAME_OVER atomically."""
+        self._require_exclusive(session_id)
+        updated = self.connection.execute(
+            """UPDATE sessions
+               SET phase = 'GAME_OVER', status = 'finished', completed_at = %s,
+                   phase_started_at = %s, phase_deadline = NULL,
+                   state_version = state_version + 1
+               WHERE id = %s AND status = 'active' AND round = %s
+               RETURNING id""",
+            (at, at, session_id, rounds_played),
+        ).fetchone()
+        if updated is None:
+            raise StateConflict()
+        self.connection.execute(
+            """INSERT INTO results
+               (session_id, winner, reason, solved_count, rounds_played, completed_at)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (
+                session_id,
+                winner.value,
+                reason.value,
+                solved_count,
+                rounds_played,
+                at,
+            ),
+        )
+
+    def get_result(self, session_id: str) -> tuple[Winner, WinReason] | None:
+        row = self.connection.execute(
+            "SELECT winner, reason FROM results WHERE session_id = %s", (session_id,)
+        ).fetchone()
+        return (Winner(row["winner"]), WinReason(row["reason"])) if row else None
+
+    # ---- players --------------------------------------------------------
+
+    def game_players(self, session_id: str) -> list[GamePlayerRecord]:
+        rows = self.connection.execute(
+            """SELECT id, display_name, is_active, last_seen_at FROM players
+               WHERE session_id = %s ORDER BY created_at, id""",
+            (session_id,),
+        )
+        return [
+            GamePlayerRecord(
+                str(row["id"]),
+                row["display_name"],
+                row["is_active"],
+                _utc(row["last_seen_at"]),
+            )
+            for row in rows
+        ]
+
+    def touch_player(self, player_id: str, at: datetime) -> None:
+        """Presence heartbeat, throttled so polls do not rewrite the row constantly."""
+        self.connection.execute(
+            """UPDATE players SET last_seen_at = %s
+               WHERE id = %s AND (last_seen_at IS NULL
+                                  OR last_seen_at < %s - interval '2 seconds')""",
+            (at, player_id, at),
+        )
+
+    def eliminate(self, session_id: str, player_id: str, round_number: int) -> None:
+        self._require_exclusive(session_id)
+        updated = self.connection.execute(
+            """UPDATE players SET is_active = false, eliminated_round = %s
+               WHERE id = %s AND session_id = %s AND is_active
+               RETURNING id""",
+            (round_number, player_id, session_id),
+        ).fetchone()
+        if updated is None:
+            raise StateConflict()
+
+    # ---- votes ----------------------------------------------------------
+
+    def round_votes(self, session_id: str, round_number: int) -> dict[str, str]:
+        rows = self.connection.execute(
+            """SELECT voter_id, target_id FROM votes
+               WHERE session_id = %s AND round = %s""",
+            (session_id, round_number),
+        )
+        return {str(row["voter_id"]): str(row["target_id"]) for row in rows}
+
+    def record_vote(
+        self, session_id: str, round_number: int, voter_id: str, target_id: str
+    ) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO votes (session_id, round, voter_id, target_id)
+               VALUES (%s, %s, %s, %s)""",
+            (session_id, round_number, voter_id, target_id),
+        )
+
+    def record_round_outcome(
+        self,
+        session_id: str,
+        round_number: int,
+        votes_cast: int,
+        eliminated_player_id: str | None,
+    ) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO round_outcomes
+               (session_id, round, votes_cast, eliminated_player_id)
+               VALUES (%s, %s, %s, %s)""",
+            (session_id, round_number, votes_cast, eliminated_player_id),
+        )
+
+    def latest_round_outcome(self, session_id: str) -> RoundOutcomeRecord | None:
+        row = self.connection.execute(
+            """SELECT round, votes_cast, eliminated_player_id FROM round_outcomes
+               WHERE session_id = %s ORDER BY round DESC LIMIT 1""",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        eliminated = row["eliminated_player_id"]
+        return RoundOutcomeRecord(
+            row["round"], row["votes_cast"], str(eliminated) if eliminated else None
+        )
+
+    # ---- sabotage -------------------------------------------------------
+
+    def sabotage_history(self, session_id: str) -> dict[int, SabotageAction]:
+        rows = self.connection.execute(
+            "SELECT round, action FROM sabotage_actions WHERE session_id = %s",
+            (session_id,),
+        )
+        return {row["round"]: SabotageAction(row["action"]) for row in rows}
+
+    def record_sabotage(
+        self,
+        session_id: str,
+        round_number: int,
+        action: SabotageAction,
+        actor_id: str,
+    ) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO sabotage_actions (session_id, round, action, actor_id)
+               VALUES (%s, %s, %s, %s)""",
+            (session_id, round_number, action.value, actor_id),
+        )

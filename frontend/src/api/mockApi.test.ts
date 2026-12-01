@@ -215,7 +215,7 @@ describe('mockApi challenges', () => {
   /** A started 4-player room on a controllable clock. */
   async function startedRoom(options: { challengeStartSolved?: number } = {}) {
     let clock = Date.parse('2026-11-19T18:00:00Z');
-    const api = createMockApi({ latencyMs: 0, now: () => clock, challengeSeconds: 120, ...options });
+    const api = createMockApi({ latencyMs: 0, now: () => clock, challengeSeconds: 120, startPhase: 'CHALLENGE', ...options });
     const players = await roomWith(api, 4);
     const host = players[0]!;
     await api.startGame(host.roomCode, host.playerToken);
@@ -313,5 +313,74 @@ describe('mockApi challenges', () => {
       phase: 'GAME_OVER',
     });
     expect((await api.getRoom(code, host.playerToken)).status).toBe('finished');
+  });
+});
+
+describe('mockApi round engine', () => {
+  async function game(options: Parameters<typeof createMockApi>[0] = {}) {
+    let clock = Date.parse('2026-11-30T18:00:00Z');
+    const api = createMockApi({ latencyMs: 0, now: () => clock, ...options });
+    const players = await roomWith(api, 4);
+    const host = players[0]!;
+    await api.startGame(host.roomCode, host.playerToken);
+    const snap = (p = host) => api.getGame(host.roomCode, p.playerToken);
+    const roles = await Promise.all(players.map(async (p) => (await snap(p)).me.role));
+    const mafia = players[roles.indexOf('MAFIA')]!;
+    const town = players.filter((p) => p !== mafia);
+    const tick = (s: number) => {
+      clock += s * 1000;
+    };
+    const toPhase = async (phase: string, round?: number) => {
+      for (let i = 0; i < 40; i++) {
+        const s = await snap();
+        if (s.phase === phase && (round === undefined || s.round === round)) return s;
+        tick(s.secondsRemaining ?? 0);
+      }
+      throw new Error(`never reached ${phase}`);
+    };
+    return { api, players, host, code: host.roomCode, snap, mafia, town, tick, toPhase };
+  }
+
+  it('runs the server phase order on deadlines and catches up after a gap', async () => {
+    const g = await game();
+    expect(await g.snap()).toMatchObject({ phase: 'SABOTAGE', round: 1, secondsRemaining: 15 });
+    g.tick(15);
+    expect(await g.snap()).toMatchObject({ phase: 'CHALLENGE', secondsRemaining: 120 });
+    g.tick(120 + 60 + 30 + 10 + 15 + 5);
+    expect(await g.snap()).toMatchObject({ phase: 'CHALLENGE', round: 2, secondsRemaining: 115 });
+  });
+
+  it('serves each round its own challenges and rejects stale rounds', async () => {
+    const g = await game();
+    await g.toPhase('CHALLENGE', 2);
+    const board = await g.api.getChallenges(g.code, g.host.playerToken);
+    expect(board.challenges.map((c) => c.id)).toEqual(['CM03', 'CM04']);
+    expect(await errorCode(g.api.submitAnswer(g.code, g.host.playerToken, 'CM03', '3', 1))).toBe('STALE_STATE');
+    expect((await g.api.submitAnswer(g.code, g.host.playerToken, 'CM03', '3', 2)).correct).toBe(true);
+  });
+
+  it('only the Mafia sabotages, once per round', async () => {
+    const g = await game();
+    expect(await errorCode(g.api.sabotage(g.code, g.town[0]!.playerToken, 1, 'HIDE_CLUE'))).toBe('MAFIA_ONLY');
+    expect((await g.api.sabotage(g.code, g.mafia.playerToken, 1, 'REDUCE_TIME')).remainingSabotages).toBe(2);
+    expect(await errorCode(g.api.sabotage(g.code, g.mafia.playerToken, 1, 'HIDE_CLUE'))).toBe('SABOTAGE_LIMIT');
+    expect((await g.snap(g.town[0])).sabotage).toBeNull();
+    expect(await g.toPhase('CHALLENGE', 1)).toMatchObject({ secondsRemaining: 90, effects: { timeReduced: true } });
+  });
+
+  it('voting out the Mafia in round 3 ends the game with roles revealed', async () => {
+    const g = await game();
+    await g.toPhase('VOTING', 3);
+    for (const voter of g.town) await g.api.castVote(g.code, voter.playerToken, 3, g.mafia.playerId);
+    expect(await errorCode(g.api.castVote(g.code, g.mafia.playerToken, 3, g.mafia.playerId))).toBe('INELIGIBLE_CANDIDATE');
+    g.tick(30);
+    expect(await g.snap()).toMatchObject({ phase: 'GAME_OVER', result: { winner: 'NON_MAFIA', reason: 'MAFIA_ELIMINATED' } });
+    const results = await g.api.getResults(g.code, g.host.playerToken);
+    expect(results.players.find((p) => p.id === g.mafia.playerId)!.role).toBe('MAFIA');
+  });
+
+  it('results are unavailable before the game ends', async () => {
+    const g = await game();
+    expect(await errorCode(g.api.getResults(g.code, g.host.playerToken))).toBe('GAME_NOT_OVER');
   });
 });

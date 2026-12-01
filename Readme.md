@@ -3,12 +3,28 @@
 CSE 4095 — Agentic Programming. A four-player social-deduction game combining
 Mafia, coding challenges, and escape-room puzzles.
 
-Phase 1 is consolidated on `jiya`, including Priyanshi's frontend and Michael's
-original CI commit. React/TypeScript + FastAPI + PostgreSQL now support a real
-create/join/four-player/start flow. Week 12 on `jiya` adds caller-private role
-retrieval, reveal/hide screens and credential-preserving resume. Challenge, vote
-and result screens remain later gameplay work.
-The four-person rule approval and PR review are separate human acceptance gates.
+**Status: MVP complete on `jiya`, awaiting team sign-off and PR review.**
+React/TypeScript + FastAPI + PostgreSQL run a full four-player game:
+- **Lobby:** create, join with a code, start.
+- **Secret roles.**
+- **A server-owned five-round loop:** sabotage → coding/escape challenges → discussion →
+  voting/elimination → round results.
+- **Wins and final results:** win detection and a final results screen that reveals roles.
+- **Reliability:** every browser follows one server timeline. Reloading or reopening a
+  closed tab resumes the same seat, and outdated tabs cannot override newer state.
+
+The rules are in [SPECIFICATION.md](SPECIFICATION.md). Rule approval by all four members
+and PR review are human acceptance gates ([DECISIONS.md](docs/DECISIONS.md)).
+
+## How to play
+
+1. One player creates a room and shares the six-character code; three others join.
+2. The host starts; each player privately reveals their role (one Mafia, three others).
+3. Each round: the **Mafia** may sabotage (cut 30 s or hide the escape clue). Then
+   everyone solves the round's **coding and escape challenges** together, **discusses** on
+   your own call, and **votes**. From round 3, a majority vote eliminates a player.
+4. The team wins by solving 8 of 10 challenges or voting out the Mafia. The Mafia wins
+   if only one other player is left, or after round 5.
 
 ## Local setup
 
@@ -44,12 +60,22 @@ cp .env.example .env
 npm run dev
 ```
 
-Open http://localhost:5173 in four independent browser contexts, create a room,
-join three players, start as host, and reveal each player’s own role. `VITE_USE_MOCK_API=true` instead runs the
-standalone demo mock, including expired/full-room demo codes. Mock roles and
-credentials are client-visible demo data; use the real API for role privacy. Real Phase 1
-rooms do not expire automatically. A seat is retained in sessionStorage on
-refresh; closing the tab loses it. There is no real leave/reconnect endpoint.
+Open http://localhost:5173 in four tabs or browser profiles (each tab is one player),
+create a room, join three players, start as host, reveal roles and press **Continue to
+game**. Refreshing keeps your seat. If a tab closes, open the site again and use
+**Reconnect to a game → Rejoin as …** on the home page.
+
+For a quicker game (demos/testing), shorten the server phase windows, given as sabotage,
+challenge, discussion, voting and results seconds:
+
+```sh
+CODEMAFIA_PHASE_SECONDS=8,60,20,20,6 .venv/bin/python -m uvicorn backend.app.main:create_app --factory --env-file .env
+```
+
+`VITE_USE_MOCK_API=true` runs a standalone in-browser mock of the same game (no backend;
+four tabs in one browser profile share it). Mock roles and credentials are client-visible
+demo data; use the real API for role privacy. Rooms do not expire automatically.
+Existing databases need `migrate up` after pulling (schema version 3).
 
 ## Verification
 
@@ -77,9 +103,12 @@ export CODEMAFIA_PYTHON="$(pwd)/../.venv/bin/python"
 npm run test:e2e
 ```
 
-This starts its own backend/frontend on ports 18000/15173 and closes them after
-testing. Do not point browser tests at production: they create real test rooms.
-CI runs backend/PostgreSQL tests, frontend unit/build checks, and browser integration.
+This starts its own backend/frontend on ports 18000/15173 (with short phase windows)
+and runs two four-browser tests: lobby/roles, and a full synchronized first round with
+reload, close-and-reconnect and stale-action checks. Do not point browser tests at
+production: they create real test rooms. CI runs backend/PostgreSQL tests, frontend
+unit/build checks and browser integration. Latest local results are in
+[MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md).
 
 ## Project guides
 
@@ -90,6 +119,9 @@ CI runs backend/PostgreSQL tests, frontend unit/build checks, and browser integr
 - [Deployment checklist and blockers](docs/DEPLOYMENT.md)
 - [Phase 1 acceptance and verification](docs/PHASE1_STATUS.md)
 - [Week 12 roles/UI/tests checklist](docs/WEEK12_STATUS.md)
+- [MVP verification and integration fixes](docs/MVP_VERIFICATION.md)
+- [Team contributions and AI-use summary](docs/CONTRIBUTIONS_AND_AI_USE.md)
+- [Final demo plan](docs/DEMO_PLAN.md)
 - [Contribution/review workflow](CONTRIBUTING.md), [weekly checklist](docs/INTEGRATION_CHECKLIST.md)
 
 Team: Jiya Gorasiya, Priyanshi Sitlani, Gabriella Luciani, Michael Garcia.

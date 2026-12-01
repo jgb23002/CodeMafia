@@ -23,7 +23,7 @@ are in [PHASE1_STATUS.md](PHASE1_STATUS.md).
 
 ## Phase 2 / gameplay
 
-- [ ] Private /state for every player; timers/deadlines and server advancement.
+- [x] Private /state for every player; timers/deadlines and server advancement (round engine, `/game`).
 - [ ] Coding/escape actions and unique progress with private answer checking.
 - [ ] Voting, sabotage, elimination and immediate win/round-limit resolution.
 - [ ] Public member-authorized results/history, completed gameplay screens.

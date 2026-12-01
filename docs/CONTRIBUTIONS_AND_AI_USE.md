@@ -1,0 +1,35 @@
+# Team contributions and AI-use summary
+
+CSE 4095 — Agentic Programming. Compiled from git history, pull requests and the
+Phase 1/Week 12 status records. **Each member must confirm or correct their own row**
+before submission (comment on the final PR). Nothing here is claimed on someone's behalf.
+
+## Contributions
+
+| Member | Main areas | Evidence |
+|---|---|---|
+| Jiya Gorasiya | Architecture, API contracts, sessions/lobby/start with transactional PostgreSQL, secret roles and rejoin (Week 12), Phase 1 consolidation and QA; final integration (Week 13): round engine, voting, sabotage wiring, synchronized `/game` state, reconnect/reload, stale-state protection, integrated game and results UI, end-to-end tests, review/fixes of teammates' code, documentation | Commits by `jgb23002`; PRs #17, #22 and the Week 13 integration PR; [PHASE1_STATUS.md](PHASE1_STATUS.md), [WEEK12_STATUS.md](WEEK12_STATUS.md), [MVP_VERIFICATION.md](MVP_VERIFICATION.md) |
+| Priyanshi Sitlani | React/TypeScript foundation, routes, API layer and hooks; create/join lobby UI; design tokens, loading/error states, responsive QA and unit tests | Commits c287b35, f52163a, 91a25f1; PR #2 (merged), PRs #3/#4 (closed after consolidation into #17) |
+| Gabriella Luciani | PostgreSQL schema/migrations and challenge seeds (Phase 1); challenge engine with shared timer and penalties, challenge screen, and their tests (Week 12) | Commits 39c2a91, 075923a, c013bc8, 69447bd, afc2e57, 65ac629; PRs #19 and #20 |
+| Michael Garcia | Backend CI workflow; FastAPI foundation and deployment notes (Phase 1); winner evaluation, durable results with timestamps, results API and sabotage validation (Week 12) | Commits ac58d0e, 04e05ad, 8e38579, 8833af6, a3e9551; PRs #1 and #18 |
+
+**Assigned but not delivered as planned:** the Week 12 round engine, voting and round UI
+(CM-12-PR-1/2/3, Priyanshi) and the sabotage UI/match summary (CM-12-MI-3, Michael) were
+never pushed (noted in PR #21). To unblock the MVP, Jiya built these during final
+integration and labelled them as integration work. Priyanshi and Michael are asked to
+review that code on the integration PR and say how they want it credited.
+
+## AI use
+
+| Where | Tool | How it was used | Human responsibility |
+|---|---|---|---|
+| Week 12 challenge engine, challenge screen and tests (Gabriella) | Claude (Claude Code), recorded as `Co-Authored-By` on commits 39c2a91…65ac629 | Code and test generation from the team's API contract | Gabriella reviewed, ran and submitted the work in PRs #19/#20 |
+| Week 12 merges and the escape-reason fix (Jiya) | Claude (Claude Code), commits 5191907, b31f840, 96f8b33 | Conflict resolution and a small fix | Jiya reviewed and merged |
+| Week 13 final integration (Jiya) | Claude Code (Claude Opus 5.5), commits 1c5b85f, 30eb604, 2b15855 and the documentation commit | Round engine, `/game` sync, voting, sabotage wiring, reconnect, stale-state protection, game/result UI, tests, review notes, docs | Jiya directed the scope, approved building the missing engine pieces, and must review the diff and run the demo |
+| Pull request descriptions | Claude Code | Several PR bodies (#17–#22) were drafted with AI | Authors checked them before merging |
+| Other work (Phase 1 frontend, schema, CI, foundation) | **To be confirmed by each member** | — | Add a row if you used AI assistance |
+
+Safeguards used with AI-generated code: every change goes through tests against a real
+PostgreSQL database and real browsers; secrets, tokens and answer keys never go into
+prompts or logs; rules come from the team's SPECIFICATION.md, not from the AI; and all
+AI-assisted commits are marked with a `Co-Authored-By` trailer.

@@ -80,6 +80,15 @@ export function RolePage() {
       >
         {revealed ? 'Hide my role' : 'Reveal my role'}
       </Button>
+      {state.phase === 'GAME_OVER' ? (
+        <Button variant="secondary" onClick={() => navigate(`/room/${code}/result`)}>
+          See the results
+        </Button>
+      ) : (
+        <Button variant="secondary" onClick={() => navigate(`/room/${code}/play`)}>
+          Continue to game
+        </Button>
+      )}
     </section>
   );
 }

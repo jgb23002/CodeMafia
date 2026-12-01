@@ -1,0 +1,11 @@
+DROP TABLE round_outcomes;
+DROP TABLE sabotage_actions;
+ALTER TABLE players
+    DROP CONSTRAINT players_elimination_check,
+    DROP COLUMN eliminated_round,
+    DROP COLUMN last_seen_at;
+ALTER TABLE sessions
+    DROP CONSTRAINT sessions_phase_window_check,
+    DROP COLUMN phase_deadline,
+    DROP COLUMN phase_started_at,
+    DROP COLUMN state_version;

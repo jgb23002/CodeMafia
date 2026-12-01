@@ -40,7 +40,7 @@ function applyResult(board: ChallengeBoard, result: AnswerResult): ChallengeBoar
 }
 
 /** Counts down locally from the server's last `secondsRemaining`, resyncing on every poll. */
-function useCountdown(secondsRemaining: number | null | undefined, syncKey: unknown): number | null {
+export function useCountdown(secondsRemaining: number | null | undefined, syncKey: unknown): number | null {
   const [left, setLeft] = useState<number | null>(secondsRemaining ?? null);
 
   useEffect(() => {
@@ -101,18 +101,20 @@ type Feedback = { kind: 'correct' | 'wrong'; text: string } | null;
 interface ChallengeCardProps {
   code: string;
   token: string;
+  /** Round this screen shows; sent with the answer so a stale screen can't act on a newer round. */
+  round: number;
   challenge: Challenge;
   timeUp: boolean;
   onResult: (result: AnswerResult) => void;
   onStale: () => void;
 }
 
-function ChallengeCard({ code, token, challenge, timeUp, onResult, onStale }: ChallengeCardProps) {
+function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStale }: ChallengeCardProps) {
   const api = useApi();
   const inputId = useId();
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState<Feedback>(null);
-  const submit = useMutation((value: string) => api.submitAnswer(code, token, challenge.id, value));
+  const submit = useMutation((value: string) => api.submitAnswer(code, token, challenge.id, value, round));
 
   const solved = challenge.status === 'SOLVED';
   const closed = challenge.status === 'CLOSED' || timeUp;
@@ -140,7 +142,7 @@ function ChallengeCard({ code, token, challenge, timeUp, onResult, onStale }: Ch
           text: `Not quite — ${result.data.penaltySeconds || 15} seconds lost.`,
         });
       }
-    } else if (['CHALLENGE_RESOLVED', 'TIME_EXPIRED', 'WRONG_PHASE', 'ATTEMPT_LIMIT'].includes(result.error.code)) {
+    } else if (['CHALLENGE_RESOLVED', 'TIME_EXPIRED', 'WRONG_PHASE', 'ATTEMPT_LIMIT', 'STALE_STATE', 'CHALLENGE_NOT_FOUND'].includes(result.error.code)) {
       // The board changed under us: fetch the latest state.
       onStale();
     }
@@ -204,7 +206,14 @@ function ChallengeCard({ code, token, challenge, timeUp, onResult, onStale }: Ch
   );
 }
 
-export function ChallengePage() {
+interface ChallengePageProps {
+  /** Rendered inside the game screen, which already shows the round, timer and progress. */
+  embedded?: boolean;
+  /** Called after any answer or stale-state refresh, so the game screen can resync. */
+  onChange?: () => void;
+}
+
+export function ChallengePage({ embedded = false, onChange }: ChallengePageProps = {}) {
   const navigate = useNavigate();
   const { seat, clearSeat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
@@ -237,6 +246,39 @@ export function ChallengePage() {
 
   const token = mySeat.playerToken;
   const timeUp = board.phase === 'CHALLENGE' && secondsLeft != null && secondsLeft <= 0;
+
+  const stale_ = () => {
+    retry();
+    onChange?.();
+  };
+
+  if (embedded) {
+    return (
+      <div className="challenge-page challenge-page--embedded">
+        {stale && <Banner>Connection lost. Showing the last known challenges while we reconnect…</Banner>}
+        {board.clueHiddenUntil && (
+          <Banner>The Mafia sabotaged this round: the escape clue is hidden for a moment.</Banner>
+        )}
+        <div className="challenge-list">
+          {board.challenges.map((challenge) => (
+            <ChallengeCard
+              key={challenge.id}
+              code={code}
+              token={token}
+              round={board.round}
+              challenge={challenge}
+              timeUp={timeUp || board.phase !== 'CHALLENGE'}
+              onResult={(result) => {
+                replace(applyResult(board, result));
+                onChange?.();
+              }}
+              onStale={stale_}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="challenge-page">
@@ -274,10 +316,11 @@ export function ChallengePage() {
             key={challenge.id}
             code={code}
             token={token}
+            round={board.round}
             challenge={challenge}
             timeUp={timeUp || board.phase !== 'CHALLENGE'}
             onResult={(result) => replace(applyResult(board, result))}
-            onStale={retry}
+            onStale={stale_}
           />
         ))}
       </div>

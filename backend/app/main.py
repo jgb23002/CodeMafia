@@ -20,6 +20,9 @@ from backend.app.errors import (
     unexpected_error,
     validation_error,
 )
+from backend.app.game.postgres import PostgresGameRepository
+from backend.app.game.router import create_game_router
+from backend.app.game.service import GameService
 from backend.app.matches import MatchRepository
 from backend.app.middleware import RequestLimitsMiddleware
 from backend.app.results import ResultsService, create_results_router
@@ -51,9 +54,13 @@ def create_app(
     session_service = SessionService(session_repository)
     challenge_service = ChallengeService(PostgresChallengeRepository(database))
     results_service = ResultsService(session_repository, MatchRepository(database))
+    game_service = GameService(
+        PostgresGameRepository(database), timings=settings.phase_timings
+    )
     app.include_router(create_session_router(lambda: session_service))
     app.include_router(create_challenge_router(lambda: challenge_service))
     app.include_router(create_results_router(lambda: results_service))
+    app.include_router(create_game_router(lambda: game_service))
     app.add_exception_handler(HTTPException, http_error)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(Exception, unexpected_error)

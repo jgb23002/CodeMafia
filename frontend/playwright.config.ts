@@ -21,7 +21,8 @@ export default defineConfig({
       command: `${process.env.CODEMAFIA_PYTHON ?? 'python3'} -m uvicorn backend.app.main:create_app --factory --host 127.0.0.1 --port 18000`,
       cwd: path.resolve(process.cwd(), '..'),
       url: 'http://127.0.0.1:18000/health',
-      env: { CODEMAFIA_CORS_ORIGINS: 'http://127.0.0.1:15173' },
+      // Short phase windows (sabotage, challenge, discussion, voting, results) so a full round fits in a test.
+      env: { CODEMAFIA_CORS_ORIGINS: 'http://127.0.0.1:15173', CODEMAFIA_PHASE_SECONDS: '4,25,3,20,3' },
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
     },
