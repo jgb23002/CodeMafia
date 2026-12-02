@@ -1,16 +1,16 @@
 # CodeMafia frontend
 
-React 18 + TypeScript (strict) + Vite, React Router v6, Vitest + React Testing Library.
-Owner: Priyanshi. Covers the Week 11 foundation and lobby. The private role screen is implemented for Week 12; challenge, vote and result
-screens remain placeholders until later work.
+React 18 + TypeScript (strict) + Vite, React Router v7, Vitest + React Testing Library.
+Owner: Priyanshi. The frontend includes lobby, private roles, live challenges,
+sabotage, voting, final scores and saved-seat match history.
 
 ## Run it
 
-Requires Node 20+.
+Requires Node 22+.
 
 ```sh
 cd frontend
-npm install
+npm ci
 cp .env.example .env     # real API by default; see below
 npm run dev              # http://localhost:5173
 ```
@@ -81,9 +81,10 @@ Tests inject a fake `GameApi` through `<ApiProvider>` (see
 
 ## Security notes
 
-- The player token is stored in `sessionStorage` and sent only in the
-  `Authorization: Bearer` header. It never appears in URLs or logs. The team has not yet
-  approved a token storage policy.
+- The active seat is stored in `sessionStorage`; up to four recent seat credentials
+  are retained in `localStorage` for reconnect and history. Requests send credentials
+  only in the `Authorization: Bearer` header and keep them out of URLs and logs.
+  The team has not yet approved a token storage policy.
 - Player names are rendered as React text, never as HTML.
 
 ## Integrated Phase 1 browser verification
@@ -94,8 +95,7 @@ its own frontend/backend on ports 15173/18000 and tests four independent players
 against a migrated disposable database, including refresh, fifth-player rejection
 and host start. Set CODEMAFIA_DATABASE_URL and CODEMAFIA_PYTHON as documented.
 Install the test browser once with `npx playwright install chromium`.
-The role screen retrieves only the authenticated caller’s role. Challenge/vote/result
-screens remain later Phase 2 placeholders.
+The role screen retrieves only the authenticated caller’s role. The integrated gameplay route renders challenge, vote and result states; **Match history** reopens finished rooms for saved seats.
 
 ## Week 12 role privacy and rejoin
 

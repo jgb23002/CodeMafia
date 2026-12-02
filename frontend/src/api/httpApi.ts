@@ -142,7 +142,7 @@ interface ResultsWire {
   solved_count: number;
   final_round: number;
   completed_at: string;
-  players: { player_id: string; role: Role }[];
+  players: { player_id: string; role: Role; score: number }[];
 }
 
 /** Reject anything that doesn't look like this room's snapshot, rather than render it. */
@@ -201,7 +201,7 @@ function toResults(w: ResultsWire): MatchResults {
     solvedCount: w.solved_count,
     finalRound: w.final_round,
     completedAt: w.completed_at,
-    players: w.players.map((p) => ({ id: p.player_id, role: p.role })),
+    players: w.players.map((p) => ({ id: p.player_id, role: p.role, score: p.score })),
   };
 }
 

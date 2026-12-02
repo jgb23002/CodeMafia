@@ -3,7 +3,7 @@ name: Backend CI
 
 on:
   push:
-    branches: [main, jiya]
+    branches: [main, jiya, release/final-preparation]
   pull_request:
 
 permissions:

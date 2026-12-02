@@ -1,7 +1,7 @@
 name: Frontend CI
 on:
   push:
-    branches: [main, jiya]
+    branches: [main, jiya, release/final-preparation]
   pull_request:
 permissions:
   contents: read

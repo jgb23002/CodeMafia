@@ -79,15 +79,15 @@ interface MockChallenge {
 /** All ten challenges, matching backend/data/challenges.json (demo data; answers stay in this module). */
 const MOCK_CHALLENGES: (MockChallenge & { round: number })[] = [
   { id: 'CM01', round: 1, type: 'CODING', answer: '12', prompt: 'What integer does sum(n for n in [1, 2, 3, 4, 5, 6] if n % 2 == 0) return? Submit the integer only.' },
-  { id: 'CM02', round: 1, type: 'ESCAPE', answer: 'HELLO', prompt: 'A Caesar cipher shifted each original letter forward by 3. Decode KHOOR. Submit five uppercase letters.' },
+  { id: 'CM02', round: 1, type: 'ESCAPE', answer: 'HELLO', prompt: 'A Caesar cipher shifted each original letter forward by 3. Decode KHOOR. Submit five letters. Capitalization does not matter.' },
   { id: 'CM03', round: 2, type: 'CODING', answer: '3', prompt: 'What integer does len(set([2, 2, 3, 5, 5])) return? Submit the integer only.' },
   { id: 'CM04', round: 2, type: 'ESCAPE', answer: '42', prompt: 'The lock sequence follows n*(n+1) for consecutive positive integers: 2, 6, 12, 20, 30. What comes next? Submit the integer only.' },
   { id: 'CM05', round: 3, type: 'CODING', answer: '45', prompt: 'Convert the binary integer 101101 to decimal. Submit the decimal integer only.' },
   { id: 'CM06', round: 3, type: 'ESCAPE', answer: '264', prompt: 'Use each digit 2, 4, 6 exactly once. The hundreds digit is the smallest, the tens digit is the largest, and the ones digit is the remaining digit. Submit the three-digit door code.' },
   { id: 'CM07', round: 4, type: 'CODING', answer: '16', prompt: 'Start with x = 1. Repeat x = x * 2 exactly four times. What is x? Submit the integer only.' },
-  { id: 'CM08', round: 4, type: 'ESCAPE', answer: '2K7A', prompt: 'The mirror lock reverses character order without changing letter case. Reverse A7K2. Submit four characters.' },
-  { id: 'CM09', round: 5, type: 'CODING', answer: '1,2,4', prompt: 'Sort the unique values of [4, 1, 4, 2] in ascending order. Submit comma-separated integers with no spaces or brackets.' },
-  { id: 'CM10', round: 5, type: 'ESCAPE', answer: 'BLUE', prompt: 'Only the box whose label is true holds the key. RED: 2+2=5. BLUE: 3*3=9. GREEN: 8<3. Submit the box color in uppercase.' },
+  { id: 'CM08', round: 4, type: 'ESCAPE', answer: '2K7A', prompt: 'The mirror lock reverses character order. Reverse A7K2. Submit four characters. Capitalization does not matter.' },
+  { id: 'CM09', round: 5, type: 'CODING', answer: '1,2,4', prompt: 'Sort the unique values of [4, 1, 4, 2] in ascending order. Submit comma-separated integers without brackets. Spaces are allowed.' },
+  { id: 'CM10', round: 5, type: 'ESCAPE', answer: 'BLUE', prompt: 'Only the box whose label is true holds the key. RED: 2+2=5. BLUE: 3*3=9. GREEN: 8<3. Submit the box color. Capitalization does not matter.' },
 ];
 
 const HIDDEN_CLUE_PROMPT = 'This clue is hidden by a sabotage. It will be revealed shortly — work on the coding challenge meanwhile.';
@@ -104,6 +104,7 @@ interface MockGame {
   deadline: number;
   version: number;
   solved: string[];
+  solvedBy?: Record<string, string>;
   preSolved: number;
   /** `${playerId}:${challengeId}` -> tries used. */
   attempts: Record<string, number>;
@@ -496,7 +497,9 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         return {
           id,
           type,
-          prompt: hidden && type === 'ESCAPE' ? HIDDEN_CLUE_PROMPT : prompt,
+          prompt: !timerOpen
+            ? 'This prompt is available only while the challenge is open.'
+            : hidden && type === 'ESCAPE' ? HIDDEN_CLUE_PROMPT : prompt,
           status,
           attemptsLeft: MAX_ATTEMPTS - (game.attempts[`${playerId}:${id}`] ?? 0),
         };
@@ -710,6 +713,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         let penaltySeconds = 0;
         if (correct) {
           game.solved.push(challenge.id);
+          (game.solvedBy ??= {})[challenge.id] = player.id;
           if (solvedCount(game) >= ESCAPE_TARGET) finish(room, game, 'NON_MAFIA', 'ESCAPED', now());
         } else {
           penaltySeconds = WRONG_ANSWER_PENALTY_SECONDS;
@@ -799,7 +803,12 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
           solvedCount: solvedCount(game),
           finalRound: game.round,
           completedAt: new Date(game.phaseStartedAt).toISOString(),
-          players: room.players.map((p) => ({ id: p.id, role: roleOf(room, p.id) })),
+          players: room.players.map((p) => {
+            const role = roleOf(room, p.id);
+            const won = (role === 'MAFIA') === (game.winner === 'MAFIA');
+            const solves = Object.values(game.solvedBy ?? {}).filter((id) => id === p.id).length;
+            return { id: p.id, role, score: (won ? 100 : 0) + 10 * solves };
+          }),
         };
       });
     },

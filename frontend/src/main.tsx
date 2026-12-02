@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { App, ROUTER_FUTURE } from './App';
+import { App } from './App';
 import { ApiProvider } from './api/ApiProvider';
 import { createApiFromEnv } from './api';
 import { SessionProvider } from './session/SessionProvider';
@@ -16,7 +16,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ApiProvider api={api}>
       <SessionProvider>
-        <BrowserRouter future={ROUTER_FUTURE}>
+        <BrowserRouter>
           <App />
         </BrowserRouter>
       </SessionProvider>

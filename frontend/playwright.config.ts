@@ -1,6 +1,11 @@
 import { defineConfig } from '@playwright/test';
 import path from 'node:path';
 
+const python = process.env.CODEMAFIA_PYTHON ?? 'python3';
+const pythonCommand = process.platform === 'win32'
+  ? `"${python}"`
+  : `'${python.replace(/'/g, "'\\''")}'`;
+
 /*
  * Cross-browser QA (CM-14-GA-2): CI runs Chromium. Locally, pick another engine or an
  * installed browser, and optionally phone width, without editing this file:
@@ -32,7 +37,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `${process.env.CODEMAFIA_PYTHON ?? 'python3'} -m uvicorn backend.app.main:create_app --factory --host 127.0.0.1 --port 18000`,
+      command: `${pythonCommand} -m uvicorn backend.app.main:create_app --factory --host 127.0.0.1 --port 18000`,
       cwd: path.resolve(process.cwd(), '..'),
       url: 'http://127.0.0.1:18000/health',
       // Short phase windows (sabotage, challenge, discussion, voting, results) so a full round fits in a test.

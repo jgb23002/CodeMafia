@@ -6,7 +6,7 @@ Log every failure in [QA_ISSUE_LOG.md](QA_ISSUE_LOG.md), fix it or assign it, th
 > **Deployed URL:** none exists yet (deployment is CM-14-MI-1). Until it does, this pass runs on
 > a local build. When a public URL exists, repeat sections B and C there and record the URL below.
 >
-> Tested build: branch `__________`, commit `_______`, date `_______`, URL `local / ______________`
+> Gabriella Luciani reported this local Windows 11 pass on `931bc03`, 2026-12-01, using the real backend and PostgreSQL 16. [Setup correction](https://github.com/jgb23002/CodeMafia/commit/926b19bbcaaba2f684b45b9a7bab87c1a328b3fc) · [Browser results](https://github.com/jgb23002/CodeMafia/commit/b99332fa76a5092d1db2a9b4e710b25d3fa42585)
 
 ## A. Automated pass (Playwright, real backend + PostgreSQL)
 
@@ -23,10 +23,10 @@ Run each line from `frontend/` (PowerShell shown; see "Setup" at the end). Tick 
 
 | Browser | Command | Result |
 |---|---|---|
-| Chromium (CI default) | `npm run test:e2e` | [ ] |
-| Microsoft Edge | `$env:PW_CHANNEL="msedge"; npm run test:e2e` | [ ] |
+| Chromium (CI default) | `npm run test:e2e` | [x] 3/3 passed (1.3 min) |
+| Microsoft Edge | `$env:PW_CHANNEL="msedge"; npm run test:e2e` | [x] 3/3 passed (1.3 min) |
 | Google Chrome | `$env:PW_CHANNEL="chrome"; npm run test:e2e` | [ ] |
-| Firefox | `npx playwright install firefox; $env:PW_BROWSER="firefox"; npm run test:e2e` | [ ] |
+| Firefox | `npx playwright install firefox; $env:PW_BROWSER="firefox"; npm run test:e2e` | [x] 3/3 passed (1.5 min) |
 | WebKit (Safari's engine) | `npx playwright install webkit; $env:PW_BROWSER="webkit"; npm run test:e2e` | [ ] |
 | Phone width (Chromium, 360 px) | `$env:PW_VIEWPORT="360x740"; npm run test:e2e` | [ ] |
 
@@ -70,8 +70,7 @@ before the demo. Everything else is logged and can wait.
 
 ## Setup on a Windows PC (once)
 
-1. **Get the code** (the branch named at the top), in a PowerShell window:
-   `cd C:\Users\gluci\code\CodeMafia` then `git fetch origin` and `git switch <branch>`.
+1. **Get the code**, then open the repository root in PowerShell and select the reviewed release.
 2. **Database:** in pgAdmin create a database `codemafia_qa`. Then:
    `$env:CODEMAFIA_DATABASE_URL="postgresql://postgres:<your password>@localhost:5432/codemafia_qa"`
 3. **Backend:** `python -m venv .venv`, `.venv\Scripts\Activate.ps1`,
@@ -79,7 +78,8 @@ before the demo. Everything else is logged and can wait.
    `python -m backend.app.db migrate up` and `python -m backend.app.db seed`.
 4. **Frontend:** install Node 22 LTS if `node --version` fails, then `cd frontend`, `npm ci`,
    `npx playwright install chromium`. For the automated pass also set
-   `$env:CODEMAFIA_PYTHON="..\.venv\Scripts\python.exe"`.
+   `$env:CODEMAFIA_PYTHON = (Resolve-Path '..\.venv\Scripts\python.exe').Path`.
+   Resolve it in `frontend` so Playwright can start Python from the repository root.
 5. **Manual pass:** backend in one window:
    `$env:CODEMAFIA_PHASE_SECONDS="8,60,20,20,6"; python -m uvicorn backend.app.main:create_app --factory`
    and frontend in another: `cd frontend; npm run dev`, then open http://localhost:5173.

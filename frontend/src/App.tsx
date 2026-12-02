@@ -4,12 +4,10 @@ import { ChallengePage } from './pages/ChallengePage';
 import { GamePage } from './pages/GamePage';
 import { HomePage } from './pages/HomePage';
 import { LobbyPage } from './pages/LobbyPage';
+import { MatchHistoryPage } from './pages/MatchHistoryPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ResultPage } from './pages/ResultPage';
 import { RolePage } from './pages/RolePage';
-
-/** Opt into React Router v7 behavior now (silences upgrade warnings). Used by main.tsx and tests. */
-export const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true } as const;
 
 /** Route table only; providers and the router are set up in main.tsx (and by tests). */
 export function App() {
@@ -17,6 +15,7 @@ export function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
+        <Route path="history" element={<MatchHistoryPage />} />
         <Route path="room/:code" element={<LobbyPage />} />
         <Route path="room/:code/role" element={<RolePage />} />
         <Route path="room/:code/challenge" element={<ChallengePage />} />

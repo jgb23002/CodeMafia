@@ -146,15 +146,16 @@ describe('GamePage', () => {
         finalRound: 3,
         completedAt: '2026-11-30T18:20:00Z',
         players: [
-          { id: 'p1', role: 'DETECTIVE' },
-          { id: 'p2', role: 'MAFIA' },
-          { id: 'p3', role: 'HACKER' },
-          { id: 'p4', role: 'CIVILIAN' },
+          { id: 'p1', role: 'DETECTIVE', score: 110 },
+          { id: 'p2', role: 'MAFIA', score: 10 },
+          { id: 'p3', role: 'HACKER', score: 120 },
+          { id: 'p4', role: 'CIVILIAN', score: 100 },
         ],
       }),
     });
     renderApp(PAGE, api, SEAT);
-    expect(await screen.findByTestId('winner')).toHaveTextContent('The team escaped!');
+    expect(await screen.findByTestId('winner')).toHaveTextContent('The team voted out the Mafia!');
+    expect(screen.getByText('110 points')).toBeInTheDocument();
     expect(screen.getByText('The team voted out the Mafia.')).toBeInTheDocument();
     expect(screen.getAllByTestId('result-player').map((li) => li.textContent)).toEqual([
       expect.stringContaining('Alice'),

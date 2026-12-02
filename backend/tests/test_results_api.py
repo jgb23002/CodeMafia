@@ -67,6 +67,10 @@ def finish(repository, match_repository, host):
         solved_count=8,
         rounds_played=4,
         completed_at=datetime(2026, 11, 9, 20, tzinfo=timezone.utc),
+        scores={
+            player_id: 0 if role == Role.MAFIA else 100
+            for player_id, role in repository.roles[host.session_id].items()
+        },
     )
 
 
@@ -116,7 +120,7 @@ def test_results_are_unavailable_before_game_over(results_setup):
     )
 
 
-def test_completed_results_reveal_roles_and_zero_scores_to_members(results_setup):
+def test_completed_results_reveal_roles_and_stored_scores_to_members(results_setup):
     client, repository, match_repository, host, players = results_setup
     finish(repository, match_repository, host)
 
@@ -138,7 +142,10 @@ def test_completed_results_reveal_roles_and_zero_scores_to_members(results_setup
         player_id: role.value
         for player_id, role in repository.roles[host.session_id].items()
     }
-    assert all(row["score"] == 0 for row in body["players"])
+    assert all(
+        row["score"] == (0 if row["role"] == "MAFIA" else 100)
+        for row in body["players"]
+    )
     private_values = [player.player_token for player in players]
     assert all(value not in response.text for value in private_values)
     assert all(
@@ -181,4 +188,7 @@ def test_completed_results_survive_a_new_application_connection(
     assert body["completed_at"].endswith("Z")
     assert len(body["players"]) == 4
     assert {row["role"] for row in body["players"]} == {role.value for role in Role}
-    assert all(row["score"] == 0 for row in body["players"])
+    assert all(
+        row["score"] == (0 if row["role"] == "MAFIA" else 100)
+        for row in body["players"]
+    )

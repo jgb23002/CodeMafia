@@ -129,7 +129,9 @@ class ChallengeService:
                     "challenge_id": challenge.challenge_id,
                     "type": challenge.kind,
                     "prompt": (
-                        HIDDEN_CLUE_PROMPT
+                        "This prompt is available only while the challenge is open."
+                        if not accepting
+                        else HIDDEN_CLUE_PROMPT
                         if hidden_until is not None and challenge.kind == "ESCAPE"
                         else challenge.prompt
                     ),

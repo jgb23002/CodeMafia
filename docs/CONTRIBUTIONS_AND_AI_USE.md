@@ -19,6 +19,12 @@ never pushed (noted in PR #21). To unblock the MVP, Jiya built these during fina
 integration and labelled them as integration work. Priyanshi and Michael are asked to
 review that code on the integration PR and say how they want it credited.
 
+Priyanshi added the phase indicator, voting and spectator UX in #24, and the
+final vote display and rules tests in #26. Gabriella contributed challenge
+normalization and local browser QA in #25. Her later Windows setup and results
+are linked in the QA checklist. Michael's result and sabotage contributions
+are recorded in #18.
+
 ## AI use
 
 | Where | Tool | How it was used | Human responsibility |
@@ -29,7 +35,8 @@ review that code on the integration PR and say how they want it credited.
 | Pull request descriptions | Claude Code | Several PR bodies (#17–#22) were drafted with AI | Authors checked them before merging |
 | Other work (Phase 1 frontend, schema, CI, foundation) | **To be confirmed by each member** | — | Add a row if you used AI assistance |
 
-Safeguards used with AI-generated code: every change goes through tests against a real
-PostgreSQL database and real browsers; secrets, tokens and answer keys never go into
-prompts or logs; rules come from the team's SPECIFICATION.md, not from the AI; and all
-AI-assisted commits are marked with a `Co-Authored-By` trailer.
+Codex assisted with release-branch scoring, saved-seat history, cleanup, privacy
+fixes, dependency updates, testing and documentation. Team review of this work is
+pending. Historical references above identify original PRs and pre-rewrite commits.
+Main's attribution wording was reformatted with AI-use notes retained. Keep private
+release answers, tokens and database credentials out of prompts, commits and logs.

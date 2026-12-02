@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
@@ -227,6 +227,16 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
   const [choice, setChoice] = useState<string>('');
   // Two steps: "Cast vote" asks for confirmation, because votes are final.
   const [confirming, setConfirming] = useState(false);
+  const confirmation = useRef<HTMLDivElement>(null);
+  const ballot = useRef<HTMLFieldSetElement>(null);
+  const returnToBallot = useRef(false);
+  useEffect(() => {
+    if (confirming) confirmation.current?.focus();
+    else if (returnToBallot.current) {
+      returnToBallot.current = false;
+      ballot.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    }
+  }, [confirming]);
   const vote = useMutation((candidate: string) => api.castVote(code, token, game.round, candidate));
   const voting = game.voting;
   const candidates = game.players.filter((p) => p.isActive && p.id !== game.me.id);
@@ -263,22 +273,25 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
           Vote locked in. You voted for {nameOf(voting.myVote)}. Votes are final.
         </p>
       ) : confirming ? (
-        <div className="vote-confirm">
-          <p>
+        <div className="vote-confirm" ref={confirmation} tabIndex={-1} role="group" aria-labelledby="vote-confirm-prompt">
+          <p id="vote-confirm-prompt">
             Vote for <strong>{nameOf(choice)}</strong>? You can’t change your vote this round.
           </p>
           <div className="sabotage-actions">
             <Button loading={vote.pending} loadingText="Voting…" onClick={() => void confirm()}>
               Confirm vote
             </Button>
-            <Button variant="ghost" disabled={vote.pending} onClick={() => setConfirming(false)}>
+            <Button variant="ghost" disabled={vote.pending} onClick={() => {
+              returnToBallot.current = true;
+              setConfirming(false);
+            }}>
               Change
             </Button>
           </div>
         </div>
       ) : (
         <form onSubmit={submit} className="vote-form">
-          <fieldset>
+          <fieldset ref={ballot}>
             <legend className="visually-hidden">Choose a player</legend>
             {candidates.map((p) => (
               <label key={p.id} className="vote-option">

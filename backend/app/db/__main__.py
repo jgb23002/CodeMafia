@@ -7,6 +7,7 @@ import psycopg
 
 from backend.app.config import Settings
 from backend.app.database import Database
+from backend.app.db.cleanup import cleanup_completed
 from backend.app.db.migrations import current_version, migrate
 from backend.app.db.seeds import seed_challenges
 
@@ -19,6 +20,11 @@ def main() -> int:
     migrations.add_argument("--allow-data-loss", action="store_true")
     commands.add_parser("seed")
     commands.add_parser("check")
+    cleanup = commands.add_parser("cleanup")
+    cleanup.add_argument("--older-than-days", type=int, required=True)
+    cleanup.add_argument(
+        "--apply", action="store_true", help="Delete instead of previewing."
+    )
     args = parser.parse_args()
     if (
         args.command == "migrate"
@@ -29,9 +35,13 @@ def main() -> int:
             "down drops application data; pass --allow-data-loss only for a disposable database"
         )
     try:
-        database = Database(Settings.from_env().database_url)
+        settings = Settings.from_env()
+        database = Database(settings.database_url)
         if args.command == "seed":
-            print(json.dumps({"inserted": seed_challenges(database)}))
+            count = seed_challenges(
+                database, release_file=settings.release_challenges_file
+            )
+            print(json.dumps({"inserted": count}))
         elif args.command == "check":
             database.check()
             print(
@@ -39,6 +49,9 @@ def main() -> int:
                     {"database": "ok", "schema_version": current_version(database)}
                 )
             )
+        elif args.command == "cleanup":
+            count = cleanup_completed(database, args.older_than_days, apply=args.apply)
+            print(json.dumps({"deleted" if args.apply else "eligible": count}))
         else:
             changed = []
             if args.direction != "status":

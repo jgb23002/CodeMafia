@@ -1,7 +1,6 @@
 # PostgreSQL database and challenge content
 
-Phase 1 uses PostgreSQL 16 and psycopg 3. The schema, adapter, seed content and
-real database tests are consolidated on `jiya` by the owner's request.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The release candidate uses schema 5.
 
 ## Schema
 
@@ -15,6 +14,8 @@ real database tests are consolidated on `jiya` by the owner's request.
 | challenge_completions | Unique session/challenge pair prevents double-counted progress; same-room solver |
 | votes | Unique session/round/voter, same-room voter and target, no self-votes |
 | results | One result/session, winner, reason, solved count, rounds played, completion timestamp |
+| final_scores | One persisted score per completed match and player, same-room foreign key and legacy backfill (migration 004) |
+| sabotage_actions, round_outcomes | Persist one action or resolution per round (migration 003) |
 | challenge_timers | Migration 002: one shared challenge deadline per session/round, shortened by wrong answers |
 | schema_migrations | Applied migration versions, SHA-256 checksums and timestamps |
 
@@ -39,14 +40,14 @@ Migration transactions use an advisory lock. Applied checksums cannot silently
 change. New schema changes require a new numbered migration. Startup checks the
 expected version; it never applies migrations automatically.
 
-`backend/data/challenges.json` is a server-only versioned format containing ten
+`backend/data/challenges.json` is the public development fixture containing ten
 deterministic questions: five coding and five escape, one pair per round. Keys
-are objects with an `accepted` array of exact strings. Checking trims only outer
-whitespace and never executes submitted code. Seeding twice inserts zero new
+are objects with an `accepted` array. Checking normalizes spacing, case, numeric
+formats and comma-separated lists without executing code. Seeding twice inserts zero new
 rows on the second run; changed existing definitions require a reviewed migration.
 `public_challenges()` selects only id/kind/round/prompt, excluding the answer key.
 The frontend does not import the seed file and public OpenAPI does not expose it.
-Challenge play/submission endpoints belong to Phase 2.
+Production uses a private challenge file of the same shape. Startup verifies that the database matches it. [Private seed setup](docs/DEPLOYMENT.md)
 
 ## Transactions and persistence
 
@@ -60,8 +61,21 @@ collisions; other SQL failures remain safe persistence errors.
 
 `MatchRepository.record_result()` locks the active session and atomically stores
 its result plus GAME_OVER state. Duplicate finalization cannot overwrite history.
-`read_result()` works on a new connection/process. This is internal persistence,
-not a client endpoint or a completed gameplay/win-resolution engine.
+Every result insert also persists scores through the same database trigger. Migration
+004 backfills existing results. The authenticated results endpoint reads the stored
+scores. Migration 005 updates wording on existing development prompts only.
+
+## Completed-session retention
+
+Back up before applying changes. The administrator command previews by default.
+It deletes only terminal matches with a stored result completed more than the
+specified number of days ago. Waiting and active sessions remain. The deleted
+sessions' results, scores, roles, votes and attempts are removed through foreign keys.
+
+```sh
+.venv/bin/python -m backend.app.db cleanup --older-than-days 30
+.venv/bin/python -m backend.app.db cleanup --older-than-days 30 --apply
+```
 
 ## Real database tests
 

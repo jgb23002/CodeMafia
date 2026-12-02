@@ -127,14 +127,20 @@ def test_board_requires_started_game_and_membership(
     expect_error(404, "ROOM_NOT_FOUND", challenges.board, "ZZZZZZ", bearer(players[0]))
 
 
-def test_board_outside_challenge_phase_is_closed(
-    challenges, challenge_repository, game
+@pytest.mark.parametrize(
+    "phase", [Phase.SABOTAGE, Phase.DISCUSSION, Phase.VOTING, Phase.ROUND_RESULTS]
+)
+def test_board_outside_challenge_phase_is_closed_and_redacted(
+    challenges, challenge_repository, game, phase
 ):
     code, players = game
-    challenge_repository.set_phase(code, Phase.SABOTAGE)
+    challenge_repository.set_phase(code, phase)
     board = challenges.board(code, bearer(players[0]))
     assert board["deadline"] is None and board["seconds_remaining"] is None
     assert all(c["status"] == "CLOSED" for c in board["challenges"])
+    assert {c["prompt"] for c in board["challenges"]} == {
+        "This prompt is available only while the challenge is open."
+    }
 
 
 # ---- answering -----------------------------------------------------------
