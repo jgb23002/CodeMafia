@@ -59,7 +59,34 @@ on the pull request. Record the run links on the PR before merging.
       resume in the correct phase.
 - [ ] Mock mode (`VITE_USE_MOCK_API=true`) runs the backup demo.
 
+## Release candidate regression
+
+The release branch passed 393 backend tests with PostgreSQL and 218 frontend
+tests, type checking, the production build and three Playwright scenarios each
+in Chromium, Firefox and WebKit. The four-match check used independent browser
+seats and direct local HTTP for selected actions. All four results and scores
+remained readable after a backend restart, including from Match history.
+
+To repeat the four-match check on a disposable database, use the demo phase
+timings and start four separate rooms. Use four isolated browser profiles in
+each room. In rounds 1–2, cast suspicion votes with no elimination. Reopen
+each completed room from a retained seat after restarting the backend.
+
+| Match | How to finish | Expected result |
+|---|---|---|
+| Escape | Solve both challenges in rounds 1–4 | Immediate NON_MAFIA / ESCAPED at eight solves |
+| Mafia vote | Use three votes to eliminate the Mafia in round 3 | NON_MAFIA / MAFIA_ELIMINATED |
+| Round limit | Do not reach eight solves or eliminate the Mafia by the end of round 5 | MAFIA / ROUND_LIMIT |
+| Parity | Vote out one non-Mafia player in round 3 and another in round 4 | MAFIA / MAFIA_PARITY |
+
+For each case confirm the winning reason and four roles across all clients.
+Check each winner's 100-point bonus and every first solver's 10 points per
+challenge. Confirm that a seat from another room cannot read the result.
+Hosted and teammate manual checks remain open.
+
 ## Known limits (accepted for MVP)
 
-Single application server and its UTC clock; no rate limiting, token expiry or room
-cleanup (see DEPLOYMENT.md); discussion is external; no rematch or cross-match history.
+Single application server and its UTC clock. Ingress rate limits and a retention
+policy remain deployment decisions. Discussion uses an external channel. Saved-seat
+history works on this browser and administrators can preview or clean up completed
+rooms. The Week 13 counts above are historical.

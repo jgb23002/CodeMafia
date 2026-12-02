@@ -19,7 +19,7 @@ and the demo date/time with the team; the times below assume a 10-minute slot.
 3. Demo accounts (display names only; there are no passwords): **Jiya** (host),
    **Priyanshi**, **Gabriella**, **Michael**.
 4. Share one screen showing the host's browser, with the other three visible side by side.
-5. Keep a list of answers handy: CM01 `12`, CM02 `HELLO`, CM03 `3`, CM04 `42`,
+5. For the development fixtures only, keep a list of answers handy: CM01 `12`, CM02 `HELLO`, CM03 `3`, CM04 `42`,
    CM05 `45`, CM06 `264`, CM07 `16`, CM08 `2K7A`, CM09 `1,2,4`, CM10 `BLUE`.
 
 ## Script and speaking order (proposed)
@@ -32,8 +32,8 @@ and the demo date/time with the team; the times below assume a 10-minute slot.
 | 3:30–5:00 | Michael | Sabotage: the Mafia hides the clue or cuts time, others can't tell; then results/win logic |
 | 5:00–6:30 | Gabriella | Challenges: solve one, enter one wrong answer (−15 s for everyone), shared progress, early close |
 | 6:30–7:30 | Priyanshi | Discussion and voting UI: suspicion vote in rounds 1–2; votes stay private, only counts shown |
-| 7:30–8:30 | Jiya | Reliability: close a tab and "Rejoin as …"; mention STALE_STATE and the tests (283 backend, 180 frontend, 4-browser E2E) |
-| 8:30–9:30 | Michael | Final results screen (fast-forward: vote out the Mafia in round 3, or reach 8 solves); roles revealed |
+| 7:30–8:30 | Jiya | Close a tab and select "Rejoin as …"; explain stale actions and cite the release tests in MVP_VERIFICATION.md |
+| 8:30–9:30 | Michael | Reveal scores and roles after eliminating Mafia or reaching 8 solves; reopen the result from Match history |
 | 9:30–10:00 | Gabriella | AI use and contributions summary, what we'd do next |
 
 Tip: to reach a winner quickly, the team can vote out the Mafia in round 3. Roles are

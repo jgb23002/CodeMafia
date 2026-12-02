@@ -159,7 +159,7 @@ export function HomePage() {
             <TextField
               id="player-name"
               label="Your name"
-              hint="2–16 letters, numbers, spaces, - or _"
+              hint="1–40 characters"
               error={nameError}
               value={name}
               onChange={(e) => {

@@ -1,7 +1,7 @@
 import { render } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
-import { App, ROUTER_FUTURE } from '../App';
+import { App } from '../App';
 import { ApiProvider } from '../api/ApiProvider';
 import { ApiError } from '../api/errors';
 import type { ChallengeBoard, GameApi, GameSnapshot, Room } from '../api/types';
@@ -23,7 +23,7 @@ export function renderApp(path: string, api: GameApi, seat?: Seat) {
   return render(
     <ApiProvider api={api}>
       <SessionProvider>
-        <MemoryRouter initialEntries={[path]} future={ROUTER_FUTURE}>
+        <MemoryRouter initialEntries={[path]}>
           <App />
           <LocationProbe />
         </MemoryRouter>
