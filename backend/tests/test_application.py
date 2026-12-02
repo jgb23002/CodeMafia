@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
 from backend.app.database import Database
+from backend.app.db.migrations import latest_version
 from backend.app.main import create_app
 
 pytestmark = pytest.mark.postgres
@@ -14,7 +15,11 @@ pytestmark = pytest.mark.postgres
 def test_health_verifies_real_database_and_schema(pg_client):
     response = pg_client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": "ok", "schema_version": 3}
+    assert response.json() == {
+        "status": "ok",
+        "database": "ok",
+        "schema_version": latest_version(),
+    }
     assert response.headers["cache-control"] == "no-store"
 
 

@@ -225,7 +225,7 @@ export interface MatchResults {
   finalRound: number;
   completedAt: string;
   /** Roles are revealed to room members only after GAME_OVER. */
-  players: { id: string; role: Role }[];
+  players: { id: string; role: Role; score: number }[];
 }
 
 /** Wire error envelope: { "error": { "code", "message", "details" } } */

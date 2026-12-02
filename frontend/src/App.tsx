@@ -4,6 +4,7 @@ import { ChallengePage } from './pages/ChallengePage';
 import { GamePage } from './pages/GamePage';
 import { HomePage } from './pages/HomePage';
 import { LobbyPage } from './pages/LobbyPage';
+import { MatchHistoryPage } from './pages/MatchHistoryPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ResultPage } from './pages/ResultPage';
 import { RolePage } from './pages/RolePage';
@@ -17,6 +18,7 @@ export function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
+        <Route path="history" element={<MatchHistoryPage />} />
         <Route path="room/:code" element={<LobbyPage />} />
         <Route path="room/:code/role" element={<RolePage />} />
         <Route path="room/:code/challenge" element={<ChallengePage />} />

@@ -104,6 +104,7 @@ interface MockGame {
   deadline: number;
   version: number;
   solved: string[];
+  solvedBy?: Record<string, string>;
   preSolved: number;
   /** `${playerId}:${challengeId}` -> tries used. */
   attempts: Record<string, number>;
@@ -710,6 +711,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         let penaltySeconds = 0;
         if (correct) {
           game.solved.push(challenge.id);
+          (game.solvedBy ??= {})[challenge.id] = player.id;
           if (solvedCount(game) >= ESCAPE_TARGET) finish(room, game, 'NON_MAFIA', 'ESCAPED', now());
         } else {
           penaltySeconds = WRONG_ANSWER_PENALTY_SECONDS;
@@ -799,7 +801,12 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
           solvedCount: solvedCount(game),
           finalRound: game.round,
           completedAt: new Date(game.phaseStartedAt).toISOString(),
-          players: room.players.map((p) => ({ id: p.id, role: roleOf(room, p.id) })),
+          players: room.players.map((p) => {
+            const role = roleOf(room, p.id);
+            const won = (role === 'MAFIA') === (game.winner === 'MAFIA');
+            const solves = Object.values(game.solvedBy ?? {}).filter((id) => id === p.id).length;
+            return { id: p.id, role, score: (won ? 100 : 0) + 10 * solves };
+          }),
         };
       });
     },

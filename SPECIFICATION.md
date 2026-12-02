@@ -68,6 +68,7 @@ numbers compared by value (12 = 12.0), comma lists item by item (agreed by the t
 Dec 1, Week 14; see backend/app/challenges/matching.py). Submitted code is never executed. Active players, including the Mafia, get three attempts per challenge. A
 wrong answer removes 15 s from the shared challenge deadline, never earlier than now.
 A challenge counts once per match. The eighth unique solve ends the match immediately.
+The server redacts prompts outside the active challenge window.
 
 **Sabotage.** Only the active Mafia may sabotage during SABOTAGE: one action per round,
 three per match. Doing nothing is a pass. REDUCE_TIME removes 30 s from that round's
@@ -90,8 +91,18 @@ NON_MAFIA wins at eight unique solves (ESCAPED) or when the Mafia is voted out
 (MAFIA_ELIMINATED). MAFIA wins when at most one non-Mafia player remains active
 (MAFIA_PARITY), or when round 5 resolves without a NON_MAFIA win (ROUND_LIMIT).
 NON_MAFIA conditions are evaluated first. Winner, reason, solved count, final round and
-completion time are stored in the same transaction that sets GAME_OVER. MVP individual
-scores are zero.
+completion time and scores are stored in the same transaction that sets GAME_OVER.
+Each winning-side player receives 100 points. The first correct solver of each
+unique challenge receives 10 points, regardless of role. Scores do not affect win conditions.
+
+**Match history.** The browser can reopen completed results for up to four saved
+seats. Every request is checked against the corresponding room credential. **Play
+again** clears the active seat and keeps the completed seat for history; **Forget**
+removes its saved access. Player names and identities persist with their rooms.
+Each room creates a separate identity, even when the same display name is used.
+Clearing browser storage or losing a saved seat credential removes access from
+that browser. History is available while the match is retained on the server.
+There are no accounts or cross-device credential recovery.
 
 ## Reconnect, synchronization and stale clients
 
@@ -128,6 +139,6 @@ backups and TLS are reviewed ([DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 Automated evidence covers unit and real-PostgreSQL backend tests (engine timeline,
 catch-up, concurrency, voting, sabotage, every win reason, privacy), frontend unit tests,
-and two four-browser Playwright runs. See [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md).
+and three four-browser Playwright scenarios. See [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md).
 Still pending: approval by all four teammates, independent PR review, and the reviewed
 merge to `main`.

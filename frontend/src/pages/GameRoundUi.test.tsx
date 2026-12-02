@@ -165,10 +165,10 @@ describe('final results reflect a game-ending elimination', () => {
     finalRound,
     completedAt: '2026-12-01T18:20:00Z',
     players: [
-      { id: 'p1', role: 'DETECTIVE' as const },
-      { id: 'p2', role: 'MAFIA' as const },
-      { id: 'p3', role: 'HACKER' as const },
-      { id: 'p4', role: 'CIVILIAN' as const },
+      { id: 'p1', role: 'DETECTIVE' as const, score: 0 },
+      { id: 'p2', role: 'MAFIA' as const, score: 100 },
+      { id: 'p3', role: 'HACKER' as const, score: 0 },
+      { id: 'p4', role: 'CIVILIAN' as const, score: 0 },
     ],
   });
 

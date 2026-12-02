@@ -404,6 +404,14 @@
   font-family: var(--font-mono);
 }
 
+.history-match {
+  flex-wrap: wrap;
+}
+
+.history-match p {
+  margin: var(--space-1) 0;
+}
+
 .challenge-card__attempts {
   margin: 0;
   color: var(--color-text-muted);

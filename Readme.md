@@ -3,13 +3,16 @@
 CSE 4095 — Agentic Programming. A four-player social-deduction game combining
 Mafia, coding challenges, and escape-room puzzles.
 
-**Status: MVP complete on `jiya`, awaiting team sign-off and PR review.**
+**Status: local release preparation, awaiting team review and hosted verification.**
 React/TypeScript + FastAPI + PostgreSQL run a full four-player game:
 - **Lobby:** create, join with a code, start.
 - **Secret roles.**
 - **A server-owned five-round loop:** sabotage → coding/escape challenges → discussion →
   voting/elimination → round results.
-- **Wins and final results:** win detection and a final results screen that reveals roles.
+- **Wins and results:** PostgreSQL stores the winner, final roles and scores. Each winning-side player gets 100 points, and each first correct solver earns 10 per unique puzzle. Scores do not affect the winner.
+- **Match history:** select **Match history** in the header to reopen completed games for the four most recent seats saved in this browser.
+- **Player identity:** your name and seat are stored for each room. History access
+  depends on this browser's saved credentials and the server retaining the match.
 - **Reliability:** every browser follows one server timeline. Reloading or reopening a
   closed tab resumes the same seat, and outdated tabs cannot override newer state.
 
@@ -75,7 +78,9 @@ CODEMAFIA_PHASE_SECONDS=8,60,20,20,6 .venv/bin/python -m uvicorn backend.app.mai
 `VITE_USE_MOCK_API=true` runs a standalone in-browser mock of the same game (no backend;
 four tabs in one browser profile share it). Mock roles and credentials are client-visible
 demo data; use the real API for role privacy. Rooms do not expire automatically.
-Existing databases need `migrate up` after pulling (schema version 3).
+Existing databases need `migrate up` (schema version 5). Administrators can preview and apply completed-room cleanup. [Database guide](DATABASE.md)
+
+Hosted releases require a private challenge set. [Deployment guide](docs/DEPLOYMENT.md)
 
 ## Verification
 
@@ -104,8 +109,7 @@ npm run test:e2e
 ```
 
 This starts its own backend/frontend on ports 18000/15173 (with short phase windows)
-and runs two four-browser tests: lobby/roles, and a full synchronized first round with
-reload, close-and-reconnect and stale-action checks. Do not point browser tests at
+and runs three four-browser scenarios for lobby/roles, synchronized first-round play and reconnect, and shared challenge penalties, reload and response privacy. Do not point browser tests at
 production: they create real test rooms. CI runs backend/PostgreSQL tests, frontend
 unit/build checks and browser integration. Latest local results are in
 [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md).

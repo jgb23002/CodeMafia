@@ -19,7 +19,7 @@ export interface Seat {
 interface SessionValue {
   seat: Seat | null;
   setSeat: (seat: Seat) => void;
-  clearSeat: () => void;
+  clearSeat: (options?: { keepRecent?: boolean }) => void;
   /**
    * Seats this browser held recently (newest first), kept in localStorage so a
    * player whose tab closed or crashed can reconnect to the same seat. Choosing
@@ -98,13 +98,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [updateRecent],
   );
 
-  const clearSeat = useCallback(() => {
-    const current = readSeat();
+  const clearSeat = useCallback((options?: { keepRecent?: boolean }) => {
+    const current = seat;
     writeSeat(null);
     setSeatState(null);
-    // Leaving on purpose (or an invalid seat) also forgets it for reconnects.
-    if (current) updateRecent((seats) => seats.filter((s) => s.playerId !== current.playerId));
-  }, [updateRecent]);
+    if (current) {
+      updateRecent((seats) => {
+        const others = seats.filter((s) => s.playerId !== current.playerId);
+        return options?.keepRecent ? [current, ...others] : others;
+      });
+    }
+  }, [seat, updateRecent]);
 
   const forgetRecent = useCallback(
     (playerId: string) => updateRecent((seats) => seats.filter((s) => s.playerId !== playerId)),

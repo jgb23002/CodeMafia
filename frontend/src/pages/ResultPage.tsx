@@ -18,6 +18,13 @@ const REASONS: Record<WinReason, string> = {
   ROUND_LIMIT: 'Five rounds ended before the team could escape.',
 };
 
+const HEADINGS: Record<WinReason, string> = {
+  ESCAPED: 'The team escaped!',
+  MAFIA_ELIMINATED: 'The team voted out the Mafia!',
+  MAFIA_PARITY: 'The Mafia wins',
+  ROUND_LIMIT: 'The Mafia wins',
+};
+
 /** Final results from the server. Roles are revealed only after GAME_OVER. */
 export function ResultPage() {
   const api = useApi();
@@ -25,7 +32,7 @@ export function ResultPage() {
   const { seat, clearSeat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
   const mySeat = seat?.roomCode === code ? seat : null;
-  const [data, setData] = useState<{ results: MatchResults; game: GameSnapshot } | null>(null);
+  const [data, setData] = useState<{ forSeat: typeof mySeat; results: MatchResults; game: GameSnapshot } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -36,7 +43,7 @@ export function ResultPage() {
     // The game snapshot supplies display names; results supply roles and the outcome.
     Promise.all([api.getResults(code, mySeat.playerToken), api.getGame(code, mySeat.playerToken)])
       .then(([results, game]) => {
-        if (!cancelled) setData({ results, game });
+        if (!cancelled) setData({ forSeat: mySeat, results, game });
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(toApiError(err));
@@ -58,7 +65,7 @@ export function ResultPage() {
       />
     );
   }
-  if (!data) return <LoadingState label="Loading results…" />;
+  if (!data || data.forSeat !== mySeat) return <LoadingState label="Loading results…" />;
 
   const { results, game } = data;
   const town = results.winner === 'NON_MAFIA';
@@ -73,7 +80,7 @@ export function ResultPage() {
     <section className="results" aria-labelledby="results-heading">
       <p className="role-reveal__eyebrow">Room {code} · Game over</p>
       <h1 id="results-heading" data-testid="winner">
-        {town ? 'The team escaped!' : 'The Mafia wins'}
+        {HEADINGS[results.reason]}
       </h1>
       <p className="results__reason">{REASONS[results.reason]}</p>
       {finalVote?.eliminatedPlayerId && (
@@ -92,13 +99,14 @@ export function ResultPage() {
           <dd>{results.finalRound} / 5</dd>
         </div>
       </dl>
-      <h2>Everyone’s role</h2>
+      <h2>Roles and final scores</h2>
       <ul className="slots">
         {results.players.map((p) => (
           <li key={p.id} className="slot slot--filled" data-testid="result-player">
             <span className="slot__name">{nameOf(p.id)}</span>
             <span className="slot__tags">
               <span className={`tag${p.role === 'MAFIA' ? ' tag--mafia' : ''}`}>{ROLE_NAMES[p.role]}</span>
+              <span>{p.score} points</span>
               {p.id === game.me.id && <span className="tag tag--you">You</span>}
               {isOut(p.id) && <span className="tag tag--out">Out</span>}
             </span>
@@ -108,7 +116,7 @@ export function ResultPage() {
       <Button
         variant="ghost"
         onClick={() => {
-          clearSeat();
+          clearSeat({ keepRecent: true });
           navigate('/');
         }}
       >

@@ -156,3 +156,8 @@ def test_team_escape_is_readable_through_results_api(pg_client, started):
     assert body["winner"] == "NON_MAFIA" and body["reason"] == "ESCAPED"
     assert body["solved_count"] == 8 and body["final_round"] == 4
     assert len(body["players"]) == 4
+    # Each seat submitted exactly two of the eight successful solves.
+    assert all(
+        row["score"] == (20 if row["role"] == "MAFIA" else 120)
+        for row in body["players"]
+    )

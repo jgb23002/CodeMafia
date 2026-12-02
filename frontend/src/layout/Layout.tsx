@@ -11,6 +11,7 @@ export function Layout() {
         <Link to="/" className="app-logo" aria-label="CodeMafia home">
           Code<span className="app-logo__accent">Mafia</span>
         </Link>
+        <Link to="/history" className="app-history">Match history</Link>
         {roomCode && (
           <p className="app-header__room">
             Room <span className="room-code">{roomCode}</span>

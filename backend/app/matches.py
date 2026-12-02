@@ -75,6 +75,7 @@ class StoredMatchResult:
     solved_count: int
     rounds_played: int
     completed_at: datetime
+    scores: dict[str, int]
 
 
 class MatchRepository:
@@ -130,8 +131,12 @@ class MatchRepository:
         try:
             with self.database.connect() as connection:
                 row = connection.execute(
-                    """SELECT session_id, winner, reason, solved_count, rounds_played, completed_at
-                       FROM results WHERE session_id = %s""",
+                    """SELECT r.session_id, r.winner, r.reason, r.solved_count,
+                              r.rounds_played, r.completed_at,
+                              (SELECT jsonb_object_agg(f.player_id, f.score)
+                               FROM final_scores AS f
+                               WHERE f.session_id = r.session_id) AS scores
+                       FROM results AS r WHERE r.session_id = %s""",
                     (session_id,),
                 ).fetchone()
                 if row is None:
@@ -146,6 +151,7 @@ class MatchRepository:
                     solved_count=row["solved_count"],
                     rounds_played=row["rounds_played"],
                     completed_at=completed_at.astimezone(timezone.utc),
+                    scores=row["scores"] or {},
                 )
         except psycopg.Error:
             raise RepositoryError() from None

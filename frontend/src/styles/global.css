@@ -88,6 +88,10 @@ a {
   min-height: 100vh;
 }
 
+.app-history {
+  font-size: var(--text-sm);
+}
+
 .app-header {
   display: flex;
   align-items: center;

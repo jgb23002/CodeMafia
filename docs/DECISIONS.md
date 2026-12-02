@@ -57,8 +57,11 @@ agreement must be recorded below by that member. No approval is inferred here.
   non-Mafia win. If conditions coincide, evaluate NON_MAFIA before MAFIA.
 - Disconnection does not pause timers or remove identities. Missing actions
   timeout/abstain; no replacement seat. Private roles remain private until GAME_OVER.
-- Completed results persist winner/reason/progress/round/time. Candidate MVP
-  individual scores are zero; there is no separate competitive scoring system.
+- Completed results persist winner, reason, progress, round, time and scores.
+  The release candidate awards 100 points to each winning-side player and 10 to
+  the first correct solver of each unique challenge. Scores do not affect wins.
+- Saved-seat history lists finished rooms for which the browser retains credentials.
+  Administrators can remove completed matches older than an explicit threshold.
 
 Open questions for the team (current implemented behaviour in brackets):
 1. Escape and Mafia elimination in the same resolution — report ESCAPED or
