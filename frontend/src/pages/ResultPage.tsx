@@ -64,6 +64,10 @@ export function ResultPage() {
   const town = results.winner === 'NON_MAFIA';
   const nameOf = (id: string) => game.players.find((p) => p.id === id)?.name ?? 'Player';
   const iWon = (game.me.role === 'MAFIA') !== town;
+  // A game-ending vote (e.g. in round 5) goes straight to GAME_OVER with no round results screen,
+  // so say here who the final vote eliminated.
+  const finalVote = game.lastRound?.round === results.finalRound ? game.lastRound : null;
+  const isOut = (id: string) => game.players.find((p) => p.id === id)?.isActive === false;
 
   return (
     <section className="results" aria-labelledby="results-heading">
@@ -72,6 +76,11 @@ export function ResultPage() {
         {town ? 'The team escaped!' : 'The Mafia wins'}
       </h1>
       <p className="results__reason">{REASONS[results.reason]}</p>
+      {finalVote?.eliminatedPlayerId && (
+        <p>
+          Final vote (round {finalVote.round}): {nameOf(finalVote.eliminatedPlayerId)} was voted out.
+        </p>
+      )}
       <p className="results__you">{iWon ? 'Your side won.' : 'Your side lost this time.'}</p>
       <dl className="results__stats">
         <div>
@@ -91,6 +100,7 @@ export function ResultPage() {
             <span className="slot__tags">
               <span className={`tag${p.role === 'MAFIA' ? ' tag--mafia' : ''}`}>{ROLE_NAMES[p.role]}</span>
               {p.id === game.me.id && <span className="tag tag--you">You</span>}
+              {isOut(p.id) && <span className="tag tag--out">Out</span>}
             </span>
           </li>
         ))}
