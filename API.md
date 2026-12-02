@@ -6,12 +6,11 @@ All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage and results.
 `GET /health` returns `{"status":"ok","database":"ok","schema_version":5}` after an
-actual SQL query, or a safe 503 error when the database/schema is unavailable. Rules
-are the implemented candidate policy in [SPECIFICATION.md](SPECIFICATION.md);
-agreement from all four members is recorded in [DECISIONS.md](docs/DECISIONS.md).
+actual SQL query, or a safe 503 error when the database/schema is unavailable.
+See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
 Base path `/api`; JSON bodies; opaque UUID strings for IDs; UTC ISO 8601 timestamps
-for future timestamp fields. Use HTTPS outside local development. Clients send
+for timestamps. Use HTTPS outside local development. Clients send
 `Authorization: Bearer <player_token>` for every protected request. Never put
 tokens in URLs, use room codes as credentials, or trust client role/host flags.
 Frontend types must follow the response shape, not infer private database fields.
@@ -20,19 +19,19 @@ Frontend types must follow the response shape, not infer private database fields
 |---|---|
 | Session/player ID | UUID string |
 | Challenge ID | Stable server string CM01 through CM10 |
-| RoomCode | **PROPOSED** six ASCII uppercase letters/digits; generated alphabet excludes I, O, 0, 1 |
+| RoomCode | Six ASCII uppercase letters/digits. Generated codes exclude I, O, 0 and 1. |
 | PlayerToken | 43 URL-safe characters encoding 32 random bytes; private, returned once |
-| DisplayName | **PROPOSED** trimmed Unicode text, 1–40 characters, no control/format characters |
+| DisplayName | Trimmed Unicode text, 1–40 characters, without control or format characters |
 | Phase | WAITING, SABOTAGE, CHALLENGE, DISCUSSION, VOTING, ROUND_RESULTS, GAME_OVER |
 | Role | MAFIA, DETECTIVE, HACKER, CIVILIAN |
 | Round | 0 while waiting; 1–5 while playing |
-| Winner | **PROPOSED** NON_MAFIA, MAFIA, or null before completion |
+| Winner | NON_MAFIA, MAFIA, or null before completion |
 
 Registration names are non-unique labels; identities are unique UUID/token pairs.
 Registration POST retries create new identities and are never retried automatically.
-The frontend retains the seat/token in this tab's sessionStorage; refresh reads
-the lobby without joining again. Closing the tab loses that seat; there is no
-seat-transfer, leave, rotation, or automatic token-expiry endpoint in Phase 1.
+The frontend uses sessionStorage for the current tab's seat and localStorage
+for up to four recent seats. Reload and explicit rejoin reuse the original
+credential. See the [reconnect rules](SPECIFICATION.md#reconnect-synchronization-and-stale-clients).
 
 Session bodies reject unknown fields, wrong types, missing required fields, and
 invalid names. Room codes are case sensitive; no silent lowercase conversion.
@@ -147,8 +146,8 @@ room never creates a partial player. Duplicate display names alone are permitted
 
 `players` is an array of the four listed public fields only; counts are integers,
 capacity is literal 4. A consistent phase/member snapshot is required. Lobby
-works after start but never reveals roles, even at GAME_OVER; results have a
-separate planned reveal contract. Errors: 401, 403 NOT_ROOM_MEMBER, 404, 422, 500.
+works after start. Role revelation at GAME_OVER uses the results endpoint.
+Errors: 401, 403 NOT_ROOM_MEMBER, 404, 422, 500.
 Invalid credentials are rejected before looking up room existence.
 
 ## 4. Start — IMPLEMENTED
@@ -218,9 +217,10 @@ Losing the tab's token is not account recovery and grants no private access.
 ## 6. Challenges and answers — IMPLEMENTED COMPONENT (Gabriella, Week 12)
 
 `GET /api/sessions/{code}/challenges` — authenticated member of a started room.
-Serves only the current round's pair (CODING first, then ESCAPE). Answer keys
-and other players' answers are never included. The integrated engine sets the shared deadline when CHALLENGE opens. Prompts
-are redacted outside that window, and the escape prompt is redacted during HIDE_CLUE.
+Serves only the current round's pair (CODING first, then ESCAPE). Responses omit
+answer keys and player submissions. The engine sets the shared deadline when
+CHALLENGE opens. Prompts are redacted outside that window, and the escape prompt
+is redacted during HIDE_CLUE.
 
 ```json
 {"room_code":"AB7K9Q","phase":"CHALLENGE","round":1,"solved_count":0,
@@ -376,18 +376,8 @@ or credential recovery API. Completed-room cleanup is a database administration 
 
 ## Integration and model requirements
 
-`repository.py` defines immutable Room/Player records and a transaction protocol,
-not SQL models. Required adapter semantics: unique room codes; unique UUIDs and
-token digests; correct session/host/role membership; each role once per room;
-atomic room+host creation and four-role start; rollback/commit failures surfaced
-before success; shared/exclusive room locking under suitable transaction isolation.
-No in-memory fallback is permitted for production. Gabriella owns migrations,
-physical names and status mappings. Michael owns the app/engine lifecycle, shared
-errors, CORS, request limits, rate limiting, deployment, and CI.
-
-See [SESSION_INTEGRATION.md](docs/SESSION_INTEGRATION.md) for exact imports,
-registration, adapter operations and PostgreSQL verification gates. Both isolated unit tests and real PostgreSQL/application tests are provided.
-CI also runs frontend unit/build checks and three four-browser integration tests
-covering lobby and roles, a synchronized first round, and challenge behavior.
-API.md and SPECIFICATION.md must change
-together whenever the team changes a rule.
+See the [architecture](docs/ARCHITECTURE.md#session-integration) for router
+wiring and the [database guide](DATABASE.md) for transaction guarantees.
+The [verification evidence](docs/MVP_VERIFICATION.md) covers isolated unit,
+real PostgreSQL, frontend and browser tests. Update this contract and the
+[specification](SPECIFICATION.md) together when changing a rule.

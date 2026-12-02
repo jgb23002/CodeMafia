@@ -3,10 +3,9 @@
 CSE 4095 — Agentic Programming. Team: Jiya Gorasiya, Priyanshi Sitlani,
 Gabriella Luciani and Michael Garcia.
 
-> **Approval status:** this is the final candidate rulebook for team sign-off.
-> It is approved only when all four members have recorded agreement in
-> [DECISIONS.md](docs/DECISIONS.md#required-agreement-record). Until then every rule
-> below is the implemented candidate, not an approved rule.
+The rules below describe the implementation on `main`. The
+[team sign-off record](docs/DECISIONS.md#required-agreement-record) tracks
+individual coursework approvals.
 
 ## Scope and implementation status
 
@@ -16,16 +15,19 @@ PostgreSQL. It covers create/join/lobby/start, secret roles, a server-owned five
 engine (sabotage → challenges → discussion → voting → round results), ten seeded
 challenges, voting and elimination, Mafia sabotage, win resolution, final results,
 reconnect/reload and cross-browser state synchronization. Optional AI puzzles,
-hints, built-in chat, extra roles, rematches and public hosting are outside MVP scope.
-See [API.md](API.md) for HTTP contracts and [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md)
-for the requirement-by-requirement evidence.
+hints, built-in chat, extra roles and rematches are outside the game’s scope.
+See the [API contract](API.md) and [verification evidence](docs/MVP_VERIFICATION.md).
+Hosted deployment and verification are tracked in the [deployment guide](docs/DEPLOYMENT.md).
 
 ## Identity, lobby and start
 
 A creator becomes host; three others join with the generated room code. Capacity
 is four identities, including the host. Only waiting rooms accept joins. Full,
 unknown and started rooms reject registration. Names are labels, not credentials.
-Independent bearer tokens authenticate players; only SHA-256 digests are stored.
+Generated codes omit `I`, `O`, `0` and `1`. Display names are trimmed,
+1–40 Unicode characters, and exclude control and formatting characters.
+Independent 256-bit bearer tokens authenticate players. PostgreSQL stores globally
+unique SHA-256 digests.
 A room code never grants access to private state or lets anyone act for another player.
 An authenticated duplicate join returns ALREADY_JOINED. Anonymous matching names
 remain separate identities.
@@ -49,11 +51,10 @@ Eighth unique solve during CHALLENGE --> GAME_OVER
 ```
 
 Only the server advances phases. There is no client-chosen phase, round, deadline,
-role or winner. Implemented candidate windows are **15 / 120 / 60 / 30 / 10 seconds**
+role or winner. Default windows are **15 / 120 / 60 / 30 / 10 seconds**
 (sabotage / challenge / discussion / voting / round results). They are persisted as
 server deadlines and are configurable for demos and tests with
-`CODEMAFIA_PHASE_SECONDS` (for example `5,60,20,20,5`). The previous 180 s challenge
-proposal was replaced by the 120 s window that Gabriella's challenge engine implements.
+`CODEMAFIA_PHASE_SECONDS` (for example `5,60,20,20,5`).
 
 **Engine model.** There is no background worker. Every authenticated game read or
 action takes the room's exclusive row lock and applies each transition whose stored
@@ -102,7 +103,8 @@ removes its saved access. Player names and identities persist with their rooms.
 Each room creates a separate identity, even when the same display name is used.
 Clearing browser storage or losing a saved seat credential removes access from
 that browser. History is available while the match is retained on the server.
-There are no accounts or cross-device credential recovery.
+Credentials are room-scoped. There is no account recovery, seat transfer,
+token rotation, or automatic room or token expiration.
 
 ## Reconnect, synchronization and stale clients
 
@@ -112,7 +114,7 @@ There are no accounts or cross-device credential recovery.
   registering again.
 - **Closed tab / crash.** The browser also remembers up to four recent seats
   (localStorage). The home page offers "Rejoin as …", an explicit choice that never
-  registers a new player. Leaving a room removes it from the list.
+  registers a new player. Leaving a room clears the saved seat for that room.
 - **Disconnects** never pause timers or remove seats. The roster shows players who have
   not polled for 10 s as "Reconnecting…". Their missing actions are passes/abstentions.
 - **Outdated state cannot win.** Every action carries the round the client is showing.
@@ -132,13 +134,13 @@ Errors use one envelope, `{ "error": { "code", "message", "details" } }`. Valida
 reports field locations/types without echoing input. Responses distinguish 401/403/404/
 409/422, 413 body limits, 500 failures and 503 readiness. Private responses are
 `no-store`. CORS origins are explicit, SQL is parameterized, and HTTPS is required outside
-local development. There is no public deployment until rate limits, token expiry,
-backups and TLS are reviewed ([DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+local development. The [deployment guide](docs/DEPLOYMENT.md) covers review of
+public hosting, rate limits, token expiry, backups and TLS.
 
 ## Verification and remaining human gates
 
 Automated evidence covers unit and real-PostgreSQL backend tests (engine timeline,
 catch-up, concurrency, voting, sabotage, every win reason, privacy), frontend unit tests,
 and three four-browser Playwright scenarios. See [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md).
-Still pending: approval by all four teammates, independent PR review, and the reviewed
-merge to `main`.
+The release merged in [PR #27](https://github.com/jgb23002/CodeMafia/pull/27).
+Hosted verification and coursework sign-off are tracked separately.

@@ -24,42 +24,47 @@ content and match records across processes. No production in-memory fallback.
 
 | Location | Purpose |
 |---|---|
-| frontend/src | Priyanshi's React routes, live/mock API adapters, lobby and unit tests |
-| frontend/e2e | Four independent Chromium players against the real API |
+| frontend/src | React routes, live and mock API adapters, UI components and unit tests |
+| frontend/e2e | Four independent browser contexts against the real API |
 | backend/app/main.py | App factory, readiness/lifespan, shared middleware, session mounting |
 | backend/app/config.py | Explicit environment settings, no credentials in representations |
 | backend/app/sessions | Validated DTOs, session rules, persistence protocol and PostgreSQL adapter |
 | backend/app/db | Checksummed migrations and deterministic immutable seed commands |
 | backend/migrations | Forward and reverse PostgreSQL schema |
-| backend/data | Ten server-only challenge definitions/answer keys |
+| backend/data | Public development challenges. Release definitions are supplied privately to the backend. |
 | backend/app/game | Round engine (lazy deadline catch-up under the room lock), synchronized snapshot, votes, sabotage |
 | backend/app/challenges | Round challenge board, answer checking, shared challenge timer |
 | backend/app/matches.py, results.py, sabotage.py | Win evaluation, result storage/API, sabotage validation |
 | backend/tests | Unit, real PostgreSQL, concurrency, persistence and application tests |
 | .github/workflows | Backend, frontend and four-player integration CI |
 
-The original frontend and CI commits were merged into `jiya`, preserving authors.
-The user's 2026-11-17 request consolidates remaining Phase 1 implementation there;
-this does not transfer ownership of later gameplay tasks or alter other branches.
+## Session integration
+
+The [app factory](../backend/app/main.py) mounts the session router, which owns
+the full `/api/sessions` prefix. The shared `SessionService` uses
+`PostgresRepository`. The [HTTP client](../frontend/src/api/httpApi.ts) maps
+the API’s snake_case fields to frontend types.
+
+Registration POSTs create a new identity. The client reuses the original
+credential on reconnect and avoids replaying a registration after an uncertain
+commit. Caller-private `/state` stays private even at GAME_OVER. The
+[API contract](../API.md) defines endpoints and authorization.
 
 ## Transactions, lifecycle and security
 
-Each operation opens a new psycopg connection at READ COMMITTED. Join/start use
-FOR UPDATE on the session row; lobby reads use FOR SHARE. Adapter operations
-commit before success, roll back failures and release connections/locks. The
-repository interface remains usable by isolated fake tests. Real tests exercise
-distinct connections and independent Python processes.
+Each operation opens its own PostgreSQL transaction. The repository interface
+supports isolated fakes for tests. Real tests exercise distinct connections
+and independent Python processes. See the [database guide](../DATABASE.md) for
+locks, foreign keys, commit and retry behavior.
 
 App startup verifies a live SQL connection and migration version. Migrations
 are explicit administrative commands. Health failures and unexpected errors use
 safe envelopes; the API bounds body buffering and allows only configured origins.
-The browser holds a private bearer token per tab. Room codes never authenticate.
-Answer keys stay under backend/data and out of safe queries, DTOs and OpenAPI.
+Credentials are held per seat. Room codes identify rooms. The backend loads
+production answer keys from a private file and excludes them from responses and
+OpenAPI. The live role screen keeps role data out of browser storage.
 
-Week 12 adds caller-private role retrieval through /state and a live reveal/hide
-screen. Real role data is never stored in shared browser storage.
-
-## Round engine and synchronization (Week 13)
+## Round engine and synchronization
 
 `GameService` has no background worker. Every `/game` read, vote or sabotage locks
 the session row FOR UPDATE and applies every transition whose persisted deadline has

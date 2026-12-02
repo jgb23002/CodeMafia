@@ -1,62 +1,19 @@
 # Contributing to CodeMafia
 
-## Phase 1 consolidation
+## Branches and review
 
-The user's 2026-11-17 instruction consolidates all remaining Phase 1 work on
-`jiya`. Priyanshi's frontend commits and Michael's CI commit were merged there
-with authorship preserved. Other branches remain available. Subsequent work
-must use the agreed branch/owner workflow; this consolidation does not silently
-assign later gameplay tasks to someone else.
+- Start a topic branch from the latest `main`. Coordinate ownership and API, schema or rule changes with the affected teammates.
+- Open a focused PR into `main` and link the relevant issue. For coursework, aim to open by Thursday and coordinate independent review by Friday or the weekend. Use the issue and PR templates to record the owner, reviewer, acceptance criteria and evidence.
+- All three required checks must pass: **Backend tests**, **Frontend tests**, and **Integration tests**. Record independent teammate review on GitHub. Use an ordinary merge commit when available to preserve attribution.
+- Preserve existing team branches and published history.
+- Keep the [specification](SPECIFICATION.md), [API contract](API.md) and tests aligned when changing a rule. Record each teammate’s own rulebook approval in the [decision record](docs/DECISIONS.md#required-agreement-record).
 
-`main` receives reviewed PRs with required checks passing. Do not force-push,
-delete or rewrite another person's branch, overwrite uncommitted work, or merge
-an unreviewed PR. The shared rules require all-four approval recorded in
-[DECISIONS.md](docs/DECISIONS.md); implementation is not a substitute for consent.
+## Evidence and review checklist
 
-## Review and weekly cadence
+1. Follow the [local verification steps](README.md#checks) and run the relevant [browser checks](docs/QA_CHECKLIST.md) against a disposable database.
+2. Report exact test results and distinguish mocks from real PostgreSQL. Record skips, unresolved issues and the head commit associated with the evidence.
+3. Review authorization, errors, migrations, dependency changes and integration boundaries. Document a release or rollback plan when a change affects deployment.
+4. Scan the diff with `git diff --check`. Stage the intended files and keep credentials, private puzzle content, browser artifacts and caches out of Git.
+5. Preserve author attribution and record AI use in the [contribution record](docs/CONTRIBUTIONS_AND_AI_USE.md).
 
-Open focused PRs by Thursday; a different teammate reviews Friday/weekend.
-Review task acceptance, changed files, privacy, migrations, dependency changes,
-actual test results and integration boundaries. Record approvals on GitHub.
-For this consolidation, reviewers can inspect the complete Phase 1 change in
-one PR from `jiya` to `main`; existing stacked frontend PRs can be coordinated
-by the team after that review, without automatically closing them here.
-
-Required contexts are Backend tests, Frontend tests and Integration tests. Main
-protection must require these checks and at least one approving teammate review.
-Use ordinary merge commits to preserve integrated authorship. Do not merge just
-because local tests passed or an issue checkbox was checked.
-
-## Local work and verification
-
-```sh
-git status --short
-git fetch origin
-git switch jiya
-git diff --check
-.venv/bin/python -m pytest backend/tests -q
-.venv/bin/python -m ruff check backend
-.venv/bin/python -m ruff format --check backend
-cd frontend
-npm run coverage -- --maxWorkers=2 --minWorkers=1
-npm run build
-```
-
-Set CODEMAFIA_TEST_DATABASE_URL to a disposable database ending in `_test` for
-the real DB suite. Without it, those tests explicitly skip. Four-player browser
-verification uses npm run test:e2e as documented in Readme.md. Do not run it
-against production: it creates rooms. Never present fake tests as SQL evidence.
-
-Stage named source/docs files; exclude .env, virtual environments, browser
-artifacts, credentials, private test state and dependency caches. Player tokens
-travel only in Authorization headers; names render as text. Publish only the
-frontend build directory. Follow DATABASE.md for explicit migration/reset and
-DEPLOYMENT.md for release/rollback steps.
-
-## PR acceptance
-
-- Link the actual Phase 1 issues, identify pending human approval gates.
-- Include exact backend/PostgreSQL, frontend, browser and CI results.
-- Describe schema version, seed behavior and release/rollback steps.
-- State remaining Phase 2 placeholders and public deployment blockers accurately.
-- Request a different person's review; never manufacture their approval.
+See the [database guide](DATABASE.md) for migrations and [deployment guide](docs/DEPLOYMENT.md) for release checks.

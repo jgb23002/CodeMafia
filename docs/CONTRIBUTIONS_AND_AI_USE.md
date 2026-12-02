@@ -1,14 +1,14 @@
 # Team contributions and AI-use summary
 
 CSE 4095 — Agentic Programming. Compiled from git history, pull requests and the
-Phase 1/Week 12 status records. **Each member must confirm or correct their own row**
+coursework evidence below. **Each member must confirm or correct their own row**
 before submission (comment on the final PR). Nothing here is claimed on someone's behalf.
 
 ## Contributions
 
 | Member | Main areas | Evidence |
 |---|---|---|
-| Jiya Gorasiya | Architecture, API contracts, sessions/lobby/start with transactional PostgreSQL, secret roles and rejoin (Week 12), Phase 1 consolidation and QA; final integration (Week 13): round engine, voting, sabotage wiring, synchronized `/game` state, reconnect/reload, stale-state protection, integrated game and results UI, end-to-end tests, review/fixes of teammates' code, documentation | Commits by `jgb23002`; PRs #17, #22 and the Week 13 integration PR; [PHASE1_STATUS.md](PHASE1_STATUS.md), [WEEK12_STATUS.md](WEEK12_STATUS.md), [MVP_VERIFICATION.md](MVP_VERIFICATION.md) |
+| Jiya Gorasiya | Architecture, API contracts, sessions/lobby/start with transactional PostgreSQL, secret roles and rejoin (Week 12), Phase 1 consolidation and QA; final integration (Week 13): round engine, voting, sabotage wiring, synchronized `/game` state, reconnect/reload, stale-state protection, integrated game and results UI, end-to-end tests, review/fixes of teammates' code, documentation | Commits by `jgb23002`; PRs #17, #22 and the Week 13 integration PR; [Coursework verification](MVP_VERIFICATION.md#historical-coursework-verification) |
 | Priyanshi Sitlani | React/TypeScript foundation, routes, API layer and hooks; create/join lobby UI; design tokens, loading/error states, responsive QA and unit tests | Commits c287b35, f52163a, 91a25f1; PR #2 (merged), PRs #3/#4 (closed after consolidation into #17) |
 | Gabriella Luciani | PostgreSQL schema/migrations and challenge seeds (Phase 1); challenge engine with shared timer and penalties, challenge screen, and their tests (Week 12) | Commits 39c2a91, 075923a, c013bc8, 69447bd, afc2e57, 65ac629; PRs #19 and #20 |
 | Michael Garcia | Backend CI workflow; FastAPI foundation and deployment notes (Phase 1); winner evaluation, durable results with timestamps, results API and sabotage validation (Week 12) | Commits ac58d0e, 04e05ad, 8e38579, 8833af6, a3e9551; PRs #1 and #18 |
@@ -25,6 +25,28 @@ normalization and local browser QA in #25. Her later Windows setup and results
 are linked in the QA checklist. Michael's result and sabotage contributions
 are recorded in #18.
 
+## Week 11 foundation issue register
+
+The team filed twelve coursework issues and assigned them to the original owners.
+Phase 1 was consolidated on `jiya` with authorship preserved and merged in
+[PR #17](https://github.com/jgb23002/CodeMafia/pull/17). The gates below
+record the original acceptance criteria.
+
+| Issue | Original owner / assignee | Implementation evidence | Original acceptance gate |
+|---|---|---|---|
+| [#5 — Architecture and shared API contracts](https://github.com/jgb23002/CodeMafia/issues/5) | Jiya Gorasiya / @jgb23002 | SPECIFICATION.md, API.md, game decisions in docs/DECISIONS.md | All four people must approve rules |
+| [#6 — Session endpoints and transaction guarantees](https://github.com/jgb23002/CodeMafia/issues/6) | Jiya Gorasiya / @jgb23002 | Mounted create/join/lobby/start, real PostgreSQL adapter and session tests | Independent PR review |
+| [#7 — GitHub leadership and QA setup](https://github.com/jgb23002/CodeMafia/issues/7) | Jiya Gorasiya / @jgb23002 | README setup, templates, GitHub issues, CI and branch protection | 12 assigned issues and main protection verified |
+| [#8 — Frontend foundation](https://github.com/jgb23002/CodeMafia/issues/8) | Priyanshi Sitlani / @pr1yanshii | React/TypeScript, common layout, routes and hooks | Independent PR review |
+| [#9 — Create and join lobby UI](https://github.com/jgb23002/CodeMafia/issues/9) | Priyanshi Sitlani / @pr1yanshii | Live/mock adapters, capacity, create/join/start and error/waiting states | Independent PR review |
+| [#10 — Responsive frontend QA and unit tests](https://github.com/jgb23002/CodeMafia/issues/10) | Priyanshi Sitlani / @pr1yanshii | Responsive tokens/components, loading/errors, 94 unit tests | Independent PR review |
+| [#11 — PostgreSQL schema and migrations](https://github.com/jgb23002/CodeMafia/issues/11) | Gabriella Luciani / @gel22008 | DATABASE.md, versioned SQL migrations, FKs/uniqueness/lifecycle checks | Independent schema review |
+| [#12 — Ten deterministic challenge seeds](https://github.com/jgb23002/CodeMafia/issues/12) | Gabriella Luciani / @gel22008 | Ten deterministic coding/escape questions, private keys, repeatable seed command | Content review |
+| [#13 — Database tests and persistent match records](https://github.com/jgb23002/CodeMafia/issues/13) | Gabriella Luciani / @gel22008 | Real PostgreSQL migrations/seeds/constraints/concurrency/persistence tests | Independent PR review |
+| [#14 — FastAPI backend foundation](https://github.com/jgb23002/CodeMafia/issues/14) | Michael Garcia / @MEG22019 | App factory, env config, DB connection, SQL health and shared errors | Independent PR review |
+| [#15 — Frontend and backend CI with environments](https://github.com/jgb23002/CodeMafia/issues/15) | Michael Garcia / @MEG22019 | Backend/frontend/integration workflows, pinned backend and npm lockfile, env examples | All three workflows passed on implementation commit 0d0abb1 |
+| [#16 — Verified deployment path and blockers](https://github.com/jgb23002/CodeMafia/issues/16) | Michael Garcia / @MEG22019 | Verified local path, deployment checklist and explicit public-host blockers | No public preview claimed |
+
 ## AI use
 
 | Where | Tool | How it was used | Human responsibility |
@@ -36,7 +58,8 @@ are recorded in #18.
 | Other work (Phase 1 frontend, schema, CI, foundation) | **To be confirmed by each member** | — | Add a row if you used AI assistance |
 
 Codex assisted with release-branch scoring, saved-seat history, cleanup, privacy
-fixes, dependency updates, testing and documentation. Team review of this work is
-pending. Historical references above identify original PRs and pre-rewrite commits.
-Main's attribution wording was reformatted with AI-use notes retained. Keep private
+fixes, dependency updates, testing and documentation. PR #27 merged the release.
+Codex also assisted in consolidating the documentation and checking existing tests
+on the repository-cleanup branch. Individual coursework confirmation remains open.
+Historical references identify original PRs and pre-rewrite commits. Keep private
 release answers, tokens and database credentials out of prompts, commits and logs.
