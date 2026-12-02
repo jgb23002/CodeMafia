@@ -1,7 +1,7 @@
 # Challenge QA checklist (CM-14-GA-2)
 
 Owner: Gabriella. Purpose: cross-browser QA of the challenge phase plus the challenge/reload test.
-Log every failure in [QA_ISSUE_LOG.md](QA_ISSUE_LOG.md), fix it or assign it, then re-check.
+Record failures and retests in the [issue log](#issue-log).
 
 > **Deployed URL:** none exists yet (deployment is CM-14-MI-1). Until it does, this pass runs on
 > a local build. When a public URL exists, repeat sections B and C there and record the URL below.
@@ -9,6 +9,21 @@ Log every failure in [QA_ISSUE_LOG.md](QA_ISSUE_LOG.md), fix it or assign it, th
 > Gabriella Luciani reported this local Windows 11 pass on `931bc03`, 2026-12-01, using the real backend and PostgreSQL 16. [Setup correction](https://github.com/jgb23002/CodeMafia/commit/926b19bbcaaba2f684b45b9a7bab87c1a328b3fc) · [Browser results](https://github.com/jgb23002/CodeMafia/commit/b99332fa76a5092d1db2a9b4e710b25d3fa42585)
 
 ## A. Automated pass (Playwright, real backend + PostgreSQL)
+
+On macOS/Linux, run this from the repository root after following the
+[local setup](../README.md#run-locally) and creating a disposable `codemafia_test`
+database. Use the local URL for that database. Playwright creates rooms on
+ports 18000 (API) and 15173 (frontend).
+
+```sh
+export CODEMAFIA_DATABASE_URL=postgresql://localhost:5432/codemafia_test
+.venv/bin/python -m backend.app.db migrate up
+.venv/bin/python -m backend.app.db seed
+cd frontend
+export CODEMAFIA_PYTHON="$(cd .. && pwd)/.venv/bin/python"
+npx playwright install chromium
+npm run test:e2e
+```
 
 `frontend/e2e/challenges.spec.ts` checks the challenge phase in four browser sessions:
 - a teammate's wrong answer cuts the shared timer, and **every** browser shows "−15 s";
@@ -19,7 +34,8 @@ Log every failure in [QA_ISSUE_LOG.md](QA_ISSUE_LOG.md), fix it or assign it, th
 
 `frontend/e2e/game.spec.ts` (team) covers the lobby, roles, a full round, reload and reconnect.
 
-Run each line from `frontend/` (PowerShell shown; see "Setup" at the end). Tick when it passes.
+The table records the Windows run. Commands are shown in PowerShell and run from
+`frontend/`. See [Windows setup](#windows-setup) for prerequisites.
 
 | Browser | Command | Result |
 |---|---|---|
@@ -34,7 +50,7 @@ Clear a setting before the next row: `Remove-Item Env:PW_CHANNEL` (or `PW_BROWSE
 
 ## B. Manual pass (what a person must look at)
 
-Start the app with demo timings (Setup step 5). Open four windows (e.g. Chrome, Edge,
+For local rehearsals, start the app with the demo timings in the [demo guide](DEMO_PLAN.md). Use the development fixtures for the example answers in rows 3 and 4. Open four windows (e.g. Chrome, Edge,
 Firefox, and Chrome Incognito), create a room in one and join from the other three.
 
 | # | Check | Expected | Chrome | Edge | Firefox | Phone 360 px |
@@ -60,7 +76,7 @@ Phone width: DevTools → device toolbar (Ctrl+Shift+M) → width 360.
 | # | Check | Expected | Result |
 |---|---|---|---|
 | 1 | During Challenges, stop the backend (Ctrl+C) and start it again | Windows show "Connection lost…" while it's down, then recover | [ ] |
-| 2 | After restart | Same round, solved count and tries; the timer continues from the stored deadline | [ ] |
+| 2 | After restart | Solved count and tries persist. The server retains the deadline and catches up if it elapsed during restart. | [ ] |
 
 ## D. Release blockers
 
@@ -68,7 +84,7 @@ A **release blocker** is anything that stops a player from finishing the challen
 shows an answer key, or puts browsers out of sync. Blockers must be fixed and re-checked
 before the demo. Everything else is logged and can wait.
 
-## Setup on a Windows PC (once)
+## Windows setup
 
 1. **Get the code**, then open the repository root in PowerShell and select the reviewed release.
 2. **Database:** in pgAdmin create a database `codemafia_qa`. Then:
@@ -84,4 +100,18 @@ before the demo. Everything else is logged and can wait.
    `$env:CODEMAFIA_PHASE_SECONDS="8,60,20,20,6"; python -m uvicorn backend.app.main:create_app --factory`
    and frontend in another: `cd frontend; npm run dev`, then open http://localhost:5173.
 
-If PowerShell blocks `npm`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+If PowerShell blocks the npm script shim, use `npm.cmd` and `npx.cmd`.
+
+## Issue log
+
+Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desyncs browsers),
+**Major** (wrong behavior with a workaround), **Minor** (cosmetic).
+
+| # | Date | Browser / width | Checklist item | What happened | Severity | Cause | Fix (commit/PR) | Re-checked |
+|---|---|---|---|---|---|---|---|---|
+| 6 | 2026-12-01 | Windows setup | Setup 4 | The automated pass could not start on Windows ("The system cannot find the path specified") | Minor (docs) | The checklist said `CODEMAFIA_PYTHON="..\.venv\Scripts\python.exe"`, but the backend starts from the repo folder, so that path pointed one folder too high | Use the full path (926b19b) | [x] Chromium, Edge and Firefox 3/3 on Windows |
+| 5 | 2026-12-01 | Chromium, 360 px | B12 | The new "−15 s" notice made the page 7 px wider than a phone screen for about a second | Minor | Its pulse animation scaled the notice up | Fade-only animation (`penalty-flash` in `components.css`); re-measured: 0 px overflow during and after | [x] Chromium (harness) |
+| 4 | 2026-12-01 | All browsers | B2, B12 | PR #24's `components.css` has an unclosed `.rejoin__buttons {` (line 631, commit 831dd4c), so every rule after it (button hover feedback, `.button--xl`, the challenge notice styles) is ignored or nested by the browser | Major | Missing `}` | Added the `}`; brace balance back to 0; notice computed style now red with a tinted background. Recorded against Priyanshi’s PR | [x] Chromium (harness) |
+| 3 | 2026-12-01 | All (build check) | B13 / A | **Confirmed:** the December 1 build under test contained all ten development answers (the browser mock is bundled even with the mock flag off or unset), so anyone can read them in DevTools | Blocker | `api/index.ts` read the flag through a variable, and an unset flag was never a constant, so the build couldn't drop the mock | Read `import.meta.env.VITE_USE_MOCK_API` directly, and default the flag to `'false'` in `vite.config.ts`. esbuild stand-in: answers present before, absent after (flag false and unset), present with the mock on (control). `scripts/check-no-answers.mjs` repeats this on the real Vite build after every `npm run build` | [x] esbuild stand-in · [x] Vite (CI, Dec 1: "OK, no answers") |
+| 2 | 2026-12-01 | All (team feedback) | B4 | `hello` was rejected for `HELLO`, and `12.0` for `12` (case-sensitive exact match) | Major | Original candidate rule compared text exactly | `backend/app/challenges/matching.py` + mock `canonicalAnswer`; tests in `test_answer_matching.py` | [ ] after CI |
+| 1 | 2026-12-01 | All (code review) | B3 | Only the player who answered wrong was told about the 15 s penalty; teammates just saw the timer jump | Minor | Penalty text lived on the answering card only | Team-wide "−15 s" notice when the shared deadline drops (`ChallengePage.tsx`) | [ ] after CI |

@@ -9,7 +9,7 @@ Closes #<!-- approved issue number -->
 ## Branch / owner
 
 - Owner:
-- Permanent branch: <!-- jiya / priyanshi / gabriella / michael -->
+- Source branch:
 - Week: <!-- 11 / 12 / 13 / 14 -->
 - Base: main
 

@@ -1,7 +1,7 @@
 ---
 name: Feature task
 about: A scoped CodeMafia task with an owner, acceptance criteria, and test evidence
-title: "[W11] "
+title: ""
 labels: ""
 assignees: ""
 ---
@@ -10,7 +10,7 @@ assignees: ""
 
 - Assignee (also select their GitHub account in the sidebar):
 - Week: 11 / 12 / 13 / 14
-- Permanent branch: jiya / priyanshi / gabriella / michael
+- Source branch:
 - Reviewer (different member):
 
 ## Scope
@@ -37,6 +37,6 @@ PROPOSED. List exclusions so another member's major work is not duplicated.
 
 ## Review and completion
 
-- [ ] PR into main opened by Thursday from the assigned permanent branch.
+- [ ] PR into main opened by Thursday from the assigned source branch.
 - [ ] Different teammate approved; Friday/weekend merge coordinated.
 - [ ] Incomplete integration work is tracked rather than marked complete.

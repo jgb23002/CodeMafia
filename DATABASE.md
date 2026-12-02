@@ -1,6 +1,6 @@
 # PostgreSQL database and challenge content
 
-CodeMafia uses PostgreSQL 16 and psycopg 3. The release candidate uses schema 5.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 5.
 
 ## Schema
 
@@ -56,8 +56,9 @@ Create inserts room+host in one transaction. Join/start lock the same session
 row with FOR UPDATE before reading members or changing phase. Lobby reads hold
 FOR SHARE until their safe snapshot is built. The adapter commits before a
 successful response and rolls back failed statements, domain failures and commit
-failures. Only named code/identity constraints are translated into retryable
-collisions; other SQL failures remain safe persistence errors.
+failures. Named uniqueness violations for room codes, player IDs or token
+digests are retryable after rollback. Other SQL failures remain safe persistence
+errors. The service does not replay a registration after an uncertain commit.
 
 `MatchRepository.record_result()` locks the active session and atomically stores
 its result plus GAME_OVER state. Duplicate finalization cannot overwrite history.
@@ -91,11 +92,11 @@ join/start races, shared locks, partial-write and deferred-commit failures,
 private DTOs, application health/CORS/errors, and durable result read/write.
 No database URL means explicit skips; CI supplies the URL and runs the real suite.
 
-## Rollback/reset: disposable databases only
+## Rollback on a disposable database
 
-The down command drops application tables and data. Back up real databases and
-review an additive migration/restore plan before any production schema change.
-A disposable local reset is:
+The down command reverts only the latest applied migration and can drop data.
+For a full local reset, create a fresh disposable database and run the setup
+commands above. To exercise one rollback and reapply it on a disposable database:
 
 ```sh
 .venv/bin/python -m backend.app.db migrate down --allow-data-loss
@@ -103,5 +104,5 @@ A disposable local reset is:
 .venv/bin/python -m backend.app.db seed
 ```
 
-A later application release must not run against schema version 0. This initial
-schema is the Phase 1 baseline; gameplay changes can add numbered migrations.
+Back up real databases and review an additive migration or restore plan before
+making a production schema change.
