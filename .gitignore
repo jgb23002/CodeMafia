@@ -15,6 +15,7 @@ playwright-report/
 .env
 .env.*
 !.env.example
+codemafia-release-challenges.json
 
 # Editors and OS
 .DS_Store

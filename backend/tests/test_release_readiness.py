@@ -1,15 +1,82 @@
+import json
 from dataclasses import replace
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
+from backend.app.config import Settings
 from backend.app.db.cleanup import cleanup_completed
 from backend.app.db.migrations import migrate
-from backend.app.db.seeds import seed_challenges
+from backend.app.db.seeds import (
+    SEED_FILE,
+    check_release_challenges,
+    load_challenges,
+    seed_challenges,
+)
+from backend.app.main import create_app
 from backend.app.matches import MatchRepository, MatchResult, Winner, WinReason
 from backend.app.sessions.service import SessionService
 
 pytestmark = pytest.mark.postgres
+
+
+def test_private_seed_is_required_and_pinned_to_the_database(
+    pg_database, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("CODEMAFIA_ENV", "production")
+    monkeypatch.setenv("CODEMAFIA_DATABASE_URL", pg_database.url)
+    monkeypatch.delenv("CODEMAFIA_RELEASE_CHALLENGES_FILE", raising=False)
+    with pytest.raises(ValueError, match="private challenge file"):
+        Settings.from_env()
+    monkeypatch.setenv("CODEMAFIA_RELEASE_CHALLENGES_FILE", str(SEED_FILE))
+    with pytest.raises(RuntimeError, match="private release challenge file is invalid"):
+        seed_challenges(
+            pg_database, release_file=Settings.from_env().release_challenges_file
+        )
+
+    rows = load_challenges()
+    for row in rows:
+        row["prompt"] = f"Synthetic verification prompt for {row['id']}"
+        row["answer_key"] = {"accepted": [uuid4().hex]}
+    seed = tmp_path / "isolated-test-content.json"
+    seed.write_text(json.dumps({"schema_version": 1, "challenges": rows}))
+    monkeypatch.setenv("CODEMAFIA_RELEASE_CHALLENGES_FILE", str(seed))
+    settings = Settings.from_env()
+    with pytest.raises(RuntimeError, match="Seed the approved private release set"):
+        check_release_challenges(pg_database, seed)
+    assert seed_challenges(pg_database, release_file=seed) == 10
+    assert seed_challenges(pg_database, release_file=seed) == 0
+    app = create_app(settings, database=pg_database)
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        host = client.post("/api/sessions", json={"display_name": "Host"}).json()
+        room = f"/api/sessions/{host['room_code']}"
+        for i in range(3):
+            assert (
+                client.post(
+                    room + "/join", json={"display_name": f"Guest {i}"}
+                ).status_code
+                == 201
+            )
+        auth = {"Authorization": f"Bearer {host['player_token']}"}
+        assert client.post(room + "/start", headers=auth, json={}).status_code == 200
+        with pg_database.connect() as connection:
+            connection.execute(
+                "UPDATE sessions SET phase = 'CHALLENGE' WHERE id = %s",
+                (host["session_id"],),
+            )
+        board = client.get(room + "/challenges", headers=auth)
+        assert board.status_code == 200
+        assert all(
+            "Synthetic verification prompt" in c["prompt"]
+            for c in board.json()["challenges"]
+        )
+        game = client.get(room + "/game", headers=auth).json()
+        assert all("role" not in player for player in game["players"])
+        assert client.get(room + "/results", headers=auth).status_code == 409
+        assert all(row["answer_key"]["accepted"][0] not in board.text for row in rows)
 
 
 def test_cleanup_previews_and_removes_only_old_finished_rooms(
@@ -91,7 +158,8 @@ def test_final_score_migration_backfills_legacy_results(
     expected = MatchRepository(pg_database).read_result(host.session_id)
     assert expected is not None
     assert sorted(expected.scores.values()) == [0, 0, 0, 100]
+    assert migrate(pg_database, down=True) == [5]
     assert migrate(pg_database, down=True) == [4]
-    assert migrate(pg_database) == [4]
+    assert migrate(pg_database) == [4, 5]
     reopened = replace(pg_database)
     assert MatchRepository(reopened).read_result(host.session_id) == expected

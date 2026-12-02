@@ -14,6 +14,7 @@ from backend.app.challenges.postgres import PostgresChallengeRepository
 from backend.app.config import Settings
 from backend.app.database import Database
 from backend.app.db.migrations import current_version, latest_version
+from backend.app.db.seeds import check_release_challenges
 from backend.app.errors import (
     error_response,
     http_error,
@@ -42,9 +43,13 @@ def create_app(
             await run_in_threadpool(database.check)
             if await run_in_threadpool(current_version, database) != latest_version():
                 raise RuntimeError("Schema version mismatch.")
+            if settings.release_challenges_file:
+                await run_in_threadpool(
+                    check_release_challenges, database, settings.release_challenges_file
+                )
         except (psycopg.Error, RuntimeError):
             raise RuntimeError(
-                "Database is unavailable or migrations are missing. Run the documented database setup."
+                "Database is unavailable, migrations are missing, or release content is not seeded. Run the documented database setup."
             ) from None
         yield
 

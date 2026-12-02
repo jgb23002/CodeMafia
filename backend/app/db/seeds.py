@@ -46,10 +46,52 @@ def answer_matches(answer_key: dict, submitted: str) -> bool:
     return matches(answer_key, submitted)
 
 
-def seed_challenges(database: Database) -> int:
-    inserted = 0
+def load_release_challenges(path: Path) -> list[dict]:
+    from backend.app.challenges.matching import canonical_answer
+
+    try:
+        release = load_challenges(path)
+        development = {row["id"]: row for row in load_challenges()}
+        if {row["id"] for row in release} != set(development):
+            raise ValueError("Release challenge IDs must match the development set.")
+        for row in release:
+            fixture = development[row["id"]]
+            public_answers = {
+                canonical_answer(value) for value in fixture["answer_key"]["accepted"]
+            }
+            release_answers = {
+                canonical_answer(value) for value in row["answer_key"]["accepted"]
+            }
+            if (
+                row["round"] != fixture["round"]
+                or row["kind"] != fixture["kind"]
+                or row["prompt"] == fixture["prompt"]
+                or public_answers & release_answers
+            ):
+                raise ValueError("Release content must be fresh for each challenge.")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        # Never pass file paths, file contents, or parser details to startup logs.
+        raise RuntimeError("The private release challenge file is invalid.") from None
+    return release
+
+
+def check_release_challenges(database: Database, path: Path) -> None:
+    expected = {row["id"]: row for row in load_release_challenges(path)}
     with database.connect() as connection:
-        for challenge in load_challenges():
+        rows = connection.execute(
+            "SELECT id, kind, round, prompt, answer_key FROM challenges"
+        ).fetchall()
+        if {row["id"]: row for row in rows} != expected:
+            raise RuntimeError("Seed the approved private release set before starting.")
+
+
+def seed_challenges(database: Database, *, release_file: Path | None = None) -> int:
+    inserted = 0
+    challenges = (
+        load_release_challenges(release_file) if release_file else load_challenges()
+    )
+    with database.connect() as connection:
+        for challenge in challenges:
             row = connection.execute(
                 """INSERT INTO challenges (id, kind, round, prompt, answer_key)
                    VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING RETURNING id""",

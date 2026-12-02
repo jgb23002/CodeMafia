@@ -35,9 +35,13 @@ def main() -> int:
             "down drops application data; pass --allow-data-loss only for a disposable database"
         )
     try:
-        database = Database(Settings.from_env().database_url)
+        settings = Settings.from_env()
+        database = Database(settings.database_url)
         if args.command == "seed":
-            print(json.dumps({"inserted": seed_challenges(database)}))
+            count = seed_challenges(
+                database, release_file=settings.release_challenges_file
+            )
+            print(json.dumps({"inserted": count}))
         elif args.command == "check":
             database.check()
             print(

@@ -18,6 +18,7 @@ class Settings:
     )
     max_body_bytes: int = 16384
     phase_timings: PhaseTimings = field(default_factory=PhaseTimings)
+    release_challenges_file: Path | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if not self.database_url:
@@ -32,6 +33,12 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+        environment = os.environ.get("CODEMAFIA_ENV", "development")
+        if environment not in {"development", "production"}:
+            raise ValueError("CODEMAFIA_ENV must be development or production.")
+        release_file = os.environ.get("CODEMAFIA_RELEASE_CHALLENGES_FILE")
+        if environment == "production" and not release_file:
+            raise ValueError("Production requires a private challenge file.")
         return cls(
             database_url=os.environ.get("CODEMAFIA_DATABASE_URL", ""),
             cors_origins=tuple(
@@ -44,4 +51,5 @@ class Settings:
             ),
             max_body_bytes=int(os.environ.get("CODEMAFIA_MAX_BODY_BYTES", "16384")),
             phase_timings=PhaseTimings.from_env(),
+            release_challenges_file=Path(release_file) if release_file else None,
         )

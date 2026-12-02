@@ -5,7 +5,7 @@
 All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed by
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage and results.
-`GET /health` returns `{"status":"ok","database":"ok","schema_version":3}` after an
+`GET /health` returns `{"status":"ok","database":"ok","schema_version":5}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable. Rules
 are the implemented candidate policy in [SPECIFICATION.md](SPECIFICATION.md);
 agreement from all four members is recorded in [DECISIONS.md](docs/DECISIONS.md).
@@ -219,8 +219,8 @@ Losing the tab's token is not account recovery and grants no private access.
 
 `GET /api/sessions/{code}/challenges` — authenticated member of a started room.
 Serves only the current round's pair (CODING first, then ESCAPE). Answer keys
-and other players' answers are never included. The round's shared deadline
-starts the first time the board or an answer is requested in CHALLENGE.
+and other players' answers are never included. The integrated engine sets the shared deadline when CHALLENGE opens. Prompts
+are redacted outside that window, and the escape prompt is redacted during HIDE_CLUE.
 
 ```json
 {"room_code":"AB7K9Q","phase":"CHALLENGE","round":1,"solved_count":0,
@@ -361,18 +361,18 @@ earlier proposal of a host-only advance request.
   "reason":"MAFIA_ELIMINATED","solved_count":5,"final_round":3,
   "completed_at":"2026-11-30T18:09:35Z",
   "players":[
-    {"player_id":"22222222-2222-4222-8222-222222222222","role":"DETECTIVE","score":0},
+    {"player_id":"22222222-2222-4222-8222-222222222222","role":"DETECTIVE","score":110},
     {"player_id":"44444444-4444-4444-8444-444444444444","role":"MAFIA","score":0}
   ]
 }
 ```
 
-Reasons: ESCAPED | MAFIA_ELIMINATED | MAFIA_PARITY | ROUND_LIMIT. Scores are zero in
-the MVP. Display names come from `/game`. Errors: 401; 403; 404; 409 GAME_NOT_OVER;
+Reasons: ESCAPED | MAFIA_ELIMINATED | MAFIA_PARITY | ROUND_LIMIT. Each score is finalized in PostgreSQL at match end: 100 for the winning side and 10 per unique first solve. Display names come from `/game`. Errors: 401; 403; 404; 409 GAME_NOT_OVER;
 422; 500.
 
-History across matches (`/history`) is **not implemented**: a room is one match, and
-rematches/accounts are outside the MVP.
+The frontend `/history` route fetches completed results from this endpoint for each
+saved seat using its own Authorization header. There is no public records index
+or credential recovery API. Completed-room cleanup is a database administration command.
 
 ## Integration and model requirements
 
@@ -387,6 +387,7 @@ errors, CORS, request limits, rate limiting, deployment, and CI.
 
 See [SESSION_INTEGRATION.md](docs/SESSION_INTEGRATION.md) for exact imports,
 registration, adapter operations and PostgreSQL verification gates. Both isolated unit tests and real PostgreSQL/application tests are provided.
-CI also runs frontend unit/build checks and two four-browser integration tests (lobby/
-roles, and a full synchronized first round). API.md and SPECIFICATION.md must change
+CI also runs frontend unit/build checks and three four-browser integration tests
+covering lobby and roles, a synchronized first round, and challenge behavior.
+API.md and SPECIFICATION.md must change
 together whenever the team changes a rule.
