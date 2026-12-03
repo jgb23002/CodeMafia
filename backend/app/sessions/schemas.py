@@ -44,6 +44,7 @@ class LobbyPlayer(BaseModel):
     display_name: str
     is_host: bool
     is_active: bool
+    is_bot: bool = False
 
 
 class Lobby(BaseModel):

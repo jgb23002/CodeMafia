@@ -6,7 +6,7 @@ All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
 public matchmaking and voice reports.
-`GET /health` returns `{"status":"ok","database":"ok","schema_version":6}` after an
+`GET /health` returns `{"status":"ok","database":"ok","schema_version":7}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable.
 See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
@@ -138,15 +138,15 @@ room never creates a partial player. Duplicate display names alone are permitted
   "phase":"WAITING",
   "host_player_id":"22222222-2222-4222-8222-222222222222",
   "players":[
-    {"player_id":"22222222-2222-4222-8222-222222222222","display_name":"Jiya","is_host":true,"is_active":true}
+    {"player_id":"22222222-2222-4222-8222-222222222222","display_name":"Jiya","is_host":true,"is_active":true,"is_bot":false}
   ],
   "player_count":1,
   "capacity":4
 }
 ```
 
-`players` is an array of the four listed public fields only; counts are integers,
-capacity is literal 4. A consistent phase/member snapshot is required. Lobby
+`players` includes the listed public fields. Counts are integers and capacity is
+literal 4. A consistent phase/member snapshot is required. Lobby
 works after start. Role revelation at GAME_OVER uses the results endpoint.
 Errors: 401, 403 NOT_ROOM_MEMBER, 404, 422, 500.
 Invalid credentials are rejected before looking up room existence.
@@ -289,7 +289,7 @@ second is the intended client behaviour; the poll also records presence.
  "seconds_remaining":21,"server_time":"2026-11-30T18:09:14+00:00",
  "solved_count":5,"escape_target":8,
  "me":{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"role":"DETECTIVE"},
- "players":[{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"connected":true}],
+ "players":[{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"connected":true,"is_bot":false}],
  "voting":{"votes_cast":2,"eligible_voters":4,"has_voted":true,"my_vote":"4444…","can_eliminate":true,"threshold":3},
  "sabotage":null,
  "effects":{"time_reduced":false,"clue_hidden_until":null},
@@ -362,8 +362,8 @@ earlier proposal of a host-only advance request.
   "reason":"MAFIA_ELIMINATED","solved_count":5,"final_round":3,
   "completed_at":"2026-11-30T18:09:35Z",
   "players":[
-    {"player_id":"22222222-2222-4222-8222-222222222222","role":"DETECTIVE","score":110},
-    {"player_id":"44444444-4444-4444-8444-444444444444","role":"MAFIA","score":0}
+    {"player_id":"22222222-2222-4222-8222-222222222222","role":"DETECTIVE","score":110,"is_bot":false},
+    {"player_id":"44444444-4444-4444-8444-444444444444","role":"MAFIA","score":0,"is_bot":true}
   ]
 }
 ```
@@ -389,7 +389,7 @@ real PostgreSQL, frontend and browser tests. Update this contract and the
 | Method and path | Request | Response |
 |---|---|---|
 | POST `/api/sessions/matchmaking` | Private 43-character URL-safe bearer generated from 32 random bytes, plus `{"display_name":"Player"}` | 201 Registration for a public waiting seat. Reusing the bearer returns that same seat while it is waiting. A consumed search returns 410. |
-| GET `/api/sessions/{code}/matchmaking` | Seat bearer | 200 with phase, four-seat capacity, current names, player IDs, presence and readiness, server time and nullable countdown deadline. While waiting, this also refreshes presence and can trigger auto-start. |
+| GET `/api/sessions/{code}/matchmaking` | Seat bearer | 200 with phase, four-seat capacity, current names, player IDs, bot indicators, presence and readiness, server time and nullable countdown deadline. While waiting, this also refreshes presence and can fill bot seats or trigger auto-start. |
 | POST `/api/sessions/{code}/ready` | Seat bearer and `{"ready":true}` or `{"ready":false}` | 200 with the matchmaking snapshot. Setting ready to true requires four allocated seats. |
 | POST `/api/sessions/{code}/leave` | Seat bearer | 204 while waiting. Skip this endpoint for active matches so the original seat can reconnect. |
 | POST `/api/sessions/{code}/voice/reports` | Seat bearer and `{"player_id":"<other member UUID>","category":"HARASSMENT"}` | 201 with `{"received":true}`. One report per reporter, target and match. Other categories are `HATE`, `THREATS` and `OTHER`. |
@@ -403,7 +403,10 @@ Connect to `wss://<api-host>/api/sessions/{code}/voice` (local development uses
 five seconds. The browser origin must match an entry in
 `CODEMAFIA_CORS_ORIGINS`. The server replies with `welcome` containing your player
 ID, peers and their microphone status, ICE settings and the relay-only flag. The
-game snapshot advertises whether voice is enabled.
+game snapshot advertises whether voice is enabled. Only active human members
+of the room can connect when at least two humans are eligible. If the configured
+TURN provider is unavailable, the server sends `relay_unavailable` and the game
+continues.
 
 Client frames are `offer` or `answer` with `to` and audio-only `sdp`, `ice`
 with `to` and a browser ICE candidate object, `mute` with boolean `muted`, and

@@ -27,6 +27,7 @@ class PlayerResult(BaseModel):
     player_id: str
     role: Role
     score: int
+    is_bot: bool = False
 
 
 class ResultsResponse(BaseModel):
@@ -101,6 +102,7 @@ class ResultsService:
                     player_id=player.player_id,
                     role=roles[player.player_id],
                     score=stored.scores[player.player_id],
+                    is_bot=player.is_bot,
                 )
                 for player in players
             ],

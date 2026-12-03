@@ -19,10 +19,12 @@ const [viewportWidth, viewportHeight] = (process.env.PW_VIEWPORT ?? '').split('x
 const viewport = viewportWidth && viewportHeight ? { width: viewportWidth, height: viewportHeight } : undefined;
 const realMedia = process.env.PW_REAL_MEDIA === 'true';
 const nativeMic = process.env.PW_NATIVE_MIC === 'true';
+const publicBots = process.env.PW_PUBLIC_BOTS === 'true';
 
 export default defineConfig({
   testDir: './e2e',
-  ...(realMedia ? { testMatch: '**/online.spec.ts' } : { testIgnore: '**/online.spec.ts' }),
+  ...(realMedia ? { testMatch: '**/online.spec.ts' } : publicBots ? { testMatch: '**/public-bots.spec.ts' }
+    : { testIgnore: ['**/online.spec.ts', '**/public-bots.spec.ts'] }),
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: 0,
@@ -48,7 +50,21 @@ export default defineConfig({
       url: 'http://127.0.0.1:18000/health',
       // Short phase windows (sabotage, challenge, discussion, voting, results) so a full round fits in a test.
       // CHALLENGE is 45 s so the challenge QA spec can absorb a 15 s wrong-answer penalty and a reload.
-      env: { CODEMAFIA_CORS_ORIGINS: 'http://127.0.0.1:15173', CODEMAFIA_PHASE_SECONDS: realMedia ? '4,45,35,20,3' : '4,45,3,20,3' },
+      env: {
+        CODEMAFIA_CORS_ORIGINS: 'http://127.0.0.1:15173',
+        CODEMAFIA_PHASE_SECONDS: realMedia ? '4,45,35,20,3' : publicBots ? '3,9,4,6,2' : '4,45,3,20,3',
+        CODEMAFIA_PUBLIC_BOTS_ENABLED: publicBots ? 'true' : 'false',
+        CODEMAFIA_PUBLIC_BOT_DELAYS: publicBots ? '1,2,3' : '3,5,7',
+        CODEMAFIA_BOT_SOLVE_PROBABILITY: publicBots ? '1' : '0.55',
+        CODEMAFIA_VOICE_ENABLED: 'true',
+        CODEMAFIA_VOICE_PUBLIC_ENABLED: 'true',
+        CODEMAFIA_VOICE_PUBLIC_RELAY_ONLY: 'false',
+        CODEMAFIA_VOICE_RELAY_ONLY: 'false',
+        CODEMAFIA_VOICE_STUN_URLS: '',
+        CODEMAFIA_VOICE_TURN_URLS: '',
+        CODEMAFIA_VOICE_TURN_SECRET: '',
+        CODEMAFIA_VOICE_TURNIX_TOKEN: '',
+      },
       reuseExistingServer: false,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
     },

@@ -47,8 +47,11 @@ private waiting room and free their seat. If the private host leaves, the waitin
 room closes.
 
 Public matchmaking fills the oldest eligible waiting room. It uses four distinct
-waiting seats and requires four ready confirmations and current connections. The
-server sets a five-second countdown and starts the match during the first
+ready seats and requires current human connections. When enabled, labeled bots
+fill empty seats at 3, 5 and 7 seconds by default and are ready immediately. An
+eligible human can replace a bot before the countdown expires. Replacing a bot
+resets human readiness. The server sets a five-second countdown once every human
+has confirmed and starts the match during the first
 eligible poll once it elapses. A departure or missed heartbeat cancels the
 countdown. A waiting seat shows as disconnected after eight seconds without a
 heartbeat and expires after 35 seconds. Reloading can resume the seat within
@@ -58,6 +61,12 @@ internal host slot. An empty room is removed during matchmaking cleanup.
 No one can join an active match as a replacement. **Leave game** stops voice and
 returns to the home screen. The original seat can still reconnect, and **Play
 again** returns players home to choose either mode.
+
+Bots appear in the roster and saved match results. The server schedules their
+actions using stored phase times and applies the existing challenge, voting,
+sabotage and scoring rules. Each bot uses its own role and the active roster.
+Bot timing and selected actions are stable across API restarts. Private rooms
+require four human players.
 
 ## Shared state machine and round rules
 
@@ -96,13 +105,14 @@ challenge window (never below 15 s). HIDE_CLUE masks the escape prompt for the f
 30 s of that round's CHALLENGE. Effects never carry over. While SABOTAGE is open, nobody
 else can tell whether the Mafia acted.
 
-**Discussion.** Active players can opt into audio-only WebRTC and grant
+**Discussion.** Active human players can opt into audio-only WebRTC and grant
 microphone permission. A pre-discussion microphone check stays local and releases
 the microphone immediately. Discussion voice starts muted. Players can mute themselves
 or individual peers, deafen all audio, report another player, and continue
 playing with voice disabled. Browsers release their tracks and close connections
 when discussion ends, eligibility changes, or the page is left. The signaling
-server rejects everyone except active players in the current room and discussion.
+server admits active humans in the current room and discussion. With a single
+active human, the game shows that there is nobody available for voice chat.
 Direct connections can disclose network addresses to peers. Relay-only TURN
 reduces this exposure. A modified peer can ignore browser-side media teardown.
 Strict server-enforced media revocation would require a media server.

@@ -2,7 +2,7 @@
 
 CodeMafia is a four-player social deduction game built with React, TypeScript, FastAPI and PostgreSQL for CSE 4095 — Agentic Programming.
 
-Create a private room and invite three players with its code, or find a public match that starts when four players confirm they are ready. Each player privately receives a role. Optional browser voice chat is available to active players during discussion. In up to five rounds, players solve coding and escape puzzles, contend with Mafia sabotage, and vote. The team wins by solving eight challenges or voting out the Mafia. The Mafia wins when only one other player remains active or the team runs out of rounds.
+Create a private room and invite three players with its code, or find a public match. When public bots are enabled, they fill empty seats and ready themselves while human players confirm readiness. Each player privately receives a role. Optional browser voice chat is available to active human players during discussion. In up to five rounds, players solve coding and escape puzzles, contend with Mafia sabotage, and vote. The team wins by solving eight challenges or voting out the Mafia. The Mafia wins when only one other player remains active or the team runs out of rounds.
 
 The server controls the timeline, validates actions and persists results. Reloading keeps your seat. **Reconnect to a game** and **Match history** use the seats saved in the same browser. The results show final roles and scores. Public matchmaking and discussion voice extend the original coursework scope.
 
@@ -21,7 +21,7 @@ createdb codemafia
 .venv/bin/python -m uvicorn backend.app.main:create_app --factory --reload
 ```
 
-The API listens at `http://localhost:8000`. Open `/health` to verify PostgreSQL and schema version 6, or `/docs` for OpenAPI.
+The API listens at `http://localhost:8000`. Open `/health` to verify PostgreSQL and schema version 7, or `/docs` for OpenAPI.
 
 In a second terminal, from the repository root:
 

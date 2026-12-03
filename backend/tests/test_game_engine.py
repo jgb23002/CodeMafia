@@ -433,7 +433,16 @@ def test_snapshot_never_leaks_other_roles_votes_or_credentials(game):
         text = str(body)
         assert body["me"]["role"] == game.roles[player.player_id]
         assert all(
-            set(p) == {"player_id", "display_name", "is_host", "is_active", "connected"}
+            set(p)
+            == {
+                "player_id",
+                "display_name",
+                "is_host",
+                "is_active",
+                "connected",
+                "is_bot",
+            }
+            and not p["is_bot"]
             for p in body["players"]
         )
         for other in game.players:

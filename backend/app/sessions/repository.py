@@ -45,6 +45,7 @@ class Player:
     display_name: str
     token_hash: str
     is_active: bool = True
+    is_bot: bool = False
 
 
 class RepositoryError(Exception):

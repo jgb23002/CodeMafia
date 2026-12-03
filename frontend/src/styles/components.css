@@ -679,11 +679,6 @@
   box-shadow: none;
 }
 
-.button--xl {
-  min-height: 3.25rem;
-  font-size: var(--text-lg);
-}
-
 /* Challenge phase rules line and the team-wide wrong-answer notice (Week 14 polish). */
 .challenge-instructions {
   margin: 0 0 var(--space-3, 0.75rem);
@@ -714,10 +709,13 @@
 .entry-modes {
   display: grid;
   gap: var(--space-3);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
 
 .entry-mode {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
   min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--color-border);
@@ -725,8 +723,13 @@
 }
 
 .entry-mode h2 { margin: 0; }
-.entry-mode > p { margin-block: var(--space-2) var(--space-3); }
+.entry-mode > p { margin: 0; }
 
-@media (max-width: 42rem) {
-  .entry-modes { grid-template-columns: 1fr; }
+.entry-mode__form {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
 }
+
+.entry-mode__form .button,
+.entry-mode__form .field__input { width: 100%; min-width: 0; }

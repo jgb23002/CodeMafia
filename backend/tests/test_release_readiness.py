@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
 from backend.app.db.cleanup import cleanup_completed
-from backend.app.db.migrations import migrate
+from backend.app.db.migrations import current_version, migrate
+from backend.app.db.production import upgrade_to_007, verify_neon_target
 from backend.app.db.seeds import (
     SEED_FILE,
     check_release_challenges,
@@ -20,6 +21,16 @@ from backend.app.matches import MatchRepository, MatchResult, Winner, WinReason
 from backend.app.sessions.service import SessionService
 
 pytestmark = pytest.mark.postgres
+
+
+def synthetic_release_file(path):
+    rows = load_challenges()
+    for row in rows:
+        row["prompt"] = f"Synthetic verification prompt for {row['id']}"
+        row["answer_key"] = {"accepted": [uuid4().hex]}
+    seed = path / "isolated-test-content.json"
+    seed.write_text(json.dumps({"schema_version": 1, "challenges": rows}))
+    return seed, rows
 
 
 def test_private_seed_is_required_and_pinned_to_the_database(
@@ -36,12 +47,7 @@ def test_private_seed_is_required_and_pinned_to_the_database(
             pg_database, release_file=Settings.from_env().release_challenges_file
         )
 
-    rows = load_challenges()
-    for row in rows:
-        row["prompt"] = f"Synthetic verification prompt for {row['id']}"
-        row["answer_key"] = {"accepted": [uuid4().hex]}
-    seed = tmp_path / "isolated-test-content.json"
-    seed.write_text(json.dumps({"schema_version": 1, "challenges": rows}))
+    seed, rows = synthetic_release_file(tmp_path)
     monkeypatch.setenv("CODEMAFIA_RELEASE_CHALLENGES_FILE", str(seed))
     settings = Settings.from_env()
     with pytest.raises(RuntimeError, match="Seed the approved private release set"):
@@ -77,6 +83,63 @@ def test_private_seed_is_required_and_pinned_to_the_database(
         assert all("role" not in player for player in game["players"])
         assert client.get(room + "/results", headers=auth).status_code == 409
         assert all(row["answer_key"]["accepted"][0] not in board.text for row in rows)
+
+
+def test_neon_target_requires_the_exact_direct_production_endpoint():
+    host = "ep-test.us-east-2.aws.neon.tech"
+    uri = f"postgresql://owner@{host}/codemafia?sslmode=require"
+    verify_neon_target(uri, host)
+    for other in (
+        uri.replace("ep-test", "ep-different"),
+        uri.replace("ep-test.", "ep-test-pooler."),
+        uri.replace("/codemafia", "/other"),
+        uri.replace("sslmode=require", "sslmode=disable"),
+        uri + "&hostaddr=127.0.0.1",
+    ):
+        with pytest.raises(ValueError, match="direct TLS"):
+            verify_neon_target(other, host)
+
+
+def test_guarded_upgrade_007_preserves_results_and_rejects_unsafe_state(
+    pg_database, pg_service, pg_full_room, tmp_path
+):
+    seed, _ = synthetic_release_file(tmp_path)
+    seed_challenges(pg_database, release_file=seed)
+    host, _ = pg_full_room
+    pg_service.start(host.room_code, f"Bearer {host.player_token}")
+    with pg_database.connect() as connection:
+        database_name = connection.info.dbname
+
+    def run():
+        return upgrade_to_007(pg_database, seed, expected_database=database_name)
+
+    assert migrate(pg_database, down=True) == [7]
+    with pytest.raises(RuntimeError, match="active games"):
+        run()
+    assert current_version(pg_database) == 6
+    repository = MatchRepository(pg_database)
+    repository.record_result(
+        MatchResult(host.session_id, Winner.MAFIA, WinReason.MAFIA_PARITY, 0, 1)
+    )
+    original = repository.read_result(host.session_id)
+    with pg_database.connect():
+        with pytest.raises(RuntimeError, match="other clients"):
+            run()
+    report = run()
+    assert (
+        report["before"]
+        == report["after"]
+        == {
+            "sessions": 1,
+            "players": 4,
+            "results": 1,
+            "final_scores": 4,
+            "challenges": 10,
+        }
+    )
+    assert report["schema_version"] == current_version(pg_database) == 7
+    assert repository.read_result(host.session_id) == original
+    check_release_challenges(pg_database, seed)
 
 
 def test_cleanup_previews_and_removes_only_old_finished_rooms(
@@ -158,9 +221,10 @@ def test_final_score_migration_backfills_legacy_results(
     expected = MatchRepository(pg_database).read_result(host.session_id)
     assert expected is not None
     assert sorted(expected.scores.values()) == [0, 0, 0, 100]
+    assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert migrate(pg_database, down=True) == [5]
     assert migrate(pg_database, down=True) == [4]
-    assert migrate(pg_database) == [4, 5, 6]
+    assert migrate(pg_database) == [4, 5, 6, 7]
     reopened = replace(pg_database)
     assert MatchRepository(reopened).read_result(host.session_id) == expected

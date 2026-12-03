@@ -120,18 +120,24 @@ Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desync
 ## Public matchmaking and voice
 
 With the local PostgreSQL test database migrated and development fixtures seeded,
-run the existing browser suite, then run the Chromium media scenario from
-`frontend/`.
+run the existing browser suite, the Chromium media scenario and the solo public
+match from `frontend/`.
 
 ```sh
 npm run test:e2e
 PW_REAL_MEDIA=true npm run test:e2e
+PW_PUBLIC_BOTS=true npm run test:e2e
 ```
 
 The media scenario opens four independent Chromium contexts. It feeds a Web Audio
 waveform into the microphone interface and checks inbound WebRTC audio statistics.
 Set `PW_NATIVE_MIC=true` alongside `PW_REAL_MEDIA=true` to use Chromium's built-in
 synthetic capture device where the local browser supports it.
+
+The standard suite checks private-room layout at 320, 360, 390, 768, 1024,
+1440 and 1920 px. Check the same controls with browser zoom at 125%, 150% and
+200%. The solo scenario completes a match, confirms that bots are ready and
+stay out of voice, and reopens its scored results from history.
 
 For hosted verification, use four separate browsers on at least two networks,
 such as two home connections and cellular. Use headphones and agree to test voice.
@@ -153,6 +159,9 @@ such as two home connections and cellular. Use headphones and agree to test voic
    1–2 verify the suspicion-only instructions. Reach Round 3, cast a strict
    majority, and confirm the eliminated player cannot enable or hear voice during
    the next discussion. Verify **Leave game** stops voice and the seat reconnects.
+6. Start a solo public search. Check timed bot arrivals, confirm readiness, and
+   finish the game. Verify that bots are labeled in saved results. Repeat with
+   four humans joining together and confirm all seats belong to humans.
 6. Verify results and same-browser history still open. Confirm that a team-approved
    test report, if submitted, appears for the operator. Local or loopback media
    tests do not establish connectivity on hosted networks.

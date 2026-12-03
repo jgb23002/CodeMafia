@@ -4,10 +4,12 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import json
 import time
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
+from urllib.request import Request, urlopen
 
 import psycopg
 from fastapi import APIRouter, Header, WebSocket, WebSocketDisconnect
@@ -82,35 +84,41 @@ class Report(StrictMessage):
 
 def eligible(
     database: Database, code: str, digest: str
-) -> tuple[str, str, int, set[str]] | None:
+) -> tuple[str, str, int, set[str], str] | None:
     """Read the authoritative phase and deadline without fetching any private gameplay data."""
     with database.connect() as connection:
         room = connection.execute(
-            """SELECT s.id, s.round, caller.id AS caller_id FROM sessions s
+            """SELECT s.id, s.round, s.mode, caller.id AS caller_id FROM sessions s
                JOIN players caller ON caller.session_id = s.id
                WHERE s.room_code = %s AND caller.token_hash = %s AND caller.is_active
-               AND s.phase = 'DISCUSSION' AND s.phase_deadline > clock_timestamp()
+               AND NOT caller.is_bot AND s.phase = 'DISCUSSION' AND s.phase_deadline > clock_timestamp()
                FOR SHARE OF s""",
             (code, digest),
         ).fetchone()
         if room is None:
             return None
         peers = connection.execute(
-            "SELECT id FROM players WHERE session_id = %s AND is_active", (room["id"],)
+            "SELECT id FROM players WHERE session_id = %s AND is_active AND NOT is_bot",
+            (room["id"],),
         ).fetchall()
         return (
             str(room["id"]),
             str(room["caller_id"]),
             room["round"],
             {str(p["id"]) for p in peers},
+            room["mode"],
         )
 
 
-def ice_config(settings: Settings, player_id: str) -> list[dict]:
+def ice_config(
+    settings: Settings, player_id: str, *, relay_only: bool = False
+) -> list[dict]:
     servers = (
         [{"urls": list(settings.voice_stun_urls)}] if settings.voice_stun_urls else []
     )
-    if settings.voice_turn_urls:
+    if relay_only and settings.voice_turnix_token:
+        servers.extend(turnix_ice_servers(settings))
+    elif settings.voice_turn_urls:
         username = f"{int(time.time()) + TURN_LIFETIME}:codemafia-{player_id}"
         credential = base64.b64encode(
             hmac.digest(
@@ -125,6 +133,48 @@ def ice_config(settings: Settings, player_id: str) -> list[dict]:
             }
         )
     return servers
+
+
+def turnix_ice_servers(settings: Settings) -> list[dict]:
+    request = Request(
+        "https://turnix.io/api/v1/credentials/ice",
+        data=json.dumps({"ttl": TURN_LIFETIME}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    request.add_unredirected_header(
+        "Authorization", f"Bearer {settings.voice_turnix_token}"
+    )
+    try:
+        with urlopen(request, timeout=4) as response:
+            body = json.loads(response.read(32768))
+        servers = []
+        turn = False
+        for item in body["iceServers"]:
+            urls = item["urls"]
+            urls = [urls] if isinstance(urls, str) else urls
+            entry = {
+                "urls": [
+                    url
+                    for url in urls
+                    if url.startswith(("stun:", "stuns:", "turn:", "turns:"))
+                ]
+            }
+            if any(url.startswith(("turn:", "turns:")) for url in entry["urls"]):
+                username, credential = item["username"], item["credential"]
+                if not all(
+                    isinstance(value, str) and value for value in (username, credential)
+                ):
+                    raise ValueError()
+                entry.update(username=username, credential=credential)
+                turn = True
+            if entry["urls"]:
+                servers.append(entry)
+        if not turn:
+            raise ValueError()
+        return servers
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        raise RuntimeError("Managed TURN credentials are unavailable.") from None
 
 
 async def receive(websocket: WebSocket) -> str:
@@ -188,6 +238,26 @@ class VoiceSignaling:
         self.rooms: dict[tuple[str, int], dict[str, Peer]] = {}
         self.sockets = 0
         self.registration = asyncio.Lock()
+        self.managed_credentials: dict[str, tuple[float, list[dict]]] = {}
+
+    async def credentials(self, player_id: str, relay_only: bool) -> list[dict]:
+        if not (relay_only and self.settings.voice_turnix_token):
+            return ice_config(self.settings, player_id)
+        now = time.monotonic()
+        cached = self.managed_credentials.get(player_id)
+        if cached and cached[0] > now:
+            return cached[1]
+        servers = await asyncio.to_thread(
+            ice_config, self.settings, player_id, relay_only=True
+        )
+        self.managed_credentials = {
+            player: entry
+            for player, entry in self.managed_credentials.items()
+            if entry[0] > now
+        }
+        if len(self.managed_credentials) < 512:
+            self.managed_credentials[player_id] = (now + TURN_LIFETIME - 90, servers)
+        return servers
 
     async def connect(self, ws: WebSocket, code: str) -> None:
         if (
@@ -212,10 +282,29 @@ class VoiceSignaling:
             )
             digest = bearer_hash(f"Bearer {auth.token}")
             state = await asyncio.to_thread(eligible, self.database, code, digest)
-            if state is None:
+            if (
+                state is None
+                or len(state[3]) < 2
+                or not self.settings.voice_available(state[4])
+            ):
                 return
-            session, self_id, discussion, allowed = state
+            session, self_id, discussion, allowed, mode = state
             key = (session, discussion)
+            relay_only = self.settings.relay_only(mode)
+            try:
+                servers = await self.credentials(self_id, relay_only)
+            except RuntimeError:
+                await notify(peer, {"type": "relay_unavailable"})
+                return
+            if relay_only and self.settings.voice_turnix_token:
+                current = await asyncio.to_thread(eligible, self.database, code, digest)
+                if (
+                    current is None
+                    or (current[0], current[2]) != key
+                    or len(current[3]) < 2
+                ):
+                    return
+                allowed = current[3]
             async with self.registration:
                 group = self.rooms.setdefault(key, {})
                 previous = group.get(self_id)
@@ -234,8 +323,8 @@ class VoiceSignaling:
                             for pid, other in group.copy().items()
                             if pid != self_id and pid in allowed and other.ready
                         ],
-                        "ice_servers": ice_config(self.settings, self_id),
-                        "relay_only": self.settings.voice_relay_only,
+                        "ice_servers": servers,
+                        "relay_only": relay_only,
                     }
                 )
                 peer.ready = True
@@ -244,7 +333,7 @@ class VoiceSignaling:
                     self_id,
                     {"type": "joined", "player_id": self_id, "muted": True},
                 )
-            await self.run(ws, code, digest, key, group, self_id, peer)
+            await self.run(ws, code, digest, key, group, self_id, peer, relay_only)
         except (
             WebSocketDisconnect,
             ValidationError,
@@ -269,7 +358,7 @@ class VoiceSignaling:
             self.sockets -= 1
             await close(ws, 1008)
 
-    async def run(self, ws, code, digest, key, group, player_id, peer):
+    async def run(self, ws, code, digest, key, group, player_id, peer, relay_only):
         # The receive task survives periodic eligibility checks. Cancel it when revoked.
         pending = asyncio.create_task(receive(ws))
         frames = deque()
@@ -290,6 +379,7 @@ class VoiceSignaling:
                 state = await asyncio.to_thread(eligible, self.database, code, digest)
                 if (
                     state is None
+                    or len(state[3]) < 2
                     or (state[0], state[2]) != key
                     or group.get(player_id) is not peer
                 ):
@@ -324,12 +414,12 @@ class VoiceSignaling:
                     await peer.send({"type": "unavailable", "player_id": message.to})
                     continue
                 if isinstance(message, Description) and not audio_only(
-                    message.sdp, self.settings.voice_relay_only
+                    message.sdp, relay_only
                 ):
                     return
                 if (
                     isinstance(message, Ice)
-                    and self.settings.voice_relay_only
+                    and relay_only
                     and (" typ relay " not in f"{message.candidate.candidate} ")
                 ):
                     continue
@@ -369,9 +459,9 @@ def create_voice_router(database: Database, settings: Settings) -> APIRouter:
             caller = sessions._authenticate(tx, digest)
             room = sessions._room(tx, code, lock="shared")
             sessions._member(caller, room)
-            other_players = {p.player_id for p in tx.list_players(room.session_id)} - {
-                caller.player_id
-            }
+            other_players = {
+                p.player_id for p in tx.list_players(room.session_id) if not p.is_bot
+            } - {caller.player_id}
             if room.phase == Phase.WAITING or body.player_id not in other_players:
                 raise SessionError(
                     422, "INVALID_REPORT_TARGET", "Choose another player in this match."

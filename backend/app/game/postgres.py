@@ -33,6 +33,7 @@ class GamePlayerRecord:
     display_name: str
     is_active: bool
     last_seen_at: datetime | None
+    is_bot: bool = False
 
 
 @dataclass(frozen=True)
@@ -161,7 +162,7 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
 
     def game_players(self, session_id: str) -> list[GamePlayerRecord]:
         rows = self.connection.execute(
-            """SELECT id, display_name, is_active, last_seen_at FROM players
+            """SELECT id, display_name, is_active, last_seen_at, is_bot FROM players
                WHERE session_id = %s ORDER BY created_at, id""",
             (session_id,),
         )
@@ -171,6 +172,7 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
                 row["display_name"],
                 row["is_active"],
                 _utc(row["last_seen_at"]),
+                row["is_bot"],
             )
             for row in rows
         ]

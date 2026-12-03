@@ -28,6 +28,7 @@ export interface PrivateState {
 export type RoomStatus = 'waiting' | 'in_progress' | 'finished' | 'expired';
 
 export interface Player {
+  isBot?: boolean;
   id: string;
   name: string;
   isHost: boolean;
@@ -172,6 +173,7 @@ export type SabotageAction = 'HIDE_CLUE' | 'REDUCE_TIME';
 export type WinReason = 'ESCAPED' | 'MAFIA_ELIMINATED' | 'MAFIA_PARITY' | 'ROUND_LIMIT';
 
 export interface GamePlayer {
+  isBot?: boolean;
   id: string;
   name: string;
   isHost: boolean;
@@ -235,7 +237,7 @@ export interface MatchResults {
   finalRound: number;
   completedAt: string;
   /** Roles are revealed to room members only after GAME_OVER. */
-  players: { id: string; role: Role; score: number }[];
+  players: { id: string; role: Role; score: number; isBot?: boolean }[];
 }
 
 /** Wire error envelope: { "error": { "code", "message", "details" } } */

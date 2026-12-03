@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from backend.app.config import Settings
 from backend.app.db.migrations import migrate
+from backend.app.db.seeds import seed_challenges
 from backend.app.main import create_app
 from backend.app.matches import MatchRepository, MatchResult, Winner, WinReason
 from backend.app.matchmaking import Matchmaking
@@ -239,14 +240,43 @@ def test_upgrade_preserves_preexisting_match_and_scores(
     pg_database, pg_service, pg_full_room
 ):
     host, _ = pg_full_room
+    pg_service.create("Waiting private host")
     pg_service.start(host.room_code, bearer(host.player_token))
     MatchRepository(pg_database).record_result(
         MatchResult(host.session_id, Winner.MAFIA, WinReason.ROUND_LIMIT, 0, 1)
     )
+    seed_challenges(pg_database)
     original = MatchRepository(pg_database).read_result(host.session_id)
+
+    def snapshot():
+        with pg_database.connect() as connection:
+            return [
+                connection.execute(statement).fetchall()
+                for statement in (
+                    "SELECT * FROM sessions ORDER BY id",
+                    "SELECT to_jsonb(p) - 'is_bot' AS player FROM players p ORDER BY id",
+                    "SELECT * FROM results ORDER BY session_id",
+                    "SELECT * FROM final_scores ORDER BY session_id, player_id",
+                    "SELECT * FROM challenges ORDER BY id",
+                )
+            ]
+
+    assert migrate(pg_database, down=True) == [7]
+    previous_data = snapshot()
+    assert all(previous_data)
+    assert MatchRepository(pg_database).read_result(host.session_id) == original
+    assert migrate(pg_database) == [7]
+    assert snapshot() == previous_data
+    assert MatchRepository(pg_database).read_result(host.session_id) == original
+    with pg_database.connect() as connection:
+        members = connection.execute(
+            "SELECT is_bot FROM players WHERE session_id = %s", (host.session_id,)
+        ).fetchall()
+        assert members == [{"is_bot": False}] * 4
+    assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [6]
+    assert migrate(pg_database) == [6, 7]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
         assert (
@@ -392,6 +422,53 @@ def test_voice_rejects_invalid_audio_and_rate_flood(
             assert ws.receive_json()["type"] == "pong"
         ws.send_json({"type": "ping"})
         assert ws.receive()["code"] == 1008
+
+
+def test_private_stun_stays_available_when_public_relay_exhausts_quota(
+    pg_database, pg_service, pg_full_room, monkeypatch
+):
+    host, _ = pg_full_room
+    start_discussion(pg_database, pg_service, host)
+    path = f"/api/sessions/{host.room_code}/voice"
+    urls = tuple(f"stun:stun{suffix}.l.google.com:19302" for suffix in ("", 1, 2))
+    settings = Settings(
+        pg_database.url,
+        voice_stun_urls=urls,
+        voice_public_enabled=True,
+        voice_turnix_token="test-only-token",
+    )
+    requests = []
+
+    def exhausted(request, timeout):
+        requests.append(request.full_url)
+        raise OSError("relay quota reached")
+
+    monkeypatch.setattr("backend.app.voice.urlopen", exhausted)
+    with TestClient(create_app(settings, database=pg_database)) as client:
+        with client.websocket_connect(path, headers={"Origin": ORIGIN}) as ws:
+            ws.send_json({"type": "auth", "token": host.player_token})
+            config = ws.receive_json()
+            assert config["type"] == "welcome"
+            assert config["ice_servers"] == [{"urls": list(urls)}]
+            assert not config["relay_only"]
+            assert not requests
+
+        with pg_database.connect() as connection:
+            connection.execute(
+                "UPDATE sessions SET mode = 'PUBLIC' WHERE id = %s", (host.session_id,)
+            )
+        with client.websocket_connect(path, headers={"Origin": ORIGIN}) as ws:
+            ws.send_json({"type": "auth", "token": host.player_token})
+            assert ws.receive_json() == {"type": "relay_unavailable"}
+            assert ws.receive()["code"] == 1008
+        assert requests == ["https://turnix.io/api/v1/credentials/ice"]
+        assert (
+            client.get(
+                f"/api/sessions/{host.room_code}/game",
+                headers=headers(host.player_token),
+            ).status_code
+            == 200
+        )
 
 
 def test_voice_relay_only_issues_temporary_credentials_and_filters_host_candidates(

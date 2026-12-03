@@ -68,11 +68,16 @@ def create_app(
     game_service = GameService(
         PostgresGameRepository(database),
         timings=settings.phase_timings,
-        voice_enabled=settings.voice_enabled,
+        voice_enabled=settings.voice_available("PRIVATE"),
+        public_voice_enabled=settings.voice_available("PUBLIC"),
+        bot_challenges=challenge_service,
+        bot_solve_probability=settings.bot_solve_probability,
     )
     admission_limit = AdmissionLimit()
     matchmaking = Matchmaking(
-        session_repository, enabled=settings.public_matchmaking_enabled
+        session_repository,
+        enabled=settings.public_matchmaking_enabled,
+        bot_delays=settings.public_bot_delays if settings.public_bots_enabled else (),
     )
     app.include_router(create_session_router(lambda: session_service, admission_limit))
     app.include_router(create_matchmaking_router(matchmaking, admission_limit))
