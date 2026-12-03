@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { CSSProperties, FormEvent, PointerEvent } from 'react';
+import type { FormEvent, PointerEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
 import { ApiError } from '../api/errors';
@@ -132,14 +132,9 @@ export function HomePage() {
           <ExitDoor state={pending ? 'open' : 'closed'} className="hero__door" />
           <div className="hero__headline">
             <p className="eyebrow">4-player social deduction{'\u00a0'}· coding puzzles</p>
-            {/* Full text is in the DOM from the first render; the typing effect is CSS clipping only. */}
             <h1 id="hero-title" className="hero__title">
-              <span className="type-line" style={{ '--n': 6, '--d': '150ms' } as CSSProperties}>
-                Escape
-              </span>{' '}
-              <span className="type-line type-line--last" style={{ '--n': 10, '--d': '650ms' } as CSSProperties}>
-                the System
-              </span>
+              <span className="hero__title-line">Escape</span>{' '}
+              <span className="hero__title-line hero__title-line--accent">the System</span>
             </h1>
           </div>
         </div>

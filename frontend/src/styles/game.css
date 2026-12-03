@@ -338,46 +338,39 @@
   font-size: var(--text-display);
   font-weight: var(--weight-heavy);
   line-height: 1.02;
-  letter-spacing: 0; /* mono + typing effect rely on exact 1ch widths */
+  letter-spacing: 0;
   text-transform: uppercase;
 }
 
-/* Typing effect: each line is clipped to N characters wide (mono), so the text is always in the DOM. */
-.type-line {
+.hero__title-line {
   display: block;
-  width: calc(var(--n) * 1ch + 0.15em);
   white-space: nowrap;
-  overflow: hidden;
 }
 
-.type-line--last {
+.hero__title-line--accent {
   color: var(--color-coral);
-  /* drop-shadow (not text-shadow) so the glow isn't clipped by the typing overflow. */
   filter: drop-shadow(0 0 0.25em rgb(255 90 60 / 0.45));
-  border-right: 0.08em solid var(--color-cyan);
+}
+
+.hero__title-line--accent::after {
+  content: '';
+  display: inline-block;
+  inline-size: 0.08em;
+  block-size: 1.02em;
+  margin-inline-start: 0.07em;
+  vertical-align: bottom;
+  background-color: var(--color-cyan);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .type-line {
-    animation: type-in calc(var(--n) * 55ms) steps(var(--n), end) var(--d) both;
-  }
-
-  .type-line--last {
-    animation:
-      type-in calc(var(--n) * 55ms) steps(var(--n), end) var(--d) both,
-      caret-blink 1s step-end infinite;
-  }
-}
-
-@keyframes type-in {
-  from {
-    width: 0;
+  .hero__title-line--accent::after {
+    animation: caret-blink 1s step-end infinite;
   }
 }
 
 @keyframes caret-blink {
   50% {
-    border-right-color: transparent;
+    opacity: 0;
   }
 }
 
