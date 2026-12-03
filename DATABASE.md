@@ -1,6 +1,6 @@
 # PostgreSQL database and challenge content
 
-CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 5.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 6.
 
 ## Schema
 
@@ -17,6 +17,8 @@ CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 5.
 | final_scores | One persisted score per completed match and player, same-room foreign key and legacy backfill (migration 004) |
 | sabotage_actions, round_outcomes | Persist one action or resolution per round (migration 003) |
 | challenge_timers | Migration 002: one shared challenge deadline per session/round, shortened by wrong answers |
+| matchmaking_requests | Consumed public-search token hashes, optional seat FK, prevents duplicate allocation even after a seat is removed |
+| voice_reports | Same-room reporter and target, one category per reporter and target per match, saved timestamp |
 | schema_migrations | Applied migration versions, SHA-256 checksums and timestamps |
 
 `backend/migrations/001_initial.up.sql` is the executable schema. Its down file
@@ -65,6 +67,16 @@ its result plus GAME_OVER state. Duplicate finalization cannot overwrite history
 Every result insert also persists scores through the same database trigger. Migration
 004 backfills existing results. The authenticated results endpoint reads the stored
 scores. Migration 005 updates wording on existing development prompts only.
+
+Migration 006 adds room mode, a public countdown, waiting-seat presence and
+readiness, a waiting-room index, and the two tables above. Existing sessions
+receive `PRIVATE`, and existing results, scores, credentials and puzzles stay
+intact. Matchmaking takes a transaction-scoped PostgreSQL advisory lock before
+locking any room, including when creating the first waiting room. The same
+game-start transaction assigns roles in both modes. Empty public waiting rooms
+are removed on demand and consumed request digests remain as retry tombstones.
+No audio or ICE payloads are stored. Removing a completed match cascades to
+its reports. Review reports before applying the existing retention command.
 
 ## Completed-session retention
 

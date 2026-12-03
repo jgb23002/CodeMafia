@@ -51,6 +51,14 @@ interface LobbyWire {
   capacity: number;
 }
 
+interface MatchStatusWire {
+  room_code: string;
+  phase: Phase;
+  players: { player_id: string; display_name: string; ready: boolean; connected: boolean }[];
+  countdown_ends_at: string | null;
+  server_time: string;
+}
+
 interface StartedGameWire {
   room_code: string;
   phase: string;
@@ -111,6 +119,7 @@ function toPrivateState(w: PrivateStateWire, code: string): PrivateState {
 }
 
 interface GameSnapshotWire {
+  voice_enabled?: boolean;
   room_code: string;
   state_version: number;
   phase: Phase;
@@ -155,6 +164,7 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
   return {
     roomCode: w.room_code,
     stateVersion: w.state_version,
+    voiceEnabled: w.voice_enabled,
     phase: w.phase,
     round: w.round,
     finalRound: w.final_round,
@@ -303,6 +313,7 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
       throw toApiError(err);
     }
 
+    if (res.status === 204) return undefined as T;
     const data: unknown = await res.json().catch(() => null);
     if (!res.ok) {
       const code = (data as Partial<ApiErrorBody> | null)?.error?.code;
@@ -315,6 +326,40 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
   const seg = (code: string) => `/${encodeURIComponent(code)}`;
 
   return {
+    async findMatch(name, token) {
+      return toJoinResult(await request<RegistrationWire>('/matchmaking', {
+        method: 'POST', body: { display_name: name }, token,
+      }));
+    },
+    async getMatch(code, token) {
+      const wire = await request<MatchStatusWire>(`${seg(code)}/matchmaking`, { method: 'GET', token });
+      return {
+        code: wire.room_code,
+        status: wire.phase === 'WAITING' ? 'waiting' : wire.phase === 'GAME_OVER' ? 'finished' : 'in_progress',
+        hostId: '', maxPlayers: MAX_PLAYERS, expiresAt: null,
+        publicMatch: { countdownEndsAt: wire.countdown_ends_at, serverTime: wire.server_time },
+        players: wire.players.map((player) => ({
+          id: player.player_id, name: player.display_name, isHost: false, isActive: true,
+          ready: player.ready, connected: player.connected,
+        })),
+      };
+    },
+    async setMatchReady(code, token, ready) {
+      await request(`${seg(code)}/ready`, { method: 'POST', body: { ready }, token });
+    },
+    async leaveWaitingRoom(code, token) {
+      await request(`${seg(code)}/leave`, { method: 'POST', token });
+    },
+    voiceUrl(code) {
+      const url = new URL(`${root}${seg(code)}/voice`, window.location.href);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      return url.href;
+    },
+    async reportVoice(code, token, playerId, category) {
+      await request(`${seg(code)}/voice/reports`, {
+        method: 'POST', body: { player_id: playerId, category }, token,
+      });
+    },
     async createRoom(name) {
       return toJoinResult(await request<RegistrationWire>('', { method: 'POST', body: { display_name: name } }));
     },

@@ -202,3 +202,14 @@ Automated, in `backend/tests/test_game_rules.py`. Run against PostgreSQL: **78 p
 
 - Answer validation (case, spacing, numeric equivalence) belongs to Gabriella (#25).
 - The Playwright e2e specs (`npm run test:e2e`, 3 specs) passed locally against the same PostgreSQL. The first run of the day had one failure in `challenges.spec.ts` that did not reproduce in three later runs, so it was probably the dev server's cold start.
+
+
+## Online multiplayer extension
+
+Public matchmaking and discussion voice extend the original MVP acceptance
+criteria. The PostgreSQL regression suite covers concurrent allocation,
+cancellation and restart, migration from historical scores, authenticated
+signaling and report persistence. The Chromium integration suite exercises
+four sessions against the real API, and the hosted checks in the
+[QA checklist](QA_CHECKLIST.md#public-matchmaking-and-voice) cover real devices,
+network traversal and browser microphone permissions.

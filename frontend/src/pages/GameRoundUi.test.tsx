@@ -53,7 +53,7 @@ describe('round results explain the outcome', () => {
         lastRound: { round: 2, votesCast: 4, eliminatedPlayerId: null, eliminationRound: false },
       }),
     );
-    expect(await screen.findByText(/Nobody is eliminated in rounds 1 and 2/)).toBeInTheDocument();
+    expect(await screen.findByText(/No elimination was permitted in this round/)).toBeInTheDocument();
     expect(screen.queryByText(/votes needed/)).not.toBeInTheDocument();
   });
 });

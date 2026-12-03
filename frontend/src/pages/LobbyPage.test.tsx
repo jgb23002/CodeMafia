@@ -169,7 +169,7 @@ describe('LobbyPage', () => {
 
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Leave room' }));
 
-    expect(await screen.findByRole('button', { name: 'Create room' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Create Private Room' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
     expect(screen.getByLabelText('Room code')).toHaveValue('');
     expect(api.leaveRoom).toHaveBeenCalledWith('ABC234', 'token-p1');

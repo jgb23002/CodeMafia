@@ -29,14 +29,14 @@ async function setUpRoom(browser: Browser): Promise<{ contexts: BrowserContext[]
   const host = pages[0]!;
   await host.goto('/');
   await host.getByLabel('Your name').fill('Host');
-  await host.getByRole('button', { name: 'Create room', exact: true }).click();
+  await host.getByRole('button', { name: 'Create Private Room', exact: true }).click();
   const code = (await host.locator('.lobby__code-value').textContent())!.trim();
   for (let i = 1; i < 4; i++) {
     const guest = pages[i]!;
     await guest.goto('/');
     await guest.getByLabel('Your name').fill(`Guest ${i}`);
     await guest.getByLabel('Room code').fill(code);
-    await guest.getByRole('button', { name: 'Join room', exact: true }).click();
+    await guest.getByRole('button', { name: 'Join Private Room', exact: true }).click();
     await expect(guest.locator('.lobby__code-value')).toHaveText(code);
   }
   await expect(host.getByText('4 of 4 players')).toBeVisible();

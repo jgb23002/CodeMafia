@@ -1043,3 +1043,29 @@
   }
 }
 
+
+.voice-participant { flex-wrap: wrap; }
+.voice-participant__identity { display: flex; align-items: center; gap: var(--space-2); }
+.voice-participant__avatar {
+  display: grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+}
+.voice-participant meter { inline-size: min(6rem, 25vw); }
+.voice-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+.voice-report select {
+  color: inherit;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+}

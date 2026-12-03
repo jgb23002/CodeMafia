@@ -14,6 +14,7 @@ export interface Seat {
   playerId: string;
   playerName: string;
   playerToken: string;
+  mode?: 'PUBLIC' | 'PRIVATE';
 }
 
 interface SessionValue {

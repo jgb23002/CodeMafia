@@ -35,6 +35,7 @@ class Room:
     host_player_id: str
     phase: Phase = Phase.WAITING
     round: int = 0
+    mode: Literal["PRIVATE", "PUBLIC"] = "PRIVATE"
 
 
 @dataclass(frozen=True)

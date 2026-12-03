@@ -43,3 +43,7 @@ jobs:
         working-directory: frontend
       - run: npm run test:e2e
         working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+        env:
+          PW_REAL_MEDIA: 'true'

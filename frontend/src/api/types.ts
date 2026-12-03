@@ -32,12 +32,15 @@ export interface Player {
   name: string;
   isHost: boolean;
   isActive: boolean;
+  connected?: boolean;
+  ready?: boolean;
 }
 
 export interface Room {
   code: string;
   status: RoomStatus;
   hostId: string;
+  publicMatch?: { countdownEndsAt: string | null; serverTime: string };
   players: Player[];
   maxPlayers: typeof MAX_PLAYERS;
   /** PROPOSED, not in backend: ISO timestamp when an unstarted room expires. Always null from the real API. */
@@ -61,6 +64,12 @@ export interface StartResult {
 
 export type ApiErrorCode =
   // Backend session codes (API.md)
+  | 'PUBLIC_MATCH_ONLY'
+  | 'QUEUE_ENDED'
+  | 'MATCHMAKING_DISABLED'
+  | 'MATCHMAKING_UNAVAILABLE'
+  | 'RATE_LIMITED'
+  | 'INVALID_REPORT_TARGET'
   | 'HTTP_ERROR'
   | 'UNAUTHORIZED'
   | 'NOT_ROOM_MEMBER'
@@ -178,6 +187,7 @@ export interface GamePlayer {
  * only `me.role` and `sabotage` are private to the caller.
  */
 export interface GameSnapshot {
+  voiceEnabled?: boolean;
   roomCode: string;
   /** Increases on every server change. The UI never replaces a newer snapshot with an older one. */
   stateVersion: number;
@@ -237,7 +247,15 @@ export interface ApiErrorBody {
  * The API surface the UI depends on. Implemented by httpApi (real server) and,
  * for local development and tests, an in-memory mock.
  */
+export type VoiceReportCategory = 'HARASSMENT' | 'HATE' | 'THREATS' | 'OTHER';
+
 export interface GameApi {
+  findMatch?(name: string, searchToken: string): Promise<JoinResult>;
+  getMatch?(code: string, token: string): Promise<Room>;
+  setMatchReady?(code: string, token: string, ready: boolean): Promise<void>;
+  leaveWaitingRoom?(code: string, token: string): Promise<void>;
+  voiceUrl?(code: string): string;
+  reportVoice?(code: string, token: string, playerId: string, category: VoiceReportCategory): Promise<void>;
   createRoom(name: string): Promise<JoinResult>;
   joinRoom(code: string, name: string, token?: string): Promise<JoinResult>;
   getRoom(code: string, token: string): Promise<Room>;

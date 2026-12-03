@@ -1,11 +1,12 @@
-# CodeMafia — REST API contract
+# CodeMafia — API and signaling contract
 
 ## Status, conventions, and types
 
 All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed by
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
-synchronized `/game` snapshot, challenges/answers, votes, sabotage and results.
-`GET /health` returns `{"status":"ok","database":"ok","schema_version":5}` after an
+synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
+public matchmaking and voice reports.
+`GET /health` returns `{"status":"ok","database":"ok","schema_version":6}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable.
 See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
@@ -28,7 +29,7 @@ Frontend types must follow the response shape, not infer private database fields
 | Winner | NON_MAFIA, MAFIA, or null before completion |
 
 Registration names are non-unique labels; identities are unique UUID/token pairs.
-Registration POST retries create new identities and are never retried automatically.
+Private registration POST retries create new identities. Public matchmaking retries use a client-generated search credential and return the same waiting seat.
 The frontend uses sessionStorage for the current tab's seat and localStorage
 for up to four recent seats. Reload and explicit rejoin reuse the original
 credential. See the [reconnect rules](SPECIFICATION.md#reconnect-synchronization-and-stale-clients).
@@ -381,3 +382,33 @@ wiring and the [database guide](DATABASE.md) for transaction guarantees.
 The [verification evidence](docs/MVP_VERIFICATION.md) covers isolated unit,
 real PostgreSQL, frontend and browser tests. Update this contract and the
 [specification](SPECIFICATION.md) together when changing a rule.
+
+
+## Online matchmaking and discussion voice
+
+| Method and path | Request | Response |
+|---|---|---|
+| POST `/api/sessions/matchmaking` | Private 43-character URL-safe bearer generated from 32 random bytes, plus `{"display_name":"Player"}` | 201 Registration for a public waiting seat. Reusing the bearer returns that same seat while it is waiting. A consumed search returns 410. |
+| GET `/api/sessions/{code}/matchmaking` | Seat bearer | 200 with phase, four-seat capacity, current names, player IDs, presence and readiness, server time and nullable countdown deadline. While waiting, this also refreshes presence and can trigger auto-start. |
+| POST `/api/sessions/{code}/ready` | Seat bearer and `{"ready":true}` or `{"ready":false}` | 200 with the matchmaking snapshot. Setting ready to true requires four allocated seats. |
+| POST `/api/sessions/{code}/leave` | Seat bearer | 204 while waiting. Skip this endpoint for active matches so the original seat can reconnect. |
+| POST `/api/sessions/{code}/voice/reports` | Seat bearer and `{"player_id":"<other member UUID>","category":"HARASSMENT"}` | 201 with `{"received":true}`. One report per reporter, target and match. Other categories are `HATE`, `THREATS` and `OTHER`. |
+
+The find and private create routes share a 30-per-minute window per client
+address per API process. A blocked request returns 429. Public seats cannot be
+created by private code joining, and manual host start applies only to private rooms.
+
+Connect to `wss://<api-host>/api/sessions/{code}/voice` (local development uses
+`ws`). Send `{"type":"auth","token":"<seat token>"}` as the first message within
+five seconds. The browser origin must match an entry in
+`CODEMAFIA_CORS_ORIGINS`. The server replies with `welcome` containing your player
+ID, peers and their microphone status, ICE settings and the relay-only flag. The
+game snapshot advertises whether voice is enabled.
+
+Client frames are `offer` or `answer` with `to` and audio-only `sdp`, `ice`
+with `to` and a browser ICE candidate object, `mute` with boolean `muted`, and
+`ping`. Relayed SDP and ICE include server-assigned `from`. Presence and
+microphone frames are `joined`, `left`, `unavailable` and `mute`. The server
+answers pings with `pong` and sends `ended` when signaling eligibility expires.
+Frames are limited to 12 KiB and 80 per 10 seconds per connection. Audio flows
+through WebRTC. Gameplay still uses the REST API.

@@ -14,11 +14,28 @@ import { useRoom } from '../hooks/useRoom';
 import { useScrambleText } from '../hooks/useScrambleText';
 import { normalizeCode } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
+import { PublicLobby } from './PublicLobby';
 
 /** How long everyone sees the "door unlocking" moment before moving on. Skipped with reduced motion. */
 export const UNLOCK_MS = 1400;
 
 export function LobbyPage() {
+  const { seat, clearSeat } = useSession();
+  const navigate = useNavigate();
+  const code = normalizeCode(useParams().code ?? '');
+  const leavingPublicRoom = useRef(false);
+  if (seat?.roomCode === code && seat.mode === 'PUBLIC') {
+    return <PublicLobby seat={seat} onLeave={() => {
+      leavingPublicRoom.current = true;
+      clearSeat();
+      navigate('/', { replace: true });
+    }} />;
+  }
+  if (leavingPublicRoom.current) return null;
+  return <PrivateLobby />;
+}
+
+function PrivateLobby() {
   const api = useApi();
   const navigate = useNavigate();
   const { seat, clearSeat } = useSession();
@@ -27,7 +44,7 @@ export function LobbyPage() {
 
   const { room, error, loading, stale, retry } = useRoom(code, mySeat?.playerToken);
   const start = useMutation(() => api.startGame(code, mySeat!.playerToken));
-  const leave = useMutation(() => api.leaveRoom(code, mySeat!.playerToken));
+  const leave = useMutation(() => (api.leaveWaitingRoom ?? api.leaveRoom)(code, mySeat!.playerToken));
   const [copied, setCopied] = useState(false);
   // Set when this player chooses to go home, so the no-seat redirect below doesn't race navigate('/').
   const leavingRef = useRef(false);
@@ -67,6 +84,7 @@ export function LobbyPage() {
     const result = await leave.run();
     // If the room is gone or our seat is invalid, there's nothing left to leave.
     if (result.ok || result.error.isTerminal) forgetRoom();
+    else if (result.error.code === 'GAME_ALREADY_STARTED') retry();
   }
 
   async function handleStart() {

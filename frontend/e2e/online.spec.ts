@@ -1,0 +1,195 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+declare global {
+  interface Window {
+    observedConnections: RTCPeerConnection[];
+    observedMicrophones: MediaStream[];
+  }
+}
+
+async function findMatch(page: Page, name: string) {
+  await page.goto('/');
+  await page.getByLabel('Your name').fill(name);
+  await page.getByRole('button', { name: 'Find a Match' }).click();
+  await expect(page.getByRole('heading', { name: 'Public matchmaking' })).toBeVisible();
+}
+
+const phase = (page: Page) => page.getByTestId('game-phase');
+
+test('public lobby replaces a canceled seat and four browsers exchange real discussion audio', async ({ browser, viewport }) => {
+  test.setTimeout(100_000);
+  const contexts = await Promise.all(Array.from({ length: 4 }, () => browser.newContext({
+    permissions: ['microphone'],
+    baseURL: 'http://127.0.0.1:15173',
+    viewport,
+  })));
+  try {
+    const [alice, bob, cara, dan] = await Promise.all(contexts.map(async (context) => {
+      await context.addInitScript(({ nativeMic }) => {
+        window.observedConnections = [];
+        window.observedMicrophones = [];
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(config?: RTCConfiguration) {
+            super(config);
+            window.observedConnections.push(this);
+          }
+        };
+        const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async (constraints) => {
+          if (!constraints?.audio || constraints.video !== false) throw new Error('Expected audio only');
+          if (nativeMic) {
+            const stream = await capture(constraints);
+            window.observedMicrophones.push(stream);
+            return stream;
+          }
+          // Supply a browser-generated microphone waveform. ICE, DTLS, RTP and playback remain real.
+          const tone = new AudioContext({ sinkId: { type: 'none' } } as AudioContextOptions);
+          const source = tone.createOscillator();
+          const volume = tone.createGain();
+          const destination = tone.createMediaStreamDestination();
+          volume.gain.value = 0.08;
+          source.connect(volume).connect(destination);
+          source.start();
+          await tone.resume();
+          const { stream } = destination;
+          const timer = setInterval(() => {
+            if (stream.active) return;
+            clearInterval(timer);
+            source.stop();
+            void tone.close();
+          }, 250);
+          window.observedMicrophones.push(stream);
+          return stream;
+        };
+      }, { nativeMic: process.env.PW_NATIVE_MIC === 'true' });
+      return context.newPage();
+    })) as [Page, Page, Page, Page];
+    const pages = [alice, bob, cara, dan];
+    await dan.goto('/');
+    await dan.getByLabel('Your name').fill('Private host');
+    await dan.getByRole('button', { name: 'Create Private Room' }).click();
+    await expect(dan.locator('.lobby__code-value')).toBeVisible();
+    const privatePath = new URL(dan.url()).pathname;
+
+    await findMatch(alice, 'Alice');
+    expect(new URL(alice.url()).pathname).not.toBe(privatePath);
+    await expect(alice.getByText('Waiting for more players — 1/4.')).toBeVisible();
+    await findMatch(bob, 'Bob');
+    await findMatch(cara, 'Cara');
+    await findMatch(dan, 'Dan');
+    const publicPath = new URL(alice.url()).pathname;
+    for (const page of pages) await expect(page).toHaveURL(new RegExp(publicPath + '$'));
+    const ready = 'I’m ready';
+    await Promise.all(pages.map((page) => page.getByRole('button', { name: ready }).click()));
+    await expect(alice.getByText(/Match starting in/)).toBeVisible();
+    await dan.getByRole('button', { name: 'Leave lobby' }).click();
+    await expect(alice.getByText('Waiting for more players — 3/4.')).toBeVisible();
+    await findMatch(dan, 'Dan returned');
+    await expect(dan).toHaveURL(new RegExp(publicPath + '$'));
+    await Promise.all(pages.map((page) => page.getByRole('button', { name: ready }).click()));
+    await Promise.all(pages.map(async (page) => {
+      await expect(page.getByRole('heading', { name: 'Your role', exact: true })).toBeVisible({ timeout: 14_000 });
+      await page.getByRole('button', { name: 'Continue to game' }).click();
+      await expect(phase(page)).toHaveText('Challenges', { timeout: 15_000 });
+      await expect(page.getByRole('button', { name: 'Enable voice chat' })).toHaveCount(0);
+    }));
+    await alice.getByRole('button', { name: 'Test microphone for discussion' }).click();
+    await expect(alice.getByText(/Microphone is available/)).toBeVisible();
+    expect(await alice.evaluate(() => window.observedMicrophones.length === 1
+      && !window.observedMicrophones[0]?.active && window.observedConnections.length === 0)).toBe(true);
+
+    // Both answers come from the documented development seed.
+    for (const [id, answer] of [['CM01', '12'], ['CM02', 'HELLO']]) {
+      const card = alice.locator('article', { hasText: id });
+      await card.getByRole('textbox').fill(answer!);
+      await card.getByRole('button', { name: 'Submit' }).click();
+    }
+    await Promise.all(pages.map((page) => expect(phase(page)).toHaveText('Discussion')));
+    if (viewport) {
+      expect(await alice.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width + 1);
+    }
+    expect(await alice.evaluate((path) => new Promise<number>((resolve, reject) => {
+      const seat = JSON.parse(sessionStorage.getItem('codemafia.seat')!);
+      const wrongRoom = new WebSocket(`ws://127.0.0.1:18000/api/sessions/${path.split('/').at(-1)}/voice`);
+      wrongRoom.onopen = () => wrongRoom.send(JSON.stringify({ type: 'auth', token: seat.playerToken }));
+      wrongRoom.onmessage = () => reject(new Error('Another room admitted this seat to signaling.'));
+      wrongRoom.onclose = (event) => resolve(event.code);
+    }), privatePath)).toBe(1008);
+    await bob.evaluate(() => {
+      const original = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = (...args) => {
+        navigator.mediaDevices.getUserMedia = original;
+        return Promise.reject(new DOMException('Denied', 'NotAllowedError'));
+      };
+    });
+    await bob.getByRole('button', { name: 'Enable voice chat' }).click();
+    await expect(bob.getByRole('alert')).toHaveText(/permission was denied/);
+
+    await Promise.all(pages.map(async (page) => {
+      await page.getByRole('button', { name: /Enable voice chat|Reconnect voice/ }).click();
+      await expect(page.getByText('Voice connected', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('voice-self-status')).toHaveText('Mic muted');
+    }));
+    const connected = (page: Page) => page.evaluate(() =>
+      window.observedConnections.filter((pc) => pc.connectionState === 'connected').length);
+    await Promise.all(pages.map((page) => expect.poll(() => connected(page)).toBe(3)));
+
+    await Promise.all(pages.map((page) => page.getByRole('button', { name: 'Unmute microphone' }).click()));
+    const inboundAudio = (page: Page) => page.evaluate(async () => {
+      let audiblePeers = 0;
+      let energy = 0;
+      for (const connection of window.observedConnections) {
+        for (const stat of (await connection.getStats()).values()) {
+          if (stat.type === 'inbound-rtp' && stat.kind === 'audio' && stat.bytesReceived > 0
+              && stat.totalAudioEnergy > 0.001) {
+            audiblePeers += 1;
+            energy += stat.totalAudioEnergy;
+          }
+        }
+      }
+      return { audiblePeers, energy };
+    });
+    await Promise.all(pages.map((page) => expect.poll(async () => (await inboundAudio(page)).audiblePeers).toBe(3)));
+    await Promise.all(pages.map((page) => page.getByRole('button', { name: 'Mute microphone' }).click()));
+    await expect.poll(() => alice.evaluate(() =>
+      window.observedMicrophones.every((stream) => stream.getAudioTracks().every((track) =>
+        track.readyState === 'ended' || !track.enabled)))).toBe(true);
+    await expect.poll(async () => {
+      const before = (await inboundAudio(bob)).energy;
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      return (await inboundAudio(bob)).energy - before;
+    }).toBeLessThan(0.001);
+    const aliceAudio = bob.getByRole('listitem').filter({ has: bob.getByText('Alice', { exact: true }) });
+    await aliceAudio.getByRole('button', { name: 'Mute Alice' }).click();
+    await expect(aliceAudio.getByTestId('voice-playback')).toHaveJSProperty('muted', true);
+    await bob.getByRole('button', { name: 'Deafen', exact: true }).click();
+    for (const audio of await bob.getByTestId('voice-playback').all()) {
+      await expect(audio).toHaveJSProperty('muted', true);
+    }
+    await bob.getByRole('button', { name: 'Undeafen' }).click();
+
+    await cara.reload();
+    await cara.getByRole('button', { name: 'Enable voice chat' }).click();
+    await expect.poll(() => connected(cara)).toBe(3);
+    await cara.getByRole('button', { name: 'Report Alice' }).click();
+    await cara.getByRole('button', { name: 'Send report' }).click();
+    await expect(cara.getByText('Report saved for moderator review.')).toBeVisible();
+    await expect(phase(bob)).toHaveText('Voting', { timeout: 45_000 });
+    await expect(bob.getByRole('heading', { name: 'Suspicion Voting' })).toBeVisible();
+    await expect(bob.getByText(/Elimination voting begins in Round 3/)).toBeVisible();
+    await bob.getByRole('radio', { name: 'Alice' }).check();
+    await bob.getByRole('button', { name: 'Cast vote' }).click();
+    await bob.getByRole('button', { name: 'Confirm vote' }).click();
+    await expect(bob.getByText(/vote locked in/i)).toBeVisible();
+    for (const page of pages) {
+      await expect(page.getByTestId('voice-playback')).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() =>
+        window.observedConnections.every((pc) => pc.connectionState === 'closed')
+        && window.observedMicrophones.every((stream) =>
+          stream.getTracks().every((track) => track.readyState === 'ended')))).toBe(true);
+    }
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});

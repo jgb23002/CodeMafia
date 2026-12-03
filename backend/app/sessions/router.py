@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
@@ -75,6 +75,7 @@ class SessionRoute(APIRoute):
 
 def create_session_router(
     service_dependency: Callable[..., SessionService],
+    admission_limit: Callable[[Request], None] | None = None,
 ) -> APIRouter:
     router = APIRouter(
         prefix="/api/sessions", tags=["sessions"], route_class=SessionRoute
@@ -83,8 +84,11 @@ def create_session_router(
     @router.post("", status_code=201, response_model=Registration)
     def create_room(
         body: PlayerInput,
+        request: Request,
         service: Annotated[SessionService, Depends(service_dependency)],
     ):
+        if admission_limit is not None:
+            admission_limit(request)
         return service.create(body.display_name)
 
     @router.post("/{code}/join", status_code=201, response_model=Registration)
