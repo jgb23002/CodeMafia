@@ -215,7 +215,7 @@ def test_entire_one_human_game_through_every_win_condition(
             # Browserless participants never become a signaling peer.
             voice = eligible(pg_database, host.room_code, players[0].token_hash)
             if voice is not None:
-                assert voice[3] == {host.player_id}
+                assert voice[2] == {host.player_id}
         if snapshot.phase == Phase.GAME_OVER:
             break
         if (
