@@ -66,6 +66,8 @@ def test_real_application_create_join_start_contract(pg_client):
         "/api/sessions/{code}/results",
         "/api/sessions/{code}/game",
         "/api/sessions/{code}/votes",
+        "/api/sessions/{code}/discussion/ready",
+        "/api/sessions/{code}/chat",
         "/api/sessions/{code}/sabotage",
         "/api/sessions/matchmaking",
         "/api/sessions/{code}/matchmaking",

@@ -1,4 +1,4 @@
-"""Guard the one-time upgrade of the hosted database from 006 to 007."""
+"""Guard the one-time upgrade of the hosted database from 007 to 008."""
 
 import hashlib
 import os
@@ -12,7 +12,16 @@ from backend.app.database import Database
 from backend.app.db.migrations import lock_migrations, migrate_in_transaction
 from backend.app.db.seeds import load_release_challenges
 
-PRESERVED = ("sessions", "players", "results", "final_scores", "challenges")
+PRESERVED = (
+    "sessions",
+    "players",
+    "role_assignments",
+    "votes",
+    "challenge_completions",
+    "results",
+    "final_scores",
+    "challenges",
+)
 
 
 def verify_neon_target(database_url: str, expected_host: str) -> None:
@@ -38,11 +47,8 @@ def _fingerprints(connection) -> dict[str, tuple[int, str]]:
         digest = hashlib.sha256()
         count = 0
         query = sql.SQL(
-            "SELECT (to_jsonb(source) {})::text AS record FROM {} source ORDER BY 1"
-        ).format(
-            sql.SQL("- 'is_bot'") if table == "players" else sql.SQL(""),
-            sql.Identifier(table),
-        )
+            "SELECT to_jsonb(source)::text AS record FROM {} source ORDER BY 1"
+        ).format(sql.Identifier(table))
         with connection.cursor(name=f"verify_{table}") as cursor:
             cursor.execute(query)
             for row in cursor:
@@ -53,7 +59,7 @@ def _fingerprints(connection) -> dict[str, tuple[int, str]]:
     return fingerprints
 
 
-def upgrade_to_007(database: Database, puzzle_file: Path, *, expected_database: str):
+def upgrade_to_008(database: Database, puzzle_file: Path, *, expected_database: str):
     expected_puzzles = {row["id"]: row for row in load_release_challenges(puzzle_file)}
     with database.connect() as connection:
         if connection.info.dbname != expected_database:
@@ -61,8 +67,7 @@ def upgrade_to_007(database: Database, puzzle_file: Path, *, expected_database: 
         connection.execute("SET LOCAL lock_timeout = '5s'")
         lock_migrations(connection, database.schema)
         connection.execute(
-            "LOCK TABLE schema_migrations, sessions, players, results, final_scores, challenges "
-            "IN ACCESS EXCLUSIVE MODE"
+            f"LOCK TABLE schema_migrations, {', '.join(PRESERVED)} IN ACCESS EXCLUSIVE MODE"
         )
         clients = connection.execute(
             """SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
@@ -82,8 +87,8 @@ def upgrade_to_007(database: Database, puzzle_file: Path, *, expected_database: 
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
         ]
-        if versions != list(range(1, 7)):
-            raise RuntimeError("Expected exactly migrations 001 through 006.")
+        if versions != list(range(1, 8)):
+            raise RuntimeError("Expected exactly migrations 001 through 007.")
         puzzles = connection.execute(
             "SELECT id, kind, round, prompt, answer_key FROM challenges"
         ).fetchall()
@@ -93,19 +98,14 @@ def upgrade_to_007(database: Database, puzzle_file: Path, *, expected_database: 
             )
 
         before = _fingerprints(connection)
-        if migrate_in_transaction(connection) != [7]:
-            raise RuntimeError("Expected to apply only migration 007.")
+        if migrate_in_transaction(connection) != [8]:
+            raise RuntimeError("Expected to apply only migration 008.")
         after = _fingerprints(connection)
-        if (
-            before != after
-            or connection.execute(
-                "SELECT 1 FROM players WHERE is_bot IS DISTINCT FROM false LIMIT 1"
-            ).fetchone()
-        ):
+        if before != after:
             raise RuntimeError("Existing records changed during the migration.")
 
     return {
-        "schema_version": 7,
+        "schema_version": 8,
         "before": {table: count for table, (count, _) in before.items()},
         "after": {table: count for table, (count, _) in after.items()},
         "private_challenges_unchanged": True,

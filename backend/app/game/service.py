@@ -37,6 +37,7 @@ from backend.app.sessions.repository import (
 from backend.app.sessions.service import SessionError, bearer_hash, validate_code
 
 from .bots import play_bot_turns
+from .chat import MESSAGE_LIMIT, MESSAGE_WINDOW, ChatRecord, clean_message
 from .postgres import GamePlayerRecord, PostgresGameTransaction
 from .rules import (
     FINAL_ROUND,
@@ -48,19 +49,26 @@ from .rules import (
     resolve_votes,
 )
 from .schemas import (
+    ChatHistory,
+    ChatMessage,
+    DiscussionStatus,
     GamePlayer,
     GameResult,
     GameSnapshot,
     MyPlayer,
+    ReadyAccepted,
     RoundEffects,
     RoundOutcome,
     SabotageAccepted,
     SabotageStatus,
+    Solve,
     VoteAccepted,
     VotingStatus,
 )
 
 CONNECTED_WINDOW_SECONDS = 10
+# Shown with each solve. final_scores (migration 004) remains the authoritative score.
+SOLVE_POINTS = 10
 # 5 rounds x 5 phases plus initialization; a bound that can never be reached legitimately.
 MAX_TRANSITIONS_PER_REQUEST = 64
 
@@ -170,11 +178,21 @@ class GameService:
         return stored
 
     @staticmethod
+    def _discussing(players: list[GamePlayerRecord]) -> set[str]:
+        """Who can agree to end a discussion: active humans. Bots do not talk."""
+        return {p.player_id for p in players if p.is_active and not p.is_bot}
+
+    @staticmethod
     def _closes_early(tx: PostgresGameTransaction, room: Room) -> bool:
         if room.phase == Phase.CHALLENGE:
             round_ids = {c.challenge_id for c in tx.round_challenges(room.round)}
             return bool(round_ids) and round_ids <= tx.completed_challenges(
                 room.session_id
+            )
+        if room.phase == Phase.DISCUSSION:
+            waiting_for = GameService._discussing(tx.game_players(room.session_id))
+            return bool(waiting_for) and waiting_for <= tx.ready_players(
+                room.session_id, room.round
             )
         if room.phase == Phase.VOTING:
             active = {
@@ -304,6 +322,16 @@ class GameService:
         )
         active_ids = {p.player_id for p in players if p.is_active}
 
+        discussion = None
+        if room.phase == Phase.DISCUSSION:
+            eligible = self._discussing(players)
+            ready = tx.ready_players(sid, room.round) & eligible
+            discussion = DiscussionStatus(
+                ready_count=len(ready),
+                eligible_players=len(eligible),
+                is_ready=caller.player_id in ready,
+            )
+
         voting = None
         if room.phase == Phase.VOTING:
             votes = {
@@ -347,6 +375,7 @@ class GameService:
             else None,
         )
 
+        solves = tx.solves(sid)
         outcome = tx.latest_round_outcome(sid)
         result = tx.get_result(sid) if room.phase == Phase.GAME_OVER else None
         return GameSnapshot(
@@ -361,8 +390,17 @@ class GameService:
             phase_deadline=_iso(deadline),
             seconds_remaining=self._seconds_left(deadline),
             server_time=_iso(now),
-            solved_count=len(tx.completed_challenges(sid)),
+            solved_count=len(solves),
             escape_target=ESCAPE_TARGET,
+            solves=[
+                Solve(
+                    challenge_id=s.challenge_id,
+                    player_id=s.player_id,
+                    points=SOLVE_POINTS,
+                )
+                for s in solves
+            ],
+            chat_last_id=tx.last_chat_id(sid),
             me=MyPlayer(
                 player_id=me.player_id,
                 display_name=me.display_name,
@@ -381,6 +419,7 @@ class GameService:
                 )
                 for p in players
             ],
+            discussion=discussion,
             voting=voting,
             sabotage=sabotage,
             effects=effects,
@@ -388,6 +427,10 @@ class GameService:
                 RoundOutcome(
                     round=outcome.round,
                     votes_cast=outcome.votes_cast,
+                    abstentions=sum(
+                        target is None
+                        for target in tx.round_votes(sid, outcome.round).values()
+                    ),
                     eliminated_player_id=outcome.eliminated_player_id,
                     elimination_round=outcome.round >= FIRST_ELIMINATION_ROUND,
                 )
@@ -423,8 +466,9 @@ class GameService:
         tx: PostgresGameTransaction,
         room: Room,
         player_id: str,
-        candidate_player_id: str,
+        candidate_player_id: str | None,
     ) -> None:
+        """Store one final ballot. A candidate of None abstains."""
         if room.phase != Phase.VOTING:
             raise SessionError(
                 409, "WRONG_PHASE", "Votes are only accepted in the voting phase."
@@ -434,20 +478,21 @@ class GameService:
             raise SessionError(
                 403, "PLAYER_ELIMINATED", "Eliminated players cannot vote."
             )
-        candidate = players.get(candidate_player_id)
-        if candidate is None:
-            raise SessionError(
-                404, "CANDIDATE_NOT_FOUND", "That player is not in this room."
-            )
-        if candidate.player_id == player_id or not candidate.is_active:
-            raise SessionError(
-                409,
-                "INELIGIBLE_CANDIDATE",
-                "Vote for another player who is still in the game.",
-            )
+        if candidate_player_id is not None:
+            candidate = players.get(candidate_player_id)
+            if candidate is None:
+                raise SessionError(
+                    404, "CANDIDATE_NOT_FOUND", "That player is not in this room."
+                )
+            if candidate.player_id == player_id or not candidate.is_active:
+                raise SessionError(
+                    409,
+                    "INELIGIBLE_CANDIDATE",
+                    "Vote for another player who is still in the game.",
+                )
         if player_id in tx.round_votes(room.session_id, room.round):
             raise SessionError(409, "DUPLICATE_VOTE", "You already voted this round.")
-        tx.record_vote(room.session_id, room.round, player_id, candidate.player_id)
+        tx.record_vote(room.session_id, room.round, player_id, candidate_player_id)
         tx.bump_version(room.session_id)
 
     def vote(
@@ -455,7 +500,7 @@ class GameService:
         code: str,
         authorization: str | None,
         expected_round: int,
-        candidate_player_id: str,
+        candidate_player_id: str | None,
     ) -> VoteAccepted:
         digest = bearer_hash(authorization)
         validate_code(code)
@@ -472,6 +517,98 @@ class GameService:
                 phase=room.phase,
                 state_version=tx.phase_clock(room.session_id).state_version,
             )
+        return response
+
+    def discussion_ready(
+        self, code: str, authorization: str | None, expected_round: int, ready: bool
+    ) -> ReadyAccepted:
+        """Record one player's wish to skip ahead; voting opens once everyone agrees."""
+        digest = bearer_hash(authorization)
+        validate_code(code)
+        with self._transaction() as tx:
+            room, caller = self._load(tx, code, digest)
+            room = self._advance(tx, room)
+            self._require_round(room, expected_round)
+            if room.phase != Phase.DISCUSSION:
+                raise SessionError(
+                    409, "WRONG_PHASE", "Discussion is not open right now."
+                )
+            if not caller.is_active:
+                raise SessionError(
+                    403, "PLAYER_ELIMINATED", "Eliminated players cannot skip."
+                )
+            if ready != (
+                caller.player_id in tx.ready_players(room.session_id, room.round)
+            ):
+                tx.set_ready(room.session_id, room.round, caller.player_id, ready)
+                tx.bump_version(room.session_id)
+            room = self._advance(tx, room)
+            response = ReadyAccepted(
+                accepted=True,
+                round=room.round,
+                ready=ready,
+                phase=room.phase,
+                state_version=tx.phase_clock(room.session_id).state_version,
+            )
+        return response
+
+    @staticmethod
+    def _chat_message(record: ChatRecord) -> ChatMessage:
+        return ChatMessage(
+            message_id=record.message_id,
+            player_id=record.player_id,
+            display_name=record.display_name,
+            text=record.text,
+            sent_at=_iso(record.sent_at),
+        )
+
+    def chat_messages(
+        self, code: str, authorization: str | None, after: int
+    ) -> ChatHistory:
+        """Members of the room only. Eliminated players can keep reading."""
+        digest = bearer_hash(authorization)
+        validate_code(code)
+        with self._transaction() as tx:
+            room, _ = self._load(tx, code, digest)
+            messages = [
+                self._chat_message(m) for m in tx.chat_after(room.session_id, after)
+            ]
+        return ChatHistory(messages=messages)
+
+    def send_chat(
+        self, code: str, authorization: str | None, client_id: str, text: str
+    ) -> ChatMessage:
+        digest = bearer_hash(authorization)
+        validate_code(code)
+        body = clean_message(text)
+        if body is None:
+            raise SessionError(
+                422, "INVALID_MESSAGE", "Messages must contain 1 to 300 characters."
+            )
+        with self._transaction() as tx:
+            room, caller = self._load(tx, code, digest)
+            sid = room.session_id
+            sent = tx.find_chat(sid, caller.player_id, client_id)
+            if sent is None:
+                room = self._advance(tx, room)
+                if room.phase == Phase.GAME_OVER:
+                    raise SessionError(409, "WRONG_PHASE", "The game is over.")
+                caller = tx.find_player_by_token_hash(digest)
+                if not caller.is_active:
+                    raise SessionError(
+                        403, "PLAYER_ELIMINATED", "Eliminated players cannot chat."
+                    )
+                now = self.clock()
+                if (
+                    tx.chat_count_since(sid, caller.player_id, now - MESSAGE_WINDOW)
+                    >= MESSAGE_LIMIT
+                ):
+                    raise SessionError(
+                        429, "CHAT_RATE_LIMITED", "Wait a few seconds and try again."
+                    )
+                tx.add_chat(sid, caller.player_id, client_id, body, now)
+                sent = tx.find_chat(sid, caller.player_id, client_id)
+            response = self._chat_message(sent)
         return response
 
     @staticmethod
