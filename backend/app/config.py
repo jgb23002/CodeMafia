@@ -9,6 +9,12 @@ from dotenv import load_dotenv
 from backend.app.game.rules import PhaseTimings
 
 
+def _urls(name: str) -> tuple[str, ...]:
+    return tuple(
+        value.strip() for value in os.getenv(name, "").split(",") if value.strip()
+    )
+
+
 def _flag(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None:
@@ -30,6 +36,11 @@ class Settings:
     release_challenges_file: Path | None = field(default=None, repr=False)
 
     public_matchmaking_enabled: bool = True
+    voice_enabled: bool = True
+    voice_stun_urls: tuple[str, ...] = ()
+    voice_turn_urls: tuple[str, ...] = ()
+    voice_turn_secret: str = field(default="", repr=False)
+    voice_relay_only: bool = False
 
     def __post_init__(self):
         if not self.database_url:
@@ -40,6 +51,15 @@ class Settings:
             )
         if "*" in self.cors_origins:
             raise ValueError("Configure explicit frontend origins instead of '*'.")
+
+        if any(not url.startswith(("stun:", "stuns:")) for url in self.voice_stun_urls):
+            raise ValueError("Voice STUN URLs must start with stun: or stuns:.")
+        if any(not url.startswith(("turn:", "turns:")) for url in self.voice_turn_urls):
+            raise ValueError("Voice TURN URLs must start with turn: or turns:.")
+        if bool(self.voice_turn_urls) != bool(self.voice_turn_secret):
+            raise ValueError("Voice TURN URLs and secret must be configured together.")
+        if self.voice_relay_only and not self.voice_turn_urls:
+            raise ValueError("Relay-only voice requires TURN.")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -66,4 +86,9 @@ class Settings:
             public_matchmaking_enabled=_flag(
                 "CODEMAFIA_PUBLIC_MATCHMAKING_ENABLED", True
             ),
+            voice_enabled=_flag("CODEMAFIA_VOICE_ENABLED", True),
+            voice_stun_urls=_urls("CODEMAFIA_VOICE_STUN_URLS"),
+            voice_turn_urls=_urls("CODEMAFIA_VOICE_TURN_URLS"),
+            voice_turn_secret=os.getenv("CODEMAFIA_VOICE_TURN_SECRET", ""),
+            voice_relay_only=_flag("CODEMAFIA_VOICE_RELAY_ONLY", False),
         )

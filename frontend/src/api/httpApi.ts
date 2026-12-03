@@ -119,6 +119,7 @@ function toPrivateState(w: PrivateStateWire, code: string): PrivateState {
 }
 
 interface GameSnapshotWire {
+  voice_enabled?: boolean;
   room_code: string;
   state_version: number;
   phase: Phase;
@@ -163,6 +164,7 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
   return {
     roomCode: w.room_code,
     stateVersion: w.state_version,
+    voiceEnabled: w.voice_enabled,
     phase: w.phase,
     round: w.round,
     finalRound: w.final_round,
@@ -347,6 +349,16 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
     },
     async leaveWaitingRoom(code, token) {
       await request(`${seg(code)}/leave`, { method: 'POST', token });
+    },
+    voiceUrl(code) {
+      const url = new URL(`${root}${seg(code)}/voice`, window.location.href);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      return url.href;
+    },
+    async reportVoice(code, token, playerId, category) {
+      await request(`${seg(code)}/voice/reports`, {
+        method: 'POST', body: { player_id: playerId, category }, token,
+      });
     },
     async createRoom(name) {
       return toJoinResult(await request<RegistrationWire>('', { method: 'POST', body: { display_name: name } }));

@@ -77,10 +77,12 @@ class GameService:
         *,
         timings: PhaseTimings | None = None,
         clock: Callable[[], datetime] = utc_now,
+        voice_enabled: bool = True,
     ):
         self.repository = repository
         self.timings = timings or PhaseTimings()
         self.clock = clock
+        self.voice_enabled = voice_enabled
 
     # ---- plumbing -------------------------------------------------------
 
@@ -332,6 +334,7 @@ class GameService:
         outcome = tx.latest_round_outcome(sid)
         result = tx.get_result(sid) if room.phase == Phase.GAME_OVER else None
         return GameSnapshot(
+            voice_enabled=self.voice_enabled,
             room_code=room.room_code,
             state_version=clock.state_version,
             phase=room.phase,

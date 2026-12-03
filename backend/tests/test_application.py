@@ -71,6 +71,7 @@ def test_real_application_create_join_start_contract(pg_client):
         "/api/sessions/{code}/matchmaking",
         "/api/sessions/{code}/ready",
         "/api/sessions/{code}/leave",
+        "/api/sessions/{code}/voice/reports",
     }
     assert "answer_key" not in json.dumps(schema)
 

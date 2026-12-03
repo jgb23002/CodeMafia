@@ -92,6 +92,7 @@ class GameSnapshot(BaseModel):
     server_time: str
     solved_count: int
     escape_target: int
+    voice_enabled: bool
     me: MyPlayer
     players: list[GamePlayer]
     voting: VotingStatus | None

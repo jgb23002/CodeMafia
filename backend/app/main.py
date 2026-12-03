@@ -34,6 +34,7 @@ from backend.app.middleware import RequestLimitsMiddleware
 from backend.app.results import ResultsService, create_results_router
 from backend.app.sessions import SessionService, create_session_router
 from backend.app.sessions.postgres import PostgresRepository
+from backend.app.voice import create_voice_router
 
 
 def create_app(
@@ -65,7 +66,9 @@ def create_app(
     challenge_service = ChallengeService(PostgresChallengeRepository(database))
     results_service = ResultsService(session_repository, MatchRepository(database))
     game_service = GameService(
-        PostgresGameRepository(database), timings=settings.phase_timings
+        PostgresGameRepository(database),
+        timings=settings.phase_timings,
+        voice_enabled=settings.voice_enabled,
     )
     admission_limit = AdmissionLimit()
     matchmaking = Matchmaking(
@@ -73,6 +76,7 @@ def create_app(
     )
     app.include_router(create_session_router(lambda: session_service, admission_limit))
     app.include_router(create_matchmaking_router(matchmaking, admission_limit))
+    app.include_router(create_voice_router(database, settings))
     app.include_router(create_challenge_router(lambda: challenge_service))
     app.include_router(create_results_router(lambda: results_service))
     app.include_router(create_game_router(lambda: game_service))

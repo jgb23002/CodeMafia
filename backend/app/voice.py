@@ -1,0 +1,386 @@
+"""Authenticated discussion signaling. WebRTC audio stays outside this service."""
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Annotated, Literal
+
+import psycopg
+from fastapi import APIRouter, Header, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+from backend.app.config import Settings
+from backend.app.database import Database
+from backend.app.sessions.postgres import PostgresRepository
+from backend.app.sessions.repository import Phase
+from backend.app.sessions.router import SessionRoute
+from backend.app.sessions.service import (
+    SessionError,
+    SessionService,
+    bearer_hash,
+    validate_code,
+)
+
+MAX_MESSAGE_BYTES = 12288
+MAX_SOCKETS = 128
+TURN_LIFETIME = 600
+PlayerId = Annotated[
+    str, Field(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
+]
+
+
+class StrictMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Authenticate(StrictMessage):
+    type: Literal["auth"]
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class Description(StrictMessage):
+    type: Literal["offer", "answer"]
+    to: PlayerId
+    sdp: str = Field(min_length=8, max_length=10000)
+
+
+class Candidate(StrictMessage):
+    candidate: str = Field(max_length=2000, pattern=r"^candidate:")
+    sdpMid: str | None = Field(default=None, max_length=50)
+    sdpMLineIndex: int | None = Field(default=None, ge=0, le=1)
+    usernameFragment: str | None = Field(default=None, max_length=256)
+
+
+class Ice(StrictMessage):
+    type: Literal["ice"]
+    to: PlayerId
+    candidate: Candidate
+
+
+class Microphone(StrictMessage):
+    type: Literal["mute"]
+    muted: bool
+
+
+class Ping(StrictMessage):
+    type: Literal["ping"]
+
+
+Incoming = TypeAdapter(
+    Annotated[Description | Ice | Microphone | Ping, Field(discriminator="type")]
+)
+
+
+class Report(StrictMessage):
+    player_id: PlayerId
+    category: Literal["HARASSMENT", "HATE", "THREATS", "OTHER"]
+
+
+def eligible(
+    database: Database, code: str, digest: str
+) -> tuple[str, str, int, set[str]] | None:
+    """Read the authoritative phase and deadline without fetching any private gameplay data."""
+    with database.connect() as connection:
+        room = connection.execute(
+            """SELECT s.id, s.round, caller.id AS caller_id FROM sessions s
+               JOIN players caller ON caller.session_id = s.id
+               WHERE s.room_code = %s AND caller.token_hash = %s AND caller.is_active
+               AND s.phase = 'DISCUSSION' AND s.phase_deadline > clock_timestamp()
+               FOR SHARE OF s""",
+            (code, digest),
+        ).fetchone()
+        if room is None:
+            return None
+        peers = connection.execute(
+            "SELECT id FROM players WHERE session_id = %s AND is_active", (room["id"],)
+        ).fetchall()
+        return (
+            str(room["id"]),
+            str(room["caller_id"]),
+            room["round"],
+            {str(p["id"]) for p in peers},
+        )
+
+
+def ice_config(settings: Settings, player_id: str) -> list[dict]:
+    servers = (
+        [{"urls": list(settings.voice_stun_urls)}] if settings.voice_stun_urls else []
+    )
+    if settings.voice_turn_urls:
+        username = f"{int(time.time()) + TURN_LIFETIME}:codemafia-{player_id}"
+        credential = base64.b64encode(
+            hmac.digest(
+                settings.voice_turn_secret.encode(), username.encode(), hashlib.sha1
+            )
+        ).decode()
+        servers.append(
+            {
+                "urls": list(settings.voice_turn_urls),
+                "username": username,
+                "credential": credential,
+            }
+        )
+    return servers
+
+
+async def receive(websocket: WebSocket) -> str:
+    message = await websocket.receive()
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect()
+    text = message.get("text")
+    if text is None or len(text.encode()) > MAX_MESSAGE_BYTES:
+        raise ValueError("Invalid signaling frame.")
+    return text
+
+
+@dataclass(eq=False)
+class Peer:
+    socket: WebSocket
+    muted: bool = True
+    ready: bool = False
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def send(self, payload: dict) -> None:
+        async with self.send_lock:
+            await asyncio.wait_for(self.socket.send_json(payload), 3)
+
+
+async def close(websocket: WebSocket, code: int) -> None:
+    try:
+        await asyncio.wait_for(websocket.close(code), 3)
+    except (RuntimeError, WebSocketDisconnect, TimeoutError, OSError):
+        pass
+
+
+async def notify(peer: Peer, payload: dict) -> bool:
+    try:
+        await peer.send(payload)
+        return True
+    except (RuntimeError, WebSocketDisconnect, TimeoutError, OSError):
+        return False
+
+
+def audio_only(sdp: str, relay_only: bool) -> bool:
+    lines = sdp.splitlines()
+    media = [line for line in lines if line.startswith("m=")]
+    if (
+        not lines
+        or lines[0] != "v=0"
+        or len(media) != 1
+        or not media[0].startswith("m=audio ")
+    ):
+        return False
+    return not relay_only or all(
+        " typ relay " in f"{line} " for line in lines if line.startswith("a=candidate:")
+    )
+
+
+class VoiceSignaling:
+    """One ASGI process per deployment. Each discussion round has a separate registry."""
+
+    def __init__(self, database: Database, settings: Settings):
+        self.database = database
+        self.settings = settings
+        self.rooms: dict[tuple[str, int], dict[str, Peer]] = {}
+        self.sockets = 0
+        self.registration = asyncio.Lock()
+
+    async def connect(self, ws: WebSocket, code: str) -> None:
+        if (
+            not self.settings.voice_enabled
+            or ws.headers.get("origin") not in self.settings.cors_origins
+        ):
+            await close(ws, 1008)
+            return
+        if self.sockets >= MAX_SOCKETS:
+            await close(ws, 1013)
+            return
+        self.sockets += 1
+        group = None
+        key = None
+        self_id = None
+        peer = Peer(ws)
+        try:
+            validate_code(code)
+            await ws.accept()
+            auth = Authenticate.model_validate_json(
+                await asyncio.wait_for(receive(ws), 5)
+            )
+            digest = bearer_hash(f"Bearer {auth.token}")
+            state = await asyncio.to_thread(eligible, self.database, code, digest)
+            if state is None:
+                return
+            session, self_id, discussion, allowed = state
+            key = (session, discussion)
+            async with self.registration:
+                group = self.rooms.setdefault(key, {})
+                previous = group.get(self_id)
+                group[self_id] = peer
+                if previous:
+                    await close(previous.socket, 4001)
+                    await self.broadcast(
+                        group, self_id, {"type": "left", "player_id": self_id}
+                    )
+                await peer.send(
+                    {
+                        "type": "welcome",
+                        "player_id": self_id,
+                        "peers": [
+                            {"player_id": pid, "muted": other.muted}
+                            for pid, other in group.copy().items()
+                            if pid != self_id and pid in allowed and other.ready
+                        ],
+                        "ice_servers": ice_config(self.settings, self_id),
+                        "relay_only": self.settings.voice_relay_only,
+                    }
+                )
+                peer.ready = True
+                await self.broadcast(
+                    group,
+                    self_id,
+                    {"type": "joined", "player_id": self_id, "muted": True},
+                )
+            await self.run(ws, code, digest, key, group, self_id, peer)
+        except (
+            WebSocketDisconnect,
+            ValidationError,
+            ValueError,
+            SessionError,
+            psycopg.Error,
+            TimeoutError,
+            RuntimeError,
+            OSError,
+        ):
+            # Never include auth frames, SDP, ICE addresses or backend errors in logs.
+            pass
+        finally:
+            if group is not None and group.get(self_id) is peer:
+                del group[self_id]
+                if not group:
+                    self.rooms.pop(key, None)
+                else:
+                    await self.broadcast(
+                        group, self_id, {"type": "left", "player_id": self_id}
+                    )
+            self.sockets -= 1
+            await close(ws, 1008)
+
+    async def run(self, ws, code, digest, key, group, player_id, peer):
+        # The receive task survives periodic eligibility checks. Cancel it when revoked.
+        pending = asyncio.create_task(receive(ws))
+        frames = deque()
+        try:
+            while group.get(player_id) is peer:
+                done, _ = await asyncio.wait({pending}, timeout=1)
+                if done:
+                    now = time.monotonic()
+                    while frames and frames[0] <= now - 10:
+                        frames.popleft()
+                    if len(frames) >= 80:
+                        await close(ws, 1008)
+                        return
+                    frames.append(now)
+                    message = Incoming.validate_json(pending.result())
+                else:
+                    message = None
+                state = await asyncio.to_thread(eligible, self.database, code, digest)
+                if (
+                    state is None
+                    or (state[0], state[2]) != key
+                    or group.get(player_id) is not peer
+                ):
+                    await notify(peer, {"type": "ended"})
+                    return
+                if not done:
+                    continue
+                pending = asyncio.create_task(receive(ws))
+                if isinstance(message, Ping):
+                    await peer.send({"type": "pong"})
+                    continue
+                if isinstance(message, Microphone):
+                    peer.muted = message.muted
+                    await self.broadcast(
+                        group,
+                        player_id,
+                        {
+                            "type": "mute",
+                            "player_id": player_id,
+                            "muted": message.muted,
+                        },
+                    )
+                    continue
+                recipient = group.get(message.to)
+                if (
+                    recipient is None
+                    or not recipient.ready
+                    or recipient is peer
+                    or message.to not in state[3]
+                ):
+                    # Late candidates commonly target a peer who just refreshed.
+                    await peer.send({"type": "unavailable", "player_id": message.to})
+                    continue
+                if isinstance(message, Description) and not audio_only(
+                    message.sdp, self.settings.voice_relay_only
+                ):
+                    return
+                if (
+                    isinstance(message, Ice)
+                    and self.settings.voice_relay_only
+                    and (" typ relay " not in f"{message.candidate.candidate} ")
+                ):
+                    continue
+                payload = message.model_dump(exclude={"to"}, exclude_none=True)
+                await notify(recipient, {**payload, "from": player_id})
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+
+    @staticmethod
+    async def broadcast(group: dict[str, Peer], sender: str, payload: dict) -> None:
+        await asyncio.gather(
+            *(
+                notify(other, payload)
+                for pid, other in group.copy().items()
+                if pid != sender and other.ready
+            )
+        )
+
+
+def create_voice_router(database: Database, settings: Settings) -> APIRouter:
+    router = APIRouter(prefix="/api/sessions", tags=["voice"], route_class=SessionRoute)
+    signaling = VoiceSignaling(database, settings)
+    sessions = SessionService(PostgresRepository(database))
+
+    @router.websocket("/{code}/voice")
+    async def voice(ws: WebSocket, code: str) -> None:
+        await signaling.connect(ws, code)
+
+    @router.post("/{code}/voice/reports", status_code=201)
+    def report(
+        code: str, body: Report, authorization: Annotated[str | None, Header()] = None
+    ) -> dict:
+        digest = bearer_hash(authorization)
+        validate_code(code)
+        with sessions._transaction() as tx:
+            caller = sessions._authenticate(tx, digest)
+            room = sessions._room(tx, code, lock="shared")
+            sessions._member(caller, room)
+            other_players = {p.player_id for p in tx.list_players(room.session_id)} - {
+                caller.player_id
+            }
+            if room.phase == Phase.WAITING or body.player_id not in other_players:
+                raise SessionError(
+                    422, "INVALID_REPORT_TARGET", "Choose another player in this match."
+                )
+            tx.connection.execute(
+                """INSERT INTO voice_reports (session_id, reporter_id, reported_id, category)
+                   VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING""",
+                (room.session_id, caller.player_id, body.player_id, body.category),
+            )
+        return {"received": True}
+
+    return router

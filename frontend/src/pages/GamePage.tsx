@@ -12,6 +12,7 @@ import { useGame } from '../hooks/useGame';
 import { useMutation } from '../hooks/useMutation';
 import { normalizeCode } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
+import { MicrophoneCheck, VoicePanel } from '../voice/VoicePanel';
 import { ChallengePage, formatClock, useCountdown } from './ChallengePage';
 
 export const ROLE_NAMES: Record<Role, string> = {
@@ -37,9 +38,11 @@ const PHASE_NAMES: Record<GamePhase, string> = {
  * Reloading or reopening this URL resumes exactly where the room is now.
  */
 export function GamePage() {
+  const api = useApi();
   const navigate = useNavigate();
   const { seat, clearSeat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
+  const leaving = useRef(false);
   const mySeat = seat?.roomCode === code ? seat : null;
   const { game, error, loading, stale, refresh, retry } = useGame(code, mySeat?.playerToken);
 
@@ -48,7 +51,7 @@ export function GamePage() {
     if (over) navigate(`/room/${code}/result`, { replace: true });
   }, [over, code, navigate]);
 
-  if (!mySeat) return <Navigate to={`/?code=${encodeURIComponent(code)}`} replace />;
+  if (!mySeat) return leaving.current ? null : <Navigate to={`/?code=${encodeURIComponent(code)}`} replace />;
   if (error?.code === 'GAME_NOT_STARTED') return <Navigate to={`/room/${code}`} replace />;
   if (loading) return <LoadingState label="Joining the game…" />;
   const terminal = error?.isTerminal ?? false;
@@ -61,6 +64,7 @@ export function GamePage() {
         onAction={
           terminal
             ? () => {
+                leaving.current = true;
                 clearSeat();
                 navigate('/');
               }
@@ -80,7 +84,14 @@ export function GamePage() {
         <Banner>You were voted out. You can keep watching, but you can’t answer, vote or sabotage.</Banner>
       )}
       <PhasePanel key={`${game.phase}-${game.round}`} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
+      {api.voiceUrl && game.voiceEnabled !== false && game.me.isActive
+        && (game.phase === 'SABOTAGE' || game.phase === 'CHALLENGE') && <MicrophoneCheck />}
       <Roster game={game} />
+      <Button variant="ghost" onClick={() => {
+        leaving.current = true;
+        clearSeat({ keepRecent: true });
+        navigate('/');
+      }}>Leave game</Button>
     </div>
   );
 }
@@ -153,20 +164,7 @@ function PhasePanel(props: PanelProps) {
         </section>
       );
     case 'DISCUSSION':
-      return (
-        <section className="phase-panel">
-          <h2>Talk it over</h2>
-          <p>
-            Discuss on your voice or video call. Who slowed the team down? Who was too quiet? Voting opens when the
-            timer ends.
-          </p>
-          <p className="field__hint">
-            {props.game.round < 3
-              ? `Round ${props.game.round} vote is a suspicion vote: nobody is eliminated.`
-              : 'This round’s vote can eliminate a player.'}
-          </p>
-        </section>
-      );
+      return <VoicePanel game={props.game} code={props.code} token={props.token} />;
     case 'VOTING':
       return <VotingPanel {...props} />;
     case 'ROUND_RESULTS':

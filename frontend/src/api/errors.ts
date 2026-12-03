@@ -21,6 +21,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   MATCHMAKING_DISABLED: 'Public matchmaking is unavailable right now.',
   MATCHMAKING_UNAVAILABLE: 'Could not find a match. Try again.',
   RATE_LIMITED: 'Too many requests. Wait a minute and try again.',
+  INVALID_REPORT_TARGET: 'Choose another player from this match.',
   HTTP_ERROR: 'The request couldn’t be processed. Refresh the page and try again.',
   ROOM_CREATION_FAILED: 'We couldn’t create a room right now. Wait a moment and try again.',
   IDENTITY_CREATION_FAILED: 'We couldn’t add you to the room right now. Wait a moment and try again.',
