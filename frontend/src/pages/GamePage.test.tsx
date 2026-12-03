@@ -54,7 +54,7 @@ describe('GamePage', () => {
       castVote: async () => ({ round: 3, phase: 'VOTING', stateVersion: 2 }),
     });
     renderApp(PAGE, api, SEAT);
-    expect(await screen.findByText(/eliminated only with 3 or more votes/)).toBeInTheDocument();
+    expect(await screen.findByText(/3 of 4 votes required/)).toBeInTheDocument();
     // Can't vote for yourself: only the three others are offered.
     expect(screen.getAllByRole('radio')).toHaveLength(3);
     fireEvent.click(screen.getByLabelText('Cara'));

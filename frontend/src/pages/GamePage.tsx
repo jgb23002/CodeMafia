@@ -253,12 +253,13 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
 
   return (
     <section className="phase-panel" aria-labelledby="vote-heading">
-      <h2 id="vote-heading">Vote</h2>
+      <h2 id="vote-heading">{voting?.canEliminate ? 'Elimination Voting' : 'Suspicion Voting'}</h2>
       <p>
         {voting?.canEliminate
-          ? `A player is eliminated only with ${voting.threshold} or more votes. Ties eliminate nobody.`
-          : 'Suspicion vote: rounds 1 and 2 never eliminate anyone.'}
+          ? 'Vote for the player you believe is the Mafia. A strict majority of active players is required to eliminate a player.'
+          : 'Vote for the player you suspect is the Mafia. No player will be eliminated during this round. Elimination voting begins in Round 3.'}
       </p>
+      {voting?.canEliminate && <p>{voting.threshold} of {voting.eligibleVoters} votes required. Ties or insufficient votes eliminate nobody.</p>}
       {voting && (
         <p className="field__hint" aria-live="polite">
           {voting.votesCast} of {voting.eligibleVoters} votes in
@@ -342,7 +343,7 @@ function RoundResultsPanel({ game }: { game: GameSnapshot }) {
           ? `${eliminated.name} was voted out.`
           : outcome?.eliminationRound
             ? 'Nobody reached a majority. Nobody was eliminated.'
-            : 'Suspicion vote recorded. Nobody is eliminated in rounds 1 and 2.'}
+            : 'Suspicion vote recorded. No elimination was permitted in this round. Elimination voting begins in Round 3.'}
       </p>
       {eliminated?.id === game.me.id && <p>That’s you. You can keep watching as a spectator.</p>}
       {!eliminated && outcome?.eliminationRound && (
