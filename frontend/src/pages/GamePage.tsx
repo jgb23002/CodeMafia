@@ -85,6 +85,7 @@ export function GamePage() {
       )}
       <PhasePanel key={`${game.phase}-${game.round}`} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
       {api.voiceUrl && game.voiceEnabled !== false && game.me.isActive
+        && game.players.some((p) => p.id !== game.me.id && p.isActive && !p.isBot)
         && (game.phase === 'SABOTAGE' || game.phase === 'CHALLENGE') && <MicrophoneCheck />}
       <Roster game={game} />
       <Button variant="ghost" onClick={() => {
@@ -301,7 +302,7 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
                   checked={choice === p.id}
                   onChange={() => setChoice(p.id)}
                 />
-                <span>{p.name}</span>
+                <span>{p.name}{p.isBot ? ' (Bot)' : ''}</span>
               </label>
             ))}
           </fieldset>
@@ -368,6 +369,7 @@ function Roster({ game }: { game: GameSnapshot }) {
           <li key={p.id} className={`slot slot--filled${p.isActive ? '' : ' slot--out'}`} data-testid="roster-player">
             <span className="slot__name">{p.name}</span>
             <span className="slot__tags">
+              {p.isBot && <span className="tag">Bot</span>}
               {p.isHost && <span className="tag tag--host">Host</span>}
               {p.id === game.me.id && <span className="tag tag--you">You</span>}
               {!p.isActive && <span className="tag tag--out">Out</span>}

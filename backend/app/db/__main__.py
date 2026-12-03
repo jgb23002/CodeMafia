@@ -9,6 +9,7 @@ from backend.app.config import Settings
 from backend.app.database import Database
 from backend.app.db.cleanup import cleanup_completed
 from backend.app.db.migrations import current_version, migrate
+from backend.app.db.production import upgrade_to_007, verify_neon_target
 from backend.app.db.seeds import seed_challenges
 
 
@@ -18,6 +19,8 @@ def main() -> int:
     migrations = commands.add_parser("migrate")
     migrations.add_argument("direction", choices=["up", "down", "status"])
     migrations.add_argument("--allow-data-loss", action="store_true")
+    upgrade = commands.add_parser("upgrade-production-007")
+    upgrade.add_argument("--neon-host", required=True)
     commands.add_parser("seed")
     commands.add_parser("check")
     cleanup = commands.add_parser("cleanup")
@@ -52,6 +55,16 @@ def main() -> int:
         elif args.command == "cleanup":
             count = cleanup_completed(database, args.older_than_days, apply=args.apply)
             print(json.dumps({"deleted" if args.apply else "eligible": count}))
+        elif args.command == "upgrade-production-007":
+            if settings.release_challenges_file is None:
+                raise ValueError("Provide the approved private challenge file.")
+            verify_neon_target(database.url, args.neon_host)
+            report = upgrade_to_007(
+                database,
+                settings.release_challenges_file,
+                expected_database="codemafia",
+            )
+            print(json.dumps(report))
         else:
             changed = []
             if args.direction != "status":

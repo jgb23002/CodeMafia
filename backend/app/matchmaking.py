@@ -27,6 +27,7 @@ from backend.app.sessions.service import (
     SessionError,
     SessionService,
     bearer_hash,
+    new_player,
     new_room_code,
     validate_code,
 )
@@ -35,6 +36,16 @@ CONNECTED = timedelta(seconds=8)
 EXPIRES = timedelta(seconds=35)
 COUNTDOWN = timedelta(seconds=5)
 Authorization = Annotated[str | None, Header()]
+BOT_NAMES = (
+    "ShadowByte",
+    "CipherGhost",
+    "ZeroTrace",
+    "NullHunter",
+    "PixelPhantom",
+    "DebugKnight",
+    "GhostProtocol",
+    "BinaryRogue",
+)
 
 
 class AdmissionLimit:
@@ -82,6 +93,7 @@ class WaitingPlayer(BaseModel):
     display_name: str
     connected: bool
     ready: bool
+    is_bot: bool = False
 
 
 class MatchStatus(BaseModel):
@@ -94,9 +106,16 @@ class MatchStatus(BaseModel):
 
 
 class Matchmaking(SessionService):
-    def __init__(self, repository: PostgresRepository, *, enabled: bool = True):
+    def __init__(
+        self,
+        repository: PostgresRepository,
+        *,
+        enabled: bool = True,
+        bot_delays: tuple[int, ...] = (),
+    ):
         super().__init__(repository)
         self.enabled = enabled
+        self.bot_delays = bot_delays
 
     @staticmethod
     def _lock(tx: PostgresTransaction) -> datetime:
@@ -116,7 +135,7 @@ class Matchmaking(SessionService):
             (session_id,),
         )
         tx.connection.execute(
-            "UPDATE players SET ready = false WHERE session_id = %s AND ready",
+            "UPDATE players SET ready = false WHERE session_id = %s AND ready AND NOT is_bot",
             (session_id,),
         )
 
@@ -125,7 +144,7 @@ class Matchmaking(SessionService):
         survivors = [
             player
             for player in tx.list_players(room.session_id)
-            if player.player_id not in ids
+            if not player.is_bot and player.player_id not in ids
         ]
         if not survivors or (room.mode == "PRIVATE" and room.host_player_id in ids):
             tx.connection.execute(
@@ -149,7 +168,7 @@ class Matchmaking(SessionService):
         expired = [
             str(row["id"])
             for row in tx.connection.execute(
-                "SELECT id FROM players WHERE session_id = %s AND waiting_seen_at <= %s",
+                "SELECT id FROM players WHERE session_id = %s AND NOT is_bot AND waiting_seen_at <= %s",
                 (room.session_id, now - EXPIRES),
             )
         ]
@@ -187,7 +206,7 @@ class Matchmaking(SessionService):
         connection = tx.connection
         stale_rooms = connection.execute(
             """SELECT room_code FROM sessions s WHERE mode = 'PUBLIC' AND phase = 'WAITING'
-               AND EXISTS (SELECT 1 FROM players p WHERE p.session_id = s.id AND p.waiting_seen_at <= %s)
+               AND EXISTS (SELECT 1 FROM players p WHERE p.session_id = s.id AND NOT p.is_bot AND p.waiting_seen_at <= %s)
                ORDER BY created_at, id""",
             (now - EXPIRES,),
         ).fetchall()
@@ -211,9 +230,10 @@ class Matchmaking(SessionService):
             )
         candidate = connection.execute(
             """SELECT room_code FROM sessions s WHERE mode = 'PUBLIC' AND phase = 'WAITING'
-               AND (SELECT count(*) FROM players p WHERE p.session_id = s.id) < %s
+               AND (matchmaking_starts_at IS NULL OR matchmaking_starts_at > %s)
+               AND (SELECT count(*) FROM players p WHERE p.session_id = s.id AND NOT p.is_bot) < %s
                ORDER BY created_at, id LIMIT 1""",
-            (CAPACITY,),
+            (now, CAPACITY),
         ).fetchone()
         player_id = str(uuid4())
         if candidate is None:
@@ -222,6 +242,17 @@ class Matchmaking(SessionService):
             tx.create_room(room, player)
         else:
             room = self._room(tx, candidate["room_code"])
+            seated = tx.list_players(room.session_id)
+            bots = [p for p in seated if p.is_bot]
+            replacement = next(
+                (p for p in bots if p.display_name.casefold() == name.casefold()), None
+            )
+            if replacement is None and len(seated) == CAPACITY:
+                replacement = bots[-1]
+            if replacement is not None:
+                connection.execute(
+                    "DELETE FROM players WHERE id = %s", (replacement.player_id,)
+                )
             player = Player(player_id, room.session_id, name, digest)
             tx.add_player(player)
             self._reset(tx, room.session_id)
@@ -235,6 +266,29 @@ class Matchmaking(SessionService):
         return self._registration(
             room, player, token, len(tx.list_players(room.session_id))
         )
+
+    def _fill_bots(self, tx: PostgresTransaction, room: Room, now: datetime) -> None:
+        if not self.bot_delays:
+            return
+        members = tx.list_players(room.session_id)
+        if len(members) >= CAPACITY:
+            return
+        started = tx.connection.execute(
+            "SELECT created_at FROM sessions WHERE id = %s",
+            (room.session_id,),
+        ).fetchone()["created_at"]
+        due = sum(
+            now >= started + timedelta(seconds=delay) for delay in self.bot_delays
+        )
+        count = min(due - sum(p.is_bot for p in members), CAPACITY - len(members))
+        names = {p.display_name.casefold() for p in members}
+        available = [name for name in BOT_NAMES if name.casefold() not in names]
+        for name in available[: max(0, count)]:
+            player, _ = new_player(room.session_id, name)
+            tx.add_player(replace(player, is_bot=True))
+            tx.connection.execute(
+                "UPDATE players SET ready = true WHERE id = %s", (player.player_id,)
+            )
 
     def status(
         self, code: str, authorization: str | None, ready: bool | None = None
@@ -269,7 +323,7 @@ class Matchmaking(SessionService):
             if caller.player_id in self._expire(tx, room, now):
                 return None
             disconnected = connection.execute(
-                "UPDATE players SET ready = false WHERE session_id = %s AND ready AND waiting_seen_at <= %s",
+                "UPDATE players SET ready = false WHERE session_id = %s AND NOT is_bot AND ready AND waiting_seen_at <= %s",
                 (sid, now - CONNECTED),
             ).rowcount
             if disconnected or ready is False:
@@ -281,8 +335,9 @@ class Matchmaking(SessionService):
                 "UPDATE players SET waiting_seen_at = %s WHERE id = %s",
                 (now, caller.player_id),
             )
+            self._fill_bots(tx, room, now)
         seats = connection.execute(
-            "SELECT id, display_name, waiting_seen_at, ready FROM players WHERE session_id = %s ORDER BY created_at, id",
+            "SELECT id, display_name, waiting_seen_at, ready, is_bot FROM players WHERE session_id = %s ORDER BY created_at, id",
             (sid,),
         ).fetchall()
         if room.phase == Phase.WAITING and ready is not None:
@@ -303,8 +358,12 @@ class Matchmaking(SessionService):
                 player_id=str(row["id"]),
                 display_name=row["display_name"],
                 ready=row["ready"],
-                connected=row["waiting_seen_at"] is not None
-                and row["waiting_seen_at"] > now - CONNECTED,
+                is_bot=row["is_bot"],
+                connected=row["is_bot"]
+                or (
+                    row["waiting_seen_at"] is not None
+                    and row["waiting_seen_at"] > now - CONNECTED
+                ),
             )
             for row in seats
         ]

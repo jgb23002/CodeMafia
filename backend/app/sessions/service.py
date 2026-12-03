@@ -224,6 +224,7 @@ class SessionService:
                         display_name=p.display_name,
                         is_host=p.player_id == room.host_player_id,
                         is_active=p.is_active,
+                        is_bot=p.is_bot,
                     )
                     for p in players
                 ],

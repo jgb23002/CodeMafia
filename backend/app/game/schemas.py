@@ -32,6 +32,7 @@ class GamePlayer(BaseModel):
     is_host: bool
     is_active: bool
     connected: bool
+    is_bot: bool = False
 
 
 class MyPlayer(BaseModel):

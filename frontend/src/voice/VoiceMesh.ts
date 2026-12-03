@@ -12,7 +12,7 @@ type ServerMessage =
   | { type: 'left' | 'unavailable'; player_id: string }
   | { type: 'offer' | 'answer'; from: string; sdp: string }
   | { type: 'ice'; from: string; candidate: RTCIceCandidateInit }
-  | { type: 'pong' | 'ended' };
+  | { type: 'pong' | 'ended' | 'relay_unavailable' };
 
 interface Link {
   connection: RTCPeerConnection;
@@ -153,6 +153,9 @@ export class VoiceMesh {
         return;
       case 'ended':
         this.fail('Voice has ended for this discussion.');
+        return;
+      case 'relay_unavailable':
+        this.fail('The voice relay is unavailable. Reconnect to try again.');
         return;
       case 'pong':
         return;

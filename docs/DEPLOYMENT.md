@@ -23,7 +23,7 @@ required smoke tests on the public HTTPS frontend, API and hosted database.
 
 5. Start `python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port 8000`.
    Use the platform’s assigned port when applicable. Set the readiness path to
-   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 6`.
+   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 7`.
 
 Startup checks the schema version and matches the database puzzle records to the
 private file. The release loader requires that file and rejects reused
@@ -50,26 +50,32 @@ out of Git, frontend builds and demo material.
 4. Verify the final HTTPS URL, CORS, deep links and a full four-player hosted
    match. Restart the API and reopen the match from a saved seat.
 
-## Upgrade the existing Render services from schema 005 to 006
+## Upgrade the existing Render services from schema 006 to 007
 
 1. In the existing `codemafia-api` and `codemafia-web` services, turn **Auto-Deploy**
    off. Record the currently deployed commits and confirm the Neon restore window
    and a tested backup before the maintenance window. Let active games finish.
 2. Merge the reviewed release and verify the final `main` commit. Apply migration
-   006 from that checkout using the direct Neon connection and production settings.
-   The migration preserves existing rooms and leaves the puzzle definitions intact.
-   If the approved private puzzle file already matches the database, skip seeding.
+   007 from a clean checkout of that commit. Suspend the existing API service,
+   confirm it is unavailable over HTTPS, and close other Neon clients to stop
+   writes. In Neon's production branch **Connect** panel, record the host with
+   pooling disabled. Use the existing private file and direct TLS URI with
+   `python -m backend.app.db upgrade-production-007 --neon-host <production-direct-host>`.
+   The command checks the endpoint and migration history, requires an idle
+   database, and verifies rows and puzzle definitions before committing.
+   Reuse the existing private puzzle file and skip seeding for this upgrade.
    Keep the previous API build available as a rollback reference. It expects schema
-   005 and can fail on restart once Neon reaches schema 006.
+   006 and can fail on restart once Neon reaches schema 007.
 3. In the existing API service, save `CODEMAFIA_PUBLIC_MATCHMAKING_ENABLED=true`
-   and `CODEMAFIA_VOICE_ENABLED=false` with **Save only**. Preserve the existing
-   database, private puzzle, Python and CORS configuration. Deploy the verified
-   commit to `codemafia-api` and check `/health` for HTTP 200 and schema 6. Then
+   and `CODEMAFIA_PUBLIC_BOTS_ENABLED=true` with **Save only**. Configure voice
+   separately below. Preserve the existing database, private puzzle, Python and
+   CORS settings. Resume `codemafia-api`, deploy the verified commit and check
+   `/health` for HTTP 200 and schema 7. Then
    build and deploy the same commit to `codemafia-web` and test the existing URL.
    [Render deploy controls](https://render.com/docs/deploys)
-4. If the API fails after the migration, keep the database at schema 006 and
+4. If the API fails after the migration, keep the database at schema 007 and
    diagnose the startup failure. Prefer repairing the configuration or deploying a
-   reviewed build compatible with 006. A Render rollback changes only the service
+   reviewed build compatible with 007. A Render rollback changes only the service
    build. For database recovery, first verify the pre-upgrade restore point on a
    separate Neon branch and account for any writes made after it.
    [Render rollbacks](https://render.com/docs/rollbacks)
@@ -86,36 +92,44 @@ out of Git, frontend builds and demo material.
    **Reconnect voice** if a socket drops during discussion.
    [Render WebSockets](https://render.com/docs/websocket)
    [Render free-service limits](https://render.com/docs/free)
-2. Enable voice independently with `CODEMAFIA_VOICE_ENABLED=true` after relay,
-   cross-network audio, privacy and moderation have been verified. For the initial
-   rollout, keep it explicitly false while retaining matchmaking, polling and voting.
-   Microphone capture requires consent on HTTPS or localhost.
+2. Start with private voice. Set `CODEMAFIA_VOICE_ENABLED=true`,
+   `CODEMAFIA_VOICE_RELAY_ONLY=false`, `CODEMAFIA_VOICE_PUBLIC_ENABLED=false` and
+   `CODEMAFIA_VOICE_PUBLIC_RELAY_ONLY=true`. Set `CODEMAFIA_VOICE_STUN_URLS` to
+   `stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302`.
+   Leave TURN settings unset for this rollout. Direct WebRTC can expose network
+   addresses to the other players and can fail on restrictive networks. STUN
+   helps discover addresses. Microphone capture requires consent on HTTPS or localhost.
+   [Google WebRTC validator](https://developers.home.google.com/tools/webrtc-validator)
    [Browser microphone requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia)
-3. For cross-network tests, set `CODEMAFIA_VOICE_STUN_URLS` to your comma-separated
-   STUN URLs. STUN helps discover addresses and cannot relay media. For reliable
-   fallback, use a coturn service reachable from both networks. Configure coturn
-   with `use-auth-secret`, a matching `static-auth-secret`, a public address, TLS
-   and a bounded relay port range. Set `CODEMAFIA_VOICE_TURN_URLS` and store the
-   secret as `CODEMAFIA_VOICE_TURN_SECRET` in Render's backend environment only.
-   Example TURN URLs are `turn:turn.example.org:3478` and
-   `turns:turn.example.org:5349?transport=tcp`. Use a separate TURN host with
-   public relay ports. The Render web service forwards one HTTP port.
+3. For a later public voice pilot, Turnix's free plan lists 10 GB of relay
+   traffic per month, with no card and no paid overage. Confirm the free plan,
+   then set the API token in Render's backend as `CODEMAFIA_VOICE_TURNIX_TOKEN`.
+   Eligible relay-only participants receive ten-minute ICE credentials. When
+   the provider rejects requests at its quota, gameplay continues and public
+   voice stays unavailable. This project requires no Cloudflare account.
+   [Turnix pricing](https://turnix.io/#pricing)
+   [Turnix limits](https://turnix.io/docs/concepts/usage-limits)
+   [Turnix ICE credentials](https://turnix.io/docs/api-reference/credentials)
+
+   For existing coturn hosting, use `CODEMAFIA_VOICE_TURN_URLS` and the backend
+   `CODEMAFIA_VOICE_TURN_SECRET` with the Turnix token unset. Configure coturn
+   with `use-auth-secret`, the matching `static-auth-secret`, a public address,
+   TLS and a bounded relay port range. Use a separate TURN host with public relay
+   ports. Optional `CODEMAFIA_VOICE_STUN_URLS` contains comma-separated STUN URLs
+   for discovery. STUN cannot relay media.
    [coturn configuration](https://github.com/coturn/coturn/wiki/turnserver)
    [Render port binding](https://render.com/docs/web-services#port-binding)
-4. Consider `CODEMAFIA_VOICE_RELAY_ONLY=true` for public play to reduce
-   peer-to-peer network address exposure. Relay-only requires TURN and sends
-   all voice traffic through the relay. Coturn uses open-source software and the
-   host may charge for compute and network traffic. Browsers receive short-lived
-   credentials. As a cost reference, DigitalOcean lists a basic VM at $4/month
-   with 500 GiB of transfer. Confirm the selected route through browser WebRTC
-   stats before public release.
-   [DigitalOcean Droplet pricing](https://www.digitalocean.com/pricing/droplets)
-5. Rebuild the frontend with its existing `VITE_API_URL` pointing at the HTTPS
-   API. The browser derives the secure signaling URL from it. Check `/health`
-   for schema 6 and HTTP 200, then run the
-   [four-device voice smoke test](QA_CHECKLIST.md#public-matchmaking-and-voice).
-   Leave voice off on the hosted site until the chosen networks pass that test
-   if users depend on the relay.
+4. Keep `CODEMAFIA_VOICE_PUBLIC_RELAY_ONLY=true` for public play. Direct peer
+   connections can expose network addresses. Relay-only requires TURN and sends
+   all audio through the relay. Check the selected route in browser WebRTC stats
+   during the [four-device voice smoke test](QA_CHECKLIST.md#public-matchmaking-and-voice).
+   For a coordinated private relay check, temporarily set
+   `CODEMAFIA_VOICE_RELAY_ONLY=true`. Once two-way relay audio passes across
+   separate networks, restore it to `false`, set `CODEMAFIA_VOICE_PUBLIC_ENABLED=true`
+   and repeat the public smoke test. Production rejects direct public voice.
+5. The browser derives the secure signaling URL from the existing HTTPS
+   `VITE_API_URL`. Voice changes require only backend settings. Confirm `/health`
+   returns HTTP 200 and schema 7 after redeploying the API.
 
 ### Reviewing voice reports
 

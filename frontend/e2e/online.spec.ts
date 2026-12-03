@@ -151,7 +151,13 @@ test('public lobby replaces a canceled seat and four browsers exchange real disc
       return { audiblePeers, energy };
     });
     await Promise.all(pages.map((page) => expect.poll(async () => (await inboundAudio(page)).audiblePeers).toBe(3)));
+    const aliceAudio = bob.getByRole('listitem').filter({ has: bob.getByText('Alice', { exact: true }) });
+    if (process.env.PW_NATIVE_MIC !== 'true') {
+      await expect(alice.getByTestId('voice-self-status')).toHaveText('Speaking');
+      await expect(aliceAudio.getByText('Speaking', { exact: true })).toBeVisible();
+    }
     await Promise.all(pages.map((page) => page.getByRole('button', { name: 'Mute microphone' }).click()));
+    await expect(aliceAudio.getByText('Mic muted', { exact: true })).toBeVisible();
     await expect.poll(() => alice.evaluate(() =>
       window.observedMicrophones.every((stream) => stream.getAudioTracks().every((track) =>
         track.readyState === 'ended' || !track.enabled)))).toBe(true);
@@ -160,7 +166,6 @@ test('public lobby replaces a canceled seat and four browsers exchange real disc
       await new Promise((resolve) => setTimeout(resolve, 350));
       return (await inboundAudio(bob)).energy - before;
     }).toBeLessThan(0.001);
-    const aliceAudio = bob.getByRole('listitem').filter({ has: bob.getByText('Alice', { exact: true }) });
     await aliceAudio.getByRole('button', { name: 'Mute Alice' }).click();
     await expect(aliceAudio.getByTestId('voice-playback')).toHaveJSProperty('muted', true);
     await bob.getByRole('button', { name: 'Deafen', exact: true }).click();

@@ -17,11 +17,13 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+from backend.app.challenges.service import ChallengeService
 from backend.app.matches import ESCAPE_TARGET, evaluate_winner
 from backend.app.sabotage import (
     MAX_SABOTAGES,
     SabotageAction,
     SabotageError,
+    SabotageValidation,
     validate_sabotage,
 )
 from backend.app.sessions.repository import (
@@ -34,6 +36,7 @@ from backend.app.sessions.repository import (
 )
 from backend.app.sessions.service import SessionError, bearer_hash, validate_code
 
+from .bots import play_bot_turns
 from .postgres import GamePlayerRecord, PostgresGameTransaction
 from .rules import (
     FINAL_ROUND,
@@ -78,11 +81,17 @@ class GameService:
         timings: PhaseTimings | None = None,
         clock: Callable[[], datetime] = utc_now,
         voice_enabled: bool = True,
+        public_voice_enabled: bool = False,
+        bot_challenges: ChallengeService | None = None,
+        bot_solve_probability: float = 0.55,
     ):
         self.repository = repository
         self.timings = timings or PhaseTimings()
         self.clock = clock
         self.voice_enabled = voice_enabled
+        self.public_voice_enabled = public_voice_enabled
+        self.bot_challenges = bot_challenges
+        self.bot_solve_probability = bot_solve_probability
 
     # ---- plumbing -------------------------------------------------------
 
@@ -240,11 +249,16 @@ class GameService:
                 else:
                     room = self._enter(tx, room, room.phase, room.round, now)
                 continue
+            bot_action_at = None
+            if room.mode == "PUBLIC" and self.bot_challenges is not None:
+                room, bot_action_at = play_bot_turns(self, tx, room, clock, now)
+                if room.phase == Phase.GAME_OVER:
+                    return room
             deadline = self._effective_deadline(tx, room, clock.phase_deadline)
             early = self._closes_early(tx, room)
             if not early and now < deadline:
                 return room
-            at = now if now < deadline else deadline
+            at = min(bot_action_at if early and bot_action_at else now, deadline)
             if room.phase == Phase.VOTING:
                 room = self._resolve_round(tx, room, at)
             elif room.phase == Phase.ROUND_RESULTS:
@@ -263,9 +277,11 @@ class GameService:
         return max(0, math.ceil((deadline - self.clock()).total_seconds()))
 
     def _connected(self, player: GamePlayerRecord, now: datetime) -> bool:
-        return player.last_seen_at is not None and (
-            now - player.last_seen_at
-        ) <= timedelta(seconds=CONNECTED_WINDOW_SECONDS)
+        return player.is_bot or (
+            player.last_seen_at is not None
+            and (now - player.last_seen_at)
+            <= timedelta(seconds=CONNECTED_WINDOW_SECONDS)
+        )
 
     def _snapshot(
         self, tx: PostgresGameTransaction, room: Room, caller: Player
@@ -334,7 +350,8 @@ class GameService:
         outcome = tx.latest_round_outcome(sid)
         result = tx.get_result(sid) if room.phase == Phase.GAME_OVER else None
         return GameSnapshot(
-            voice_enabled=self.voice_enabled,
+            voice_enabled=self.voice_enabled
+            and (room.mode == "PRIVATE" or self.public_voice_enabled),
             room_code=room.room_code,
             state_version=clock.state_version,
             phase=room.phase,
@@ -360,6 +377,7 @@ class GameService:
                     is_host=p.player_id == room.host_player_id,
                     is_active=p.is_active,
                     connected=self._connected(p, now),
+                    is_bot=p.is_bot,
                 )
                 for p in players
             ],
@@ -400,6 +418,38 @@ class GameService:
                 "The game has moved on. Refresh to see the current round.",
             )
 
+    @staticmethod
+    def record_vote(
+        tx: PostgresGameTransaction,
+        room: Room,
+        player_id: str,
+        candidate_player_id: str,
+    ) -> None:
+        if room.phase != Phase.VOTING:
+            raise SessionError(
+                409, "WRONG_PHASE", "Votes are only accepted in the voting phase."
+            )
+        players = {p.player_id: p for p in tx.game_players(room.session_id)}
+        if not players[player_id].is_active:
+            raise SessionError(
+                403, "PLAYER_ELIMINATED", "Eliminated players cannot vote."
+            )
+        candidate = players.get(candidate_player_id)
+        if candidate is None:
+            raise SessionError(
+                404, "CANDIDATE_NOT_FOUND", "That player is not in this room."
+            )
+        if candidate.player_id == player_id or not candidate.is_active:
+            raise SessionError(
+                409,
+                "INELIGIBLE_CANDIDATE",
+                "Vote for another player who is still in the game.",
+            )
+        if player_id in tx.round_votes(room.session_id, room.round):
+            raise SessionError(409, "DUPLICATE_VOTE", "You already voted this round.")
+        tx.record_vote(room.session_id, room.round, player_id, candidate.player_id)
+        tx.bump_version(room.session_id)
+
     def vote(
         self,
         code: str,
@@ -413,34 +463,7 @@ class GameService:
             room, caller = self._load(tx, code, digest)
             room = self._advance(tx, room)
             self._require_round(room, expected_round)
-            if room.phase != Phase.VOTING:
-                raise SessionError(
-                    409, "WRONG_PHASE", "Votes are only accepted in the voting phase."
-                )
-            players = {p.player_id: p for p in tx.game_players(room.session_id)}
-            if not players[caller.player_id].is_active:
-                raise SessionError(
-                    403, "PLAYER_ELIMINATED", "Eliminated players cannot vote."
-                )
-            candidate = players.get(candidate_player_id)
-            if candidate is None:
-                raise SessionError(
-                    404, "CANDIDATE_NOT_FOUND", "That player is not in this room."
-                )
-            if candidate.player_id == caller.player_id or not candidate.is_active:
-                raise SessionError(
-                    409,
-                    "INELIGIBLE_CANDIDATE",
-                    "Vote for another player who is still in the game.",
-                )
-            if caller.player_id in tx.round_votes(room.session_id, room.round):
-                raise SessionError(
-                    409, "DUPLICATE_VOTE", "You already voted this round."
-                )
-            tx.record_vote(
-                room.session_id, room.round, caller.player_id, candidate.player_id
-            )
-            tx.bump_version(room.session_id)
+            self.record_vote(tx, room, caller.player_id, candidate_player_id)
             voted_round = room.round
             room = self._advance(tx, room)  # Closes voting early once everyone voted.
             response = VoteAccepted(
@@ -450,6 +473,28 @@ class GameService:
                 state_version=tx.phase_clock(room.session_id).state_version,
             )
         return response
+
+    @staticmethod
+    def record_sabotage(
+        tx: PostgresGameTransaction, room: Room, player_id: str, action: SabotageAction
+    ) -> SabotageValidation:
+        role = tx.get_player_role(room.session_id, player_id)
+        players = {p.player_id: p for p in tx.game_players(room.session_id)}
+        history = tx.sabotage_history(room.session_id)
+        try:
+            checked = validate_sabotage(
+                action,
+                role,
+                players[player_id].is_active,
+                room.phase,
+                len(history),
+                room.round in history,
+            )
+        except SabotageError as error:
+            raise SessionError(error.status, error.code, error.message) from None
+        tx.record_sabotage(room.session_id, room.round, checked.action, player_id)
+        tx.bump_version(room.session_id)
+        return checked
 
     def sabotage(
         self,
@@ -464,24 +509,7 @@ class GameService:
             room, caller = self._load(tx, code, digest)
             room = self._advance(tx, room)
             self._require_round(room, expected_round)
-            role = tx.get_player_role(room.session_id, caller.player_id)
-            players = {p.player_id: p for p in tx.game_players(room.session_id)}
-            history = tx.sabotage_history(room.session_id)
-            try:
-                checked = validate_sabotage(
-                    action,
-                    role,
-                    players[caller.player_id].is_active,
-                    room.phase,
-                    len(history),
-                    room.round in history,
-                )
-            except SabotageError as error:
-                raise SessionError(error.status, error.code, error.message) from None
-            tx.record_sabotage(
-                room.session_id, room.round, checked.action, caller.player_id
-            )
-            tx.bump_version(room.session_id)
+            checked = self.record_sabotage(tx, room, caller.player_id, action)
             response = SabotageAccepted(
                 accepted=True,
                 round=room.round,

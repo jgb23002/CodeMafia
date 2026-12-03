@@ -159,7 +159,9 @@ export function VoicePanel({ game, code, token }: { game: GameSnapshot; code: st
   const current = useRef<VoiceSession | null>(null);
   const seconds = useCountdown(game.secondsRemaining, `${game.stateVersion}-${game.phaseDeadline}`);
   const supported = game.voiceEnabled !== false && Boolean(api.voiceUrl);
-  const eligible = supported && game.me.isActive && seconds !== 0;
+  const humans = game.players.filter((player) => player.isActive && !player.isBot);
+  const hasPartner = humans.some((player) => player.id !== game.me.id);
+  const eligible = supported && hasPartner && game.me.isActive && seconds !== 0;
   const report = useMutation((id: string, reason: VoiceReportCategory) => api.reportVoice!(code, token, id, reason));
 
   function release() {
@@ -238,7 +240,8 @@ export function VoicePanel({ game, code, token }: { game: GameSnapshot; code: st
       <p className="field__hint">
         {game.round < 3 ? `Round ${game.round} uses suspicion voting. Nobody can be eliminated until round 3.` : 'This round’s vote can eliminate a player.'}
       </p>
-      {!game.me.isActive ? <p>Discussion audio is limited to active players.</p> : supported && (
+      {!game.me.isActive ? <p>Discussion audio is limited to active players.</p> : !hasPartner
+        ? <p>No other human players are available for voice chat.</p> : supported && (
         <>
           <h3>Voice chat</h3>
           <p className="field__hint">Keep personal information private. Voice is optional. Direct connections can expose network addresses to peers.</p>
@@ -263,7 +266,7 @@ export function VoicePanel({ game, code, token }: { game: GameSnapshot; code: st
             {status !== 'off' && <Button variant="ghost" onClick={() => stop()}>Disable voice chat</Button>}
           </div>
           <ul className="slots" aria-label="Discussion participants">
-            {game.players.filter((player) => player.isActive).map((player) => {
+            {humans.map((player) => {
               const own = player.id === game.me.id;
               return <Participant key={player.id} name={player.name} own={own} context={current.current?.context}
                 stream={own ? current.current?.microphone : undefined} peer={peers[player.id]}

@@ -51,7 +51,7 @@ export function PublicLobby({ seat, onLeave }: { seat: Seat; onLeave: () => void
         {loading ? <LoadingState label="Finding available matches…" /> : (
           <p role="status">
             {seconds !== null ? `Match starting in ${seconds}…` : full
-              ? (me?.ready ? 'Waiting for everyone to confirm they’re ready.' : 'Four players found. Confirm you’re ready.')
+              ? (me?.ready ? 'Waiting for everyone to confirm they’re ready.' : 'All four seats are filled. Confirm you’re ready.')
               : `Waiting for more players — ${players.length}/4.`}
           </p>
         )}
@@ -63,6 +63,7 @@ export function PublicLobby({ seat, onLeave }: { seat: Seat; onLeave: () => void
                 <span className="slot__name">{player.name}</span>
                 <span className="slot__tags">
                   {player.id === playerId && <span className="tag tag--you">You</span>}
+                  {player.isBot && <span className="tag">Bot</span>}
                   <span className={`tag${player.connected ? '' : ' tag--offline'}`}>
                     {player.connected ? (player.ready ? 'Ready' : 'Connected · waiting') : 'Reconnecting…'}
                   </span>

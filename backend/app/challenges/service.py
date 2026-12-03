@@ -184,81 +184,104 @@ class ChallengeService:
             )
         with self._transaction() as tx:
             room, player = self._room_and_player(tx, code, digest)
-            if expected_round is not None and expected_round != room.round:
-                raise SessionError(
-                    409,
-                    "STALE_STATE",
-                    "The game has moved on. Refresh to see the current round.",
-                )
-            if room.phase != Phase.CHALLENGE:
-                raise SessionError(
-                    409,
-                    "WRONG_PHASE",
-                    "Answers are only accepted in the challenge phase.",
-                )
-            if not player.is_active:
-                raise SessionError(
-                    403, "PLAYER_ELIMINATED", "Eliminated players cannot answer."
-                )
-            challenge = tx.get_challenge(challenge_id)
-            if challenge is None or challenge.round != room.round:
-                raise SessionError(
-                    404, "CHALLENGE_NOT_FOUND", "That challenge is not in this round."
-                )
-            completed = tx.completed_challenges(room.session_id)
-            if challenge.challenge_id in completed:
-                raise SessionError(
-                    409, "CHALLENGE_RESOLVED", "This challenge is already solved."
-                )
-            deadline = self._deadline(tx, room)
-            if deadline is None or self._seconds_left(deadline) == 0:
-                raise SessionError(
-                    409, "TIME_EXPIRED", "Time is up for this round's challenges."
-                )
-            used = tx.attempt_counts(room.session_id, player.player_id).get(
-                challenge.challenge_id, 0
-            )
-            if used >= MAX_ATTEMPTS:
-                raise SessionError(
-                    409, "ATTEMPT_LIMIT", "No attempts left for this challenge."
-                )
-            correct = self._check(challenge, submitted)
-            tx.record_attempt(
-                str(uuid4()),
-                room.session_id,
+            return self.answer_locked(
+                tx,
+                room,
                 player.player_id,
-                challenge.challenge_id,
+                player.is_active,
+                challenge_id,
                 submitted,
-                correct,
+                expected_round,
+                at=self.clock(),
             )
-            tx.bump_version(room.session_id)
-            penalty = 0
-            phase = room.phase
-            winner = None
-            if correct:
-                tx.complete_challenge(
-                    room.session_id, challenge.challenge_id, player.player_id
-                )
-                completed = completed | {challenge.challenge_id}
-                if len(completed) >= ESCAPE_TARGET:
-                    tx.finish_escape(room.session_id, len(completed), room.round)
-                    phase, winner = Phase.GAME_OVER, ESCAPE_WINNER
-            else:
-                penalty = WRONG_ANSWER_PENALTY_SECONDS
-                deadline = max(self.clock(), deadline - timedelta(seconds=penalty))
-                tx.set_deadline(room.session_id, room.round, deadline)
-            response = {
-                "challenge_id": challenge.challenge_id,
-                "correct": correct,
-                "solved_count": len(completed),
-                "escape_target": ESCAPE_TARGET,
-                "attempts_left": MAX_ATTEMPTS - used - 1,
-                "penalty_seconds": penalty,
-                "deadline": deadline.isoformat(),
-                "seconds_remaining": self._seconds_left(deadline),
-                "phase": phase.value,
-                "winner": winner,
-            }
+
+    def answer_locked(
+        self,
+        tx: ChallengeTransaction,
+        room: Room,
+        player_id: str,
+        is_active: bool,
+        challenge_id: str,
+        submitted: str,
+        expected_round: int | None,
+        *,
+        at: datetime,
+        bot: bool = False,
+    ) -> dict:
+        """Validate and record an attempt under the same room lock for every actor."""
+        if expected_round is not None and expected_round != room.round:
+            raise SessionError(
+                409,
+                "STALE_STATE",
+                "The game has moved on. Refresh to see the current round.",
+            )
+        if room.phase != Phase.CHALLENGE:
+            raise SessionError(
+                409,
+                "WRONG_PHASE",
+                "Answers are only accepted in the challenge phase.",
+            )
+        if not is_active:
+            raise SessionError(
+                403, "PLAYER_ELIMINATED", "Eliminated players cannot answer."
+            )
+        challenge = tx.get_challenge(challenge_id)
+        if challenge is None or challenge.round != room.round:
+            raise SessionError(
+                404, "CHALLENGE_NOT_FOUND", "That challenge is not in this round."
+            )
+        completed = tx.completed_challenges(room.session_id)
+        if challenge.challenge_id in completed:
+            raise SessionError(
+                409, "CHALLENGE_RESOLVED", "This challenge is already solved."
+            )
+        deadline = self._deadline(tx, room)
+        if deadline is None or deadline <= at:
+            raise SessionError(
+                409, "TIME_EXPIRED", "Time is up for this round's challenges."
+            )
+        used = tx.attempt_counts(room.session_id, player_id).get(
+            challenge.challenge_id, 0
+        )
+        if used >= MAX_ATTEMPTS:
+            raise SessionError(
+                409, "ATTEMPT_LIMIT", "No attempts left for this challenge."
+            )
+        correct = self._check(challenge, submitted)
+        tx.record_attempt(
+            str(uuid4()),
+            room.session_id,
+            player_id,
+            challenge.challenge_id,
+            "Computer-controlled attempt" if bot else submitted,
+            correct,
+        )
+        tx.bump_version(room.session_id)
+        penalty = 0
+        phase = room.phase
+        winner = None
+        if correct:
+            tx.complete_challenge(room.session_id, challenge.challenge_id, player_id)
+            completed = completed | {challenge.challenge_id}
+            if len(completed) >= ESCAPE_TARGET:
+                tx.finish_escape(room.session_id, len(completed), room.round)
+                phase, winner = Phase.GAME_OVER, ESCAPE_WINNER
+        else:
+            penalty = WRONG_ANSWER_PENALTY_SECONDS
+            deadline = max(at, deadline - timedelta(seconds=penalty))
+            tx.set_deadline(room.session_id, room.round, deadline)
+        response = {
+            "challenge_id": challenge.challenge_id,
+            "correct": correct,
+            "solved_count": len(completed),
+            "escape_target": ESCAPE_TARGET,
+            "attempts_left": MAX_ATTEMPTS - used - 1,
+            "penalty_seconds": penalty,
+            "deadline": deadline.isoformat(),
+            "seconds_remaining": self._seconds_left(deadline),
+            "phase": phase.value,
+            "winner": winner,
+        }
         return response
 
     @staticmethod

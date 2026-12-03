@@ -1,13 +1,13 @@
 # PostgreSQL database and challenge content
 
-CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 6.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 7.
 
 ## Schema
 
 | Table | Purpose and key constraints |
 |---|---|
 | sessions | UUID PK, unique six-character room code, same-room host, valid phase/round/lifecycle, UTC timestamps |
-| players | UUID PK, session FK, display name, globally unique private SHA-256 token digest, active flag |
+| players | UUID PK, session FK, display name, globally unique private SHA-256 token digest, active flag, computer-controlled seat flag |
 | role_assignments | Session/player composite PK, same-room player FK, one of each role per session |
 | challenges | Stable CM01–CM10 IDs, coding/escape type, round 1–5, unique round/type, private JSON answer key |
 | attempts | UUID PK, same-room author, challenge FK, private answer, correctness, timestamp |
@@ -41,6 +41,8 @@ See `.env.example`; supply real passwords through your own environment/secret st
 Migration transactions use an advisory lock. Applied checksums cannot silently
 change. New schema changes require a new numbered migration. Startup checks the
 expected version; it never applies migrations automatically.
+Migration 007 adds `players.is_bot`. Existing player rows default to human,
+and existing sessions, scores and challenge records are preserved.
 
 `backend/data/challenges.json` is the public development fixture containing ten
 deterministic questions: five coding and five escape, one pair per round. Keys

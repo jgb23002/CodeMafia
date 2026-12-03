@@ -105,6 +105,7 @@ export function ResultPage() {
           <li key={p.id} className="slot slot--filled" data-testid="result-player">
             <span className="slot__name">{nameOf(p.id)}</span>
             <span className="slot__tags">
+              {p.isBot && <span className="tag">Bot</span>}
               <span className={`tag${p.role === 'MAFIA' ? ' tag--mafia' : ''}`}>{ROLE_NAMES[p.role]}</span>
               <span>{p.score} points</span>
               {p.id === game.me.id && <span className="tag tag--you">You</span>}

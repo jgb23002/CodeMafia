@@ -1,0 +1,51 @@
+import { expect, test } from '@playwright/test';
+
+test('private game controls fit and stay vertically ordered at all supported widths', async ({ page }) => {
+  await page.goto('/');
+  const card = page.getByRole('region', { name: 'Private Game' });
+  await expect(card).toBeVisible();
+  for (const width of [320, 360, 390, 768, 1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const dimensions = await card.evaluate((element) => {
+      const modes = element.parentElement!;
+      const publicCard = modes.firstElementChild!;
+      const heading = element.querySelector('h2')!;
+      const description = element.querySelector('p')!;
+      const [create, join] = element.querySelectorAll('button');
+      const divider = element.querySelector('.console__divider')!;
+      const label = element.querySelector('label')!;
+      const input = element.querySelector<HTMLInputElement>('#room-code')!;
+      const rect = (node: Element) => node.getBoundingClientRect();
+      const ordered = [heading, description, create!, divider, label, input, join!].map(rect);
+      const privateBounds = rect(element);
+      const publicBounds = rect(publicCard);
+      const oneLine = (button: HTMLButtonElement) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return new Set(Array.from(range.getClientRects(), (part) => Math.round(part.top))).size === 1;
+      };
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        cardOverflow: element.scrollWidth - element.clientWidth,
+        ordered: ordered.every((part, index) => index === 0 || part.top >= ordered[index - 1]!.bottom),
+        stacked: privateBounds.top >= publicBounds.bottom,
+        aligned: Math.abs(privateBounds.top - publicBounds.top) < 1,
+        cardWidths: [privateBounds.width, publicBounds.width],
+        formWidth: input.closest('form')!.clientWidth,
+        controlWidths: [create!, input, join!].map((node) => rect(node).width),
+        buttonHeights: [create!, join!].map((node) => rect(node).height),
+        singleLine: oneLine(create!) && oneLine(join!),
+      };
+    });
+    expect(dimensions.overflow, `page overflow at ${width}px`).toBeLessThanOrEqual(1);
+    expect(dimensions.cardOverflow, `card overflow at ${width}px`).toBeLessThanOrEqual(1);
+    expect(dimensions.ordered, `control overlap at ${width}px`).toBe(true);
+    expect(dimensions.cardWidths[0], `card balance at ${width}px`).toBeCloseTo(dimensions.cardWidths[1]!, 0);
+    expect(width < 500 ? dimensions.stacked : dimensions.aligned, `card layout at ${width}px`).toBe(true);
+    expect(dimensions.controlWidths[1], `input width at ${width}px`).toBeCloseTo(dimensions.formWidth, 0);
+    expect(dimensions.controlWidths[1], `input alignment at ${width}px`).toBeCloseTo(dimensions.controlWidths[0]!, 0);
+    expect(dimensions.controlWidths[2], `join alignment at ${width}px`).toBeCloseTo(dimensions.controlWidths[0]!, 0);
+    expect(dimensions.buttonHeights[1], `button heights at ${width}px`).toBeCloseTo(dimensions.buttonHeights[0]!, 0);
+    expect(dimensions.singleLine, `label wrapping at ${width}px`).toBe(true);
+  }
+});

@@ -445,15 +445,6 @@
   padding: var(--space-4);
 }
 
-.console__create .button {
-  width: 100%;
-}
-
-.console__create .form-error,
-.console__join .form-error {
-  margin-top: var(--space-2);
-}
-
 .console__divider {
   display: flex;
   align-items: center;
@@ -469,18 +460,6 @@
   flex: 1;
   height: 1px;
   background: var(--color-border);
-}
-
-.console__join-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: start;
-}
-
-/* Line the button up with the input, below the label (label line-height + field gap). */
-.console__join-row > .button {
-  margin-top: calc(var(--text-base) * var(--leading-normal) + var(--space-1));
 }
 
 /* Tablet: bigger door beside the headline. */

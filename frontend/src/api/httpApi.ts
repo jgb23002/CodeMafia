@@ -46,7 +46,7 @@ interface LobbyWire {
   room_code: string;
   phase: string;
   host_player_id: string;
-  players: { player_id: string; display_name: string; is_host: boolean; is_active: boolean }[];
+  players: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; is_bot?: boolean }[];
   player_count: number;
   capacity: number;
 }
@@ -54,7 +54,7 @@ interface LobbyWire {
 interface MatchStatusWire {
   room_code: string;
   phase: Phase;
-  players: { player_id: string; display_name: string; ready: boolean; connected: boolean }[];
+  players: { player_id: string; display_name: string; ready: boolean; connected: boolean; is_bot?: boolean }[];
   countdown_ends_at: string | null;
   server_time: string;
 }
@@ -130,7 +130,7 @@ interface GameSnapshotWire {
   solved_count: number;
   escape_target: number;
   me: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; role: Role };
-  players: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; connected: boolean }[];
+  players: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; connected: boolean; is_bot?: boolean }[];
   voting: {
     votes_cast: number;
     eligible_voters: number;
@@ -151,7 +151,7 @@ interface ResultsWire {
   solved_count: number;
   final_round: number;
   completed_at: string;
-  players: { player_id: string; role: Role; score: number }[];
+  players: { player_id: string; role: Role; score: number; is_bot?: boolean }[];
 }
 
 /** Reject anything that doesn't look like this room's snapshot, rather than render it. */
@@ -179,6 +179,7 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
       isHost: p.is_host,
       isActive: p.is_active,
       connected: p.connected,
+      ...(p.is_bot ? { isBot: true } : {}),
     })),
     voting: w.voting && {
       votesCast: w.voting.votes_cast,
@@ -211,7 +212,9 @@ function toResults(w: ResultsWire): MatchResults {
     solvedCount: w.solved_count,
     finalRound: w.final_round,
     completedAt: w.completed_at,
-    players: w.players.map((p) => ({ id: p.player_id, role: p.role, score: p.score })),
+    players: w.players.map((p) => ({ id: p.player_id, role: p.role, score: p.score,
+      ...(p.is_bot ? { isBot: true } : {}),
+    })),
   };
 }
 
@@ -244,6 +247,7 @@ function toRoom(w: LobbyWire): Room {
       name: p.display_name,
       isHost: p.is_host,
       isActive: p.is_active,
+      ...(p.is_bot ? { isBot: true } : {}),
     })),
     maxPlayers: MAX_PLAYERS,
     expiresAt: null,
@@ -341,6 +345,7 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
         players: wire.players.map((player) => ({
           id: player.player_id, name: player.display_name, isHost: false, isActive: true,
           ready: player.ready, connected: player.connected,
+          ...(player.is_bot ? { isBot: true } : {}),
         })),
       };
     },

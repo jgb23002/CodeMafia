@@ -217,8 +217,8 @@ export function HomePage() {
             <div className="entry-modes">
               <section className="entry-mode" aria-labelledby="public-game-heading">
                 <h2 id="public-game-heading">Public Game</h2>
-                <p>Play with random online players. Matchmaking finds four players automatically.</p>
-                <form onSubmit={handleFind} noValidate>
+                <p>Play with online players. Bots can fill open seats.</p>
+                <form className="entry-mode__form" onSubmit={handleFind} noValidate>
                   <Button type="submit" loading={find.pending} loadingText="Finding available matches…" disabled={pending || !api.findMatch}>
                     Find a Match
                   </Button>
@@ -229,8 +229,8 @@ export function HomePage() {
               <section className="entry-mode" aria-labelledby="private-game-heading">
                 <h2 id="private-game-heading">Private Game</h2>
                 <p>Play with friends using a private room code.</p>
-                <form className="console__create" onSubmit={handleCreate} aria-label="Create a room" noValidate>
-                  <Button type="submit" className="button--xl" loading={create.pending} loadingText="Creating…" disabled={pending}>
+                <form className="entry-mode__form" onSubmit={handleCreate} aria-label="Create a room" noValidate>
+                  <Button type="submit" loading={create.pending} loadingText="Creating…" disabled={pending}>
                     Create Private Room
                   </Button>
                   {create.error && (
@@ -244,28 +244,26 @@ export function HomePage() {
                   <span>or join with a code</span>
                 </p>
 
-                <form className="console__join" onSubmit={handleJoin} aria-label="Join a room" noValidate>
-                  <div className="console__join-row">
-                    <TextField
-                      id="room-code"
-                      label="Room code"
-                      className="field__input--code"
-                      error={codeError}
-                      value={code}
-                      onChange={(e) => {
-                        setCode(normalizeCode(e.target.value));
-                        setCodeError(null);
-                        join.reset();
-                      }}
-                      placeholder="ABC234"
-                      autoComplete="off"
-                      autoCapitalize="characters"
-                      spellCheck={false}
-                    />
-                    <Button type="submit" variant="secondary" loading={join.pending} loadingText="Joining…" disabled={pending}>
-                      Join Private Room
-                    </Button>
-                  </div>
+                <form className="entry-mode__form" onSubmit={handleJoin} aria-label="Join a room" noValidate>
+                  <TextField
+                    id="room-code"
+                    label="Room code"
+                    className="field__input--code"
+                    error={codeError}
+                    value={code}
+                    onChange={(e) => {
+                      setCode(normalizeCode(e.target.value));
+                      setCodeError(null);
+                      join.reset();
+                    }}
+                    placeholder="ABC234"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                  />
+                  <Button type="submit" variant="secondary" loading={join.pending} loadingText="Joining…" disabled={pending}>
+                    Join Private Room
+                  </Button>
                   {join.error && (
                     <p className="form-error" role="alert">
                       {join.error.message}

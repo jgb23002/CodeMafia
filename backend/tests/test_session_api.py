@@ -184,7 +184,9 @@ def test_lobby_allows_all_members_and_only_public_fields(client, full_room):
                 "display_name",
                 "is_host",
                 "is_active",
+                "is_bot",
             }
+            assert participant["is_bot"] is False
             assert participant["is_host"] == (
                 participant["player_id"] == host.player_id
             )
