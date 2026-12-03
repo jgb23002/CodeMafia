@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '../api/ApiProvider';
-import { toApiError } from '../api/errors';
-import type { ApiError } from '../api/errors';
+import { ApiError, toApiError } from '../api/errors';
 import type { Room } from '../api/types';
 
 export interface RoomState {
@@ -23,7 +22,7 @@ export interface RoomState {
  * - Temporary errors (network, 5xx) keep the last good room and keep polling.
  * Each poll waits for the previous one to finish, so requests never overlap.
  */
-export function useRoom(code: string | undefined, token: string | undefined, intervalMs = 2000): RoomState {
+export function useRoom(code: string | undefined, token: string | undefined, intervalMs = 2000, publicMatch = false): RoomState {
   const api = useApi();
   const [room, setRoom] = useState<Room | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -37,7 +36,8 @@ export function useRoom(code: string | undefined, token: string | undefined, int
 
     const poll = async () => {
       try {
-        const next = await api.getRoom(code, token);
+        if (publicMatch && !api.getMatch) throw new ApiError('MATCHMAKING_DISABLED');
+        const next = publicMatch ? await api.getMatch!(code, token) : await api.getRoom(code, token);
         if (cancelled) return;
         setRoom(next);
         setError(null);
@@ -55,7 +55,7 @@ export function useRoom(code: string | undefined, token: string | undefined, int
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [api, code, token, intervalMs, attempt]);
+  }, [api, code, token, intervalMs, attempt, publicMatch]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 

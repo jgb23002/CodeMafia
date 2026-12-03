@@ -26,7 +26,7 @@ test('four players privately reveal stable roles and rejoin without duplicate se
     const host = pages[0];
     await host.goto('/');
     await host.getByLabel('Your name').fill('Host');
-    await host.getByRole('button', { name: 'Create room', exact: true }).click();
+    await host.getByRole('button', { name: 'Create Private Room', exact: true }).click();
     const codeDisplay = host.locator('.lobby__code-value');
     await expect(codeDisplay).toHaveText(/^[A-Z0-9]{6}$/);
     const code = (await codeDisplay.textContent())!.trim();
@@ -37,7 +37,7 @@ test('four players privately reveal stable roles and rejoin without duplicate se
       await guest.goto('/');
       await guest.getByLabel('Your name').fill(`Guest ${index}`);
       await guest.getByLabel('Room code').fill(code);
-      await guest.getByRole('button', { name: 'Join room', exact: true }).click();
+      await guest.getByRole('button', { name: 'Join Private Room', exact: true }).click();
       await expect(guest.locator('.lobby__code-value')).toHaveText(code);
       await expect(guest.getByRole('button', { name: 'Start game' })).toHaveCount(0);
     }
@@ -58,7 +58,7 @@ test('four players privately reveal stable roles and rejoin without duplicate se
     await fifth.goto('/');
     await fifth.getByLabel('Your name').fill('Fifth');
     await fifth.getByLabel('Room code').fill(code);
-    await fifth.getByRole('button', { name: 'Join room', exact: true }).click();
+    await fifth.getByRole('button', { name: 'Join Private Room', exact: true }).click();
     await expect(fifth.getByRole('alert')).toContainText('already has 4 players');
     const unauthenticated = await contexts[4].request.get(`${API}/api/sessions/${code}/state?player_id=${guestBefore.playerId}`);
     expect(unauthenticated.status()).toBe(401);

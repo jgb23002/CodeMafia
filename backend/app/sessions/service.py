@@ -182,6 +182,12 @@ class SessionService:
                             "ALREADY_JOINED",
                             "Use your existing seat to resume this room.",
                         )
+                    if room.mode != "PRIVATE":
+                        raise SessionError(
+                            409,
+                            "PUBLIC_MATCH_ONLY",
+                            "Use Find a Match to join public games.",
+                        )
                     self._waiting(room)
                     count = len(tx.list_players(room.session_id))
                     if count >= CAPACITY:
@@ -258,33 +264,15 @@ class SessionService:
             caller = self._authenticate(tx, digest)
             room = self._room(tx, code)
             self._member(caller, room)
+            if room.mode != "PRIVATE":
+                raise SessionError(
+                    409, "PUBLIC_MATCH_ONLY", "Public matches start automatically."
+                )
             if caller.player_id != room.host_player_id:
                 raise SessionError(
                     403, "HOST_ONLY", "Only the host can start the game."
                 )
-            self._waiting(room)
-            players = tx.list_players(room.session_id)
-            if len(players) != CAPACITY:
-                raise SessionError(
-                    409,
-                    "FOUR_PLAYERS_REQUIRED",
-                    "Exactly four players are required to start.",
-                )
-            if not all(player.is_active for player in players):
-                raise SessionError(
-                    409, "INACTIVE_PLAYERS", "All four players must be active to start."
-                )
-            if tx.get_roles(room.session_id):
-                raise SessionError(
-                    409, "ROLES_ALREADY_ASSIGNED", "Roles have already been assigned."
-                )
-            roles = list(Role)
-            secrets.SystemRandom().shuffle(roles)
-            assignments = {
-                player.player_id: role
-                for player, role in zip(players, roles, strict=True)
-            }
-            tx.start_game(room.session_id, assignments)
+            assignments = self.initialize_game(tx, room)
             response = StartedGame(
                 room_code=code,
                 phase=Phase.SABOTAGE,
@@ -293,3 +281,29 @@ class SessionService:
                 my_role=assignments[caller.player_id],
             )
         return response
+
+    @staticmethod
+    def initialize_game(tx: SessionTransaction, room: Room) -> dict[str, Role]:
+        SessionService._waiting(room)
+        players = tx.list_players(room.session_id)
+        if len(players) != CAPACITY:
+            raise SessionError(
+                409,
+                "FOUR_PLAYERS_REQUIRED",
+                "Exactly four players are required to start.",
+            )
+        if not all(player.is_active for player in players):
+            raise SessionError(
+                409, "INACTIVE_PLAYERS", "All four players must be active to start."
+            )
+        if tx.get_roles(room.session_id):
+            raise SessionError(
+                409, "ROLES_ALREADY_ASSIGNED", "Roles have already been assigned."
+            )
+        roles = list(Role)
+        secrets.SystemRandom().shuffle(roles)
+        assignments = {
+            player.player_id: role for player, role in zip(players, roles, strict=True)
+        }
+        tx.start_game(room.session_id, assignments)
+        return assignments

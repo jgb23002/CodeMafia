@@ -53,8 +53,8 @@ class PostgresTransaction:
         if host.player_id != room.host_player_id or host.session_id != room.session_id:
             raise RepositoryError()
         self.connection.execute(
-            "INSERT INTO sessions (id, room_code, host_player_id) VALUES (%s, %s, %s)",
-            (room.session_id, room.room_code, room.host_player_id),
+            "INSERT INTO sessions (id, room_code, host_player_id, mode) VALUES (%s, %s, %s, %s)",
+            (room.session_id, room.room_code, room.host_player_id, room.mode),
         )
         self._insert_player(host)
 
@@ -63,7 +63,7 @@ class PostgresTransaction:
             raise ValueError("Unknown lock mode.")
         suffix = "FOR UPDATE" if lock == "exclusive" else "FOR SHARE"
         row = self.connection.execute(
-            "SELECT id, room_code, host_player_id, phase, round FROM sessions WHERE room_code = %s "
+            "SELECT id, room_code, host_player_id, phase, round, mode FROM sessions WHERE room_code = %s "
             + suffix,
             (code,),
         ).fetchone()
@@ -77,6 +77,7 @@ class PostgresTransaction:
             str(row["host_player_id"]),
             Phase(row["phase"]),
             row["round"],
+            row["mode"],
         )
 
     @staticmethod
@@ -153,7 +154,7 @@ class PostgresTransaction:
         ):
             raise StateConflict()
         updated = self.connection.execute(
-            """UPDATE sessions SET phase = 'SABOTAGE', round = 1, status = 'active', started_at = now()
+            """UPDATE sessions SET phase = 'SABOTAGE', round = 1, status = 'active', started_at = now(), matchmaking_starts_at = NULL
                WHERE id = %s AND phase = 'WAITING' AND round = 0 AND status = 'waiting'
                RETURNING id""",
             (session_id,),

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, PointerEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
+import { ApiError } from '../api/errors';
 import type { JoinResult } from '../api/types';
 import { Button } from '../components/Button';
 import { ExitDoor } from '../components/ExitDoor';
@@ -13,6 +14,19 @@ import { useMutation } from '../hooks/useMutation';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { normalizeCode, normalizeName, validateCode, validateName } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
+
+const SEARCH_KEY = 'codemafia.matchmakingSearch';
+
+function savedSearchToken(): string | null {
+  try { return sessionStorage.getItem(SEARCH_KEY); } catch { return null; }
+}
+
+function saveSearchToken(token: string | null) {
+  try {
+    if (token) sessionStorage.setItem(SEARCH_KEY, token);
+    else sessionStorage.removeItem(SEARCH_KEY);
+  } catch { /* In-memory retry is still available for this screen. */ }
+}
 
 export function HomePage() {
   const api = useApi();
@@ -27,7 +41,16 @@ export function HomePage() {
 
   const create = useMutation((playerName: string) => api.createRoom(playerName));
   const join = useMutation((roomCode: string, playerName: string) => api.joinRoom(roomCode, playerName));
-  const pending = create.pending || join.pending;
+  const searchToken = useRef<string | null>(null);
+  const find = useMutation((playerName: string) => {
+    if (!api.findMatch) throw new ApiError('MATCHMAKING_DISABLED');
+    const token = searchToken.current ?? savedSearchToken()
+      ?? btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    searchToken.current = token;
+    saveSearchToken(token);
+    return api.findMatch(playerName, token);
+  });
+  const pending = create.pending || join.pending || find.pending;
   const reducedMotion = usePrefersReducedMotion();
 
   /** Subtle hex parallax: mouse only, never with reduced motion. Writes CSS vars, no re-render. */
@@ -38,12 +61,13 @@ export function HomePage() {
     event.currentTarget.style.setProperty('--py', ((event.clientY - box.top) / box.height - 0.5).toFixed(3));
   }
 
-  function enterRoom(result: JoinResult, playerName: string) {
+  function enterRoom(result: JoinResult, playerName: string, mode: 'PUBLIC' | 'PRIVATE' = 'PRIVATE') {
     setSeat({
       roomCode: result.roomCode,
       playerId: result.playerId,
       playerName,
       playerToken: result.playerToken,
+      ...(mode === 'PUBLIC' ? { mode } : {}),
     });
     navigate(`/room/${result.roomCode}`);
   }
@@ -55,9 +79,29 @@ export function HomePage() {
     return error ? null : playerName;
   }
 
+  async function handleFind(event: FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    if (seat?.mode === 'PUBLIC') {
+      navigate(`/room/${seat.roomCode}`);
+      return;
+    }
+    const playerName = checkName();
+    if (!playerName) return;
+    create.reset();
+    join.reset();
+    const result = await find.run(playerName);
+    if (result.ok) enterRoom(result.data, playerName, 'PUBLIC');
+    if (result.ok || result.error.code === 'QUEUE_ENDED') {
+      searchToken.current = null;
+      saveSearchToken(null);
+    }
+  }
+
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
     join.reset();
+    find.reset();
     const playerName = checkName();
     if (!playerName) return;
     const result = await create.run(playerName);
@@ -67,6 +111,7 @@ export function HomePage() {
   async function handleJoin(event: FormEvent) {
     event.preventDefault();
     create.reset();
+    find.reset();
     // This tab already has a seat in that room: resume it instead of registering again.
     if (seat?.roomCode === code) {
       navigate(`/room/${code}`);
@@ -169,49 +214,66 @@ export function HomePage() {
               autoComplete="nickname"
             />
 
-            <form className="console__create" onSubmit={handleCreate} aria-label="Create a room" noValidate>
-              <Button type="submit" className="button--xl" loading={create.pending} loadingText="Creating…" disabled={pending}>
-                Create room
-              </Button>
-              {create.error && (
-                <p className="form-error" role="alert">
-                  {create.error.message}
-                </p>
-              )}
-            </form>
+            <div className="entry-modes">
+              <section className="entry-mode" aria-labelledby="public-game-heading">
+                <h2 id="public-game-heading">Public Game</h2>
+                <p>Play with random online players. Matchmaking finds four players automatically.</p>
+                <form onSubmit={handleFind} noValidate>
+                  <Button type="submit" loading={find.pending} loadingText="Finding available matches…" disabled={pending || !api.findMatch}>
+                    Find a Match
+                  </Button>
+                  {!api.findMatch && <p className="field__hint">Public games require the live server.</p>}
+                  {find.error && <p className="form-error" role="alert">{find.error.message}</p>}
+                </form>
+              </section>
+              <section className="entry-mode" aria-labelledby="private-game-heading">
+                <h2 id="private-game-heading">Private Game</h2>
+                <p>Play with friends using a private room code.</p>
+                <form className="console__create" onSubmit={handleCreate} aria-label="Create a room" noValidate>
+                  <Button type="submit" className="button--xl" loading={create.pending} loadingText="Creating…" disabled={pending}>
+                    Create Private Room
+                  </Button>
+                  {create.error && (
+                    <p className="form-error" role="alert">
+                      {create.error.message}
+                    </p>
+                  )}
+                </form>
 
-            <p className="console__divider">
-              <span>or join with a code</span>
-            </p>
-
-            <form className="console__join" onSubmit={handleJoin} aria-label="Join a room" noValidate>
-              <div className="console__join-row">
-                <TextField
-                  id="room-code"
-                  label="Room code"
-                  className="field__input--code"
-                  error={codeError}
-                  value={code}
-                  onChange={(e) => {
-                    setCode(normalizeCode(e.target.value));
-                    setCodeError(null);
-                    join.reset();
-                  }}
-                  placeholder="ABC234"
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                />
-                <Button type="submit" variant="secondary" loading={join.pending} loadingText="Joining…" disabled={pending}>
-                  Join room
-                </Button>
-              </div>
-              {join.error && (
-                <p className="form-error" role="alert">
-                  {join.error.message}
+                <p className="console__divider">
+                  <span>or join with a code</span>
                 </p>
-              )}
-            </form>
+
+                <form className="console__join" onSubmit={handleJoin} aria-label="Join a room" noValidate>
+                  <div className="console__join-row">
+                    <TextField
+                      id="room-code"
+                      label="Room code"
+                      className="field__input--code"
+                      error={codeError}
+                      value={code}
+                      onChange={(e) => {
+                        setCode(normalizeCode(e.target.value));
+                        setCodeError(null);
+                        join.reset();
+                      }}
+                      placeholder="ABC234"
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                    />
+                    <Button type="submit" variant="secondary" loading={join.pending} loadingText="Joining…" disabled={pending}>
+                      Join Private Room
+                    </Button>
+                  </div>
+                  {join.error && (
+                    <p className="form-error" role="alert">
+                      {join.error.message}
+                    </p>
+                  )}
+                </form>
+              </section>
+            </div>
           </div>
         </div>
       </section>

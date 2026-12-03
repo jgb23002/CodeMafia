@@ -9,6 +9,15 @@ from dotenv import load_dotenv
 from backend.app.game.rules import PhaseTimings
 
 
+def _flag(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    if value.lower() not in {"true", "false"}:
+        raise ValueError(f"{name} must be true or false.")
+    return value.lower() == "true"
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = field(repr=False)
@@ -19,6 +28,8 @@ class Settings:
     max_body_bytes: int = 16384
     phase_timings: PhaseTimings = field(default_factory=PhaseTimings)
     release_challenges_file: Path | None = field(default=None, repr=False)
+
+    public_matchmaking_enabled: bool = True
 
     def __post_init__(self):
         if not self.database_url:
@@ -52,4 +63,7 @@ class Settings:
             max_body_bytes=int(os.environ.get("CODEMAFIA_MAX_BODY_BYTES", "16384")),
             phase_timings=PhaseTimings.from_env(),
             release_challenges_file=Path(release_file) if release_file else None,
+            public_matchmaking_enabled=_flag(
+                "CODEMAFIA_PUBLIC_MATCHMAKING_ENABLED", True
+            ),
         )

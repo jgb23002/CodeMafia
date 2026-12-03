@@ -158,8 +158,9 @@ def test_final_score_migration_backfills_legacy_results(
     expected = MatchRepository(pg_database).read_result(host.session_id)
     assert expected is not None
     assert sorted(expected.scores.values()) == [0, 0, 0, 100]
+    assert migrate(pg_database, down=True) == [6]
     assert migrate(pg_database, down=True) == [5]
     assert migrate(pg_database, down=True) == [4]
-    assert migrate(pg_database) == [4, 5]
+    assert migrate(pg_database) == [4, 5, 6]
     reopened = replace(pg_database)
     assert MatchRepository(reopened).read_result(host.session_id) == expected

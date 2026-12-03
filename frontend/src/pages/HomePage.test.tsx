@@ -21,14 +21,14 @@ async function fillAndJoin(name: string, code: string) {
   const user = userEvent.setup();
   if (name) await user.type(screen.getByLabelText('Your name'), name);
   if (code) await user.type(screen.getByLabelText('Room code'), code);
-  await user.click(screen.getByRole('button', { name: 'Join room' }));
+  await user.click(screen.getByRole('button', { name: 'Join Private Room' }));
 }
 
 describe('HomePage', () => {
   it('resumes a saved seat instead of posting a duplicate join', async () => {
     const api = fakeApi({ getRoom: neverLoads });
     renderApp('/?code=ABC234', api, SEAT);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Join room' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Join Private Room' }));
     expect(await screen.findByText('Loading room…')).toBeInTheDocument();
     expect(api.joinRoom).not.toHaveBeenCalled();
     expect(JSON.parse(window.sessionStorage.getItem('codemafia.seat')!)).toEqual(SEAT);
@@ -58,7 +58,7 @@ describe('HomePage', () => {
     const api = fakeApi();
     renderApp('/', api);
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Create room' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Create Private Room' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(/enter a name/i);
     expect(screen.getByLabelText('Your name')).toHaveAttribute('aria-invalid', 'true');
@@ -100,7 +100,7 @@ describe('HomePage', () => {
     const joining = screen.getByRole('button', { name: 'Joining…' });
     expect(joining).toBeDisabled();
     expect(joining).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByRole('button', { name: 'Create room' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create Private Room' })).toBeDisabled();
 
     join.resolve(JOINED);
 
@@ -117,7 +117,7 @@ describe('HomePage', () => {
     const user = userEvent.setup();
 
     await user.type(screen.getByLabelText('Your name'), '  Alice ');
-    await user.click(screen.getByRole('button', { name: 'Create room' }));
+    await user.click(screen.getByRole('button', { name: 'Create Private Room' }));
 
     expect(await screen.findByText('Loading room…')).toBeInTheDocument();
     expect(api.createRoom).toHaveBeenCalledWith('Alice');
@@ -134,8 +134,8 @@ describe('HomePage', () => {
     renderApp('/', fakeApi());
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Escape the System');
     expect(screen.getByLabelText('Your name')).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Create room' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Join room' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create Private Room' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Join Private Room' })).toBeEnabled();
   });
 
   it('landing: explains the five phases in order, the roles and how each side wins', () => {
