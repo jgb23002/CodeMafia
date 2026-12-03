@@ -3,12 +3,17 @@
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 
 from backend.app.sessions.router import SessionRoute
 
 from .schemas import (
+    ChatHistory,
+    ChatInput,
+    ChatMessage,
     GameSnapshot,
+    ReadyAccepted,
+    ReadyInput,
     SabotageAccepted,
     SabotageInput,
     VoteAccepted,
@@ -48,5 +53,32 @@ def create_game_router(service_dependency: Callable[..., GameService]) -> APIRou
         authorization: Annotated[str | None, Header()] = None,
     ):
         return service.sabotage(code, authorization, body.round, body.action)
+
+    @router.post("/{code}/discussion/ready", response_model=ReadyAccepted)
+    def discussion_ready(
+        code: str,
+        body: ReadyInput,
+        service: Annotated[GameService, Depends(service_dependency)],
+        authorization: Annotated[str | None, Header()] = None,
+    ):
+        return service.discussion_ready(code, authorization, body.round, body.ready)
+
+    @router.get("/{code}/chat", response_model=ChatHistory)
+    def get_chat(
+        code: str,
+        service: Annotated[GameService, Depends(service_dependency)],
+        after: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
+        authorization: Annotated[str | None, Header()] = None,
+    ):
+        return service.chat_messages(code, authorization, after)
+
+    @router.post("/{code}/chat", response_model=ChatMessage, status_code=201)
+    def send_chat(
+        code: str,
+        body: ChatInput,
+        service: Annotated[GameService, Depends(service_dependency)],
+        authorization: Annotated[str | None, Header()] = None,
+    ):
+        return service.send_chat(code, authorization, str(body.client_id), body.text)
 
     return router
