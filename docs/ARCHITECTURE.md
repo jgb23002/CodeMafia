@@ -45,7 +45,7 @@ the full `/api/sessions` prefix. The shared `SessionService` uses
 `PostgresRepository`. The [HTTP client](../frontend/src/api/httpApi.ts) maps
 the API’s snake_case fields to frontend types.
 
-Registration POSTs create a new identity. The client reuses the original
+Private registration POSTs create a new identity. The client reuses the original
 credential on reconnect and avoids replaying a registration after an uncertain
 commit. Caller-private `/state` stays private even at GAME_OVER. The
 [API contract](../API.md) defines endpoints and authorization.
@@ -74,3 +74,18 @@ Clients render only snapshots with a non-decreasing version and send their visib
 round with every action, so the server rejects stale actions (409 STALE_STATE).
 Presence is a throttled `last_seen_at` heartbeat written on `/game` polls. The frontend
 polls `/game` every second in `useGame` and renders `GamePage` by phase.
+
+## Public allocation and discussion signaling
+
+Both entry modes persist sessions and seats in PostgreSQL and call the same
+game initializer. Public waiting-room polling renews a seat's lease and advances
+the ready countdown. The queue, countdown and credentials survive an API restart.
+
+During Discussion the browser opens a separate authenticated WebSocket. FastAPI
+checks the persisted phase, deadline, room and active status before forwarding
+any signaling. The room/round registry is local to one API process. Four peers
+use a full WebRTC audio mesh with up to three peer connections per browser and
+six links per room. The lower player UUID initiates each link to avoid competing
+offers. On restarts, browsers reconnect via signaling and rebuild the mesh.
+Closing voice stops microphone tracks and releases peer connections.
+[Hosting and TURN configuration](DEPLOYMENT.md#online-matchmaking-and-voice)

@@ -3,25 +3,25 @@
 CSE 4095 — Agentic Programming. Team: Jiya Gorasiya, Priyanshi Sitlani,
 Gabriella Luciani and Michael Garcia.
 
-The rules below describe the implementation on `main`. The
+The rules below describe the original MVP and the online multiplayer extensions. The
 [team sign-off record](docs/DECISIONS.md#required-agreement-record) tracks
 individual coursework approvals.
 
 ## Scope and implementation status
 
-Four private browser clients play a social-deduction game with coding and escape
+Four browser clients play a social-deduction game with coding and escape
 puzzles. The MVP is implemented end to end with React/TypeScript, FastAPI and
 PostgreSQL. It covers create/join/lobby/start, secret roles, a server-owned five-round
 engine (sabotage → challenges → discussion → voting → round results), ten seeded
 challenges, voting and elimination, Mafia sabotage, win resolution, final results,
 reconnect/reload and cross-browser state synchronization. Optional AI puzzles,
-hints, built-in chat, extra roles and rematches are outside the game’s scope.
+hints, text chat, extra roles and automatic rematches are outside the game’s scope.
 See the [API contract](API.md) and [verification evidence](docs/MVP_VERIFICATION.md).
 Hosted deployment and verification are tracked in the [deployment guide](docs/DEPLOYMENT.md).
 
 ## Identity, lobby and start
 
-A creator becomes host; three others join with the generated room code. Capacity
+The private room creator becomes host. Three others join with the generated room code. Capacity
 is four identities, including the host. Only waiting rooms accept joins. Full,
 unknown and started rooms reject registration. Names are labels, not credentials.
 Generated codes omit `I`, `O`, `0` and `1`. Display names are trimmed,
@@ -40,10 +40,29 @@ never contain other players' roles, tokens or answers. Each member retrieves onl
 their own role (`/state`, `/game`). Every role is revealed to room members only at
 GAME_OVER (`/results`).
 
+## Online matchmaking extension
+
+Private rooms retain code-based joining and host-only start. A guest can leave a
+private waiting room and free their seat. If the private host leaves, the waiting
+room closes.
+
+Public matchmaking fills the oldest eligible waiting room. It uses four distinct
+waiting seats and requires four ready confirmations and current connections. The
+server sets a five-second countdown and starts the match during the first
+eligible poll once it elapses. A departure or missed heartbeat cancels the
+countdown. A waiting seat shows as disconnected after eight seconds without a
+heartbeat and expires after 35 seconds. Reloading can resume the seat within
+that window. If the first player leaves, the oldest remaining player takes the
+internal host slot. An empty room is removed during matchmaking cleanup.
+
+No one can join an active match as a replacement. **Leave game** stops voice and
+returns to the home screen. The original seat can still reconnect, and **Play
+again** returns players home to choose either mode.
+
 ## Shared state machine and round rules
 
 ```text
-WAITING (round 0) -- host + exactly four --> SABOTAGE (round 1)
+WAITING (round 0) -- private host or public ready countdown, exactly four --> SABOTAGE (round 1)
 SABOTAGE -> CHALLENGE -> DISCUSSION -> VOTING -> ROUND_RESULTS
 ROUND_RESULTS -- no winner, round < 5 --> SABOTAGE (round + 1)
 VOTING resolution with a winner, or round 5 resolved --> GAME_OVER
@@ -77,7 +96,17 @@ challenge window (never below 15 s). HIDE_CLUE masks the escape prompt for the f
 30 s of that round's CHALLENGE. Effects never carry over. While SABOTAGE is open, nobody
 else can tell whether the Mafia acted.
 
-**Discussion** happens on the team's own voice/video call; there is no built-in chat.
+**Discussion.** Active players can opt into audio-only WebRTC and grant
+microphone permission. A pre-discussion microphone check stays local and releases
+the microphone immediately. Discussion voice starts muted. Players can mute themselves
+or individual peers, deafen all audio, report another player, and continue
+playing with voice disabled. Browsers release their tracks and close connections
+when discussion ends, eligibility changes, or the page is left. The signaling
+server rejects everyone except active players in the current room and discussion.
+Direct connections can disclose network addresses to peers. Relay-only TURN
+reduces this exposure. A modified peer can ignore browser-side media teardown.
+Strict server-enforced media revocation would require a media server.
+CodeMafia does not record voice. See [browser and hosting requirements](docs/DEPLOYMENT.md#online-matchmaking-and-voice).
 
 **Voting.** One immutable vote per active player per round. Self-votes, votes for
 eliminated or unknown players, and replacements are rejected. Missing votes abstain.
@@ -104,7 +133,7 @@ Each room creates a separate identity, even when the same display name is used.
 Clearing browser storage or losing a saved seat credential removes access from
 that browser. History is available while the match is retained on the server.
 Credentials are room-scoped. There is no account recovery, seat transfer,
-token rotation, or automatic room or token expiration.
+or token rotation. Public waiting seats expire as described above. Active and completed seats retain their existing lifetime.
 
 ## Reconnect, synchronization and stale clients
 

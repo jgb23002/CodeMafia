@@ -115,3 +115,44 @@ Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desync
 | 3 | 2026-12-01 | All (build check) | B13 / A | **Confirmed:** the December 1 build under test contained all ten development answers (the browser mock is bundled even with the mock flag off or unset), so anyone can read them in DevTools | Blocker | `api/index.ts` read the flag through a variable, and an unset flag was never a constant, so the build couldn't drop the mock | Read `import.meta.env.VITE_USE_MOCK_API` directly, and default the flag to `'false'` in `vite.config.ts`. esbuild stand-in: answers present before, absent after (flag false and unset), present with the mock on (control). `scripts/check-no-answers.mjs` repeats this on the real Vite build after every `npm run build` | [x] esbuild stand-in · [x] Vite (CI, Dec 1: "OK, no answers") |
 | 2 | 2026-12-01 | All (team feedback) | B4 | `hello` was rejected for `HELLO`, and `12.0` for `12` (case-sensitive exact match) | Major | Original candidate rule compared text exactly | `backend/app/challenges/matching.py` + mock `canonicalAnswer`; tests in `test_answer_matching.py` | [ ] after CI |
 | 1 | 2026-12-01 | All (code review) | B3 | Only the player who answered wrong was told about the 15 s penalty; teammates just saw the timer jump | Minor | Penalty text lived on the answering card only | Team-wide "−15 s" notice when the shared deadline drops (`ChallengePage.tsx`) | [ ] after CI |
+
+
+## Public matchmaking and voice
+
+With the local PostgreSQL test database migrated and development fixtures seeded,
+run the existing browser suite, then run the Chromium media scenario from
+`frontend/`.
+
+```sh
+npm run test:e2e
+PW_REAL_MEDIA=true npm run test:e2e
+```
+
+The media scenario opens four independent Chromium contexts. It feeds a Web Audio
+waveform into the microphone interface and checks inbound WebRTC audio statistics.
+Set `PW_NATIVE_MIC=true` alongside `PW_REAL_MEDIA=true` to use Chromium's built-in
+synthetic capture device where the local browser supports it.
+
+For hosted verification, use four separate browsers on at least two networks,
+such as two home connections and cellular. Use headphones and agree to test voice.
+
+1. Create a private room and verify public search cannot enter it. Coordinate
+   four public searches and verify they share four seats. Confirm ready, have
+   one player leave during countdown, then refill and confirm all four again.
+2. Start a private match by code separately and confirm it still requires the host.
+3. Use **Test microphone for discussion** before Discussion and verify that the
+   browser releases the microphone immediately. Enter Discussion. Let one player
+   decline permission and verify voting remains
+   accessible. Enable voice for the others, confirm microphones start muted,
+   then have each player unmute and speak in turn. Check every other player hears
+   them and sees their speaking state. Try two speakers at once.
+4. Test self-mute, individual mute, deafen, a refresh, a short network interruption
+   and **Reconnect voice**. Check WebRTC stats for a selected relay candidate in
+   relay-only mode. Verify no cross-room audio.
+5. Wait for voting. Verify playback and microphone indicators stop. In Rounds
+   1–2 verify the suspicion-only instructions. Reach Round 3, cast a strict
+   majority, and confirm the eliminated player cannot enable or hear voice during
+   the next discussion. Verify **Leave game** stops voice and the seat reconnects.
+6. Verify results and same-browser history still open. Confirm that a team-approved
+   test report, if submitted, appears for the operator. Local or loopback media
+   tests do not establish connectivity on hosted networks.
