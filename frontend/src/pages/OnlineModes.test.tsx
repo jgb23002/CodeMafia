@@ -38,7 +38,7 @@ describe('public matchmaking', () => {
     expect(within(screen.getByRole('list', { name: 'Matchmaking seats' })).getAllByRole('listitem')).toHaveLength(4);
     await user.click(screen.getByRole('button', { name: 'Cancel matchmaking' }));
     expect(leaveWaitingRoom).toHaveBeenCalledWith(SEAT.roomCode, SEAT.playerToken);
-    expect(await screen.findByTestId('location')).toHaveTextContent(/^\/$/);
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/));
   });
 
   it('uses the server state to start a public match without a private-host button', async () => {
