@@ -64,7 +64,8 @@ raw tokens, private roles, and answer keys must not appear in errors.
 Gameplay errors use the same envelope: GAME_NOT_STARTED, WRONG_PHASE, STALE_STATE,
 PLAYER_ELIMINATED, CHALLENGE_NOT_FOUND, CHALLENGE_RESOLVED, TIME_EXPIRED,
 ATTEMPT_LIMIT, INVALID_ANSWER, CANDIDATE_NOT_FOUND, INELIGIBLE_CANDIDATE,
-DUPLICATE_VOTE, MAFIA_ONLY, SABOTAGE_LIMIT, INVALID_SABOTAGE and GAME_NOT_OVER.
+DUPLICATE_VOTE, MAFIA_ONLY, SABOTAGE_LIMIT, INVALID_SABOTAGE, GAME_NOT_OVER,
+INVALID_MESSAGE (422) and CHAT_RATE_LIMITED (429).
 **STALE_STATE (409)** means the client acted for a round the server has already left;
 the client must refetch `/game` and never retry the old action automatically.
 400 is reserved for malformed HTTP/protocol requests; session body parsing uses
@@ -288,20 +289,27 @@ second is the intended client behaviour; the poll also records presence.
  "phase_started_at":"2026-11-30T18:09:05+00:00","phase_deadline":"2026-11-30T18:09:35+00:00",
  "seconds_remaining":21,"server_time":"2026-11-30T18:09:14+00:00",
  "solved_count":5,"escape_target":8,
+ "solves":[{"challenge_id":"CM03","player_id":"2222…","points":10}],"chat_last_id":42,
  "me":{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"role":"DETECTIVE"},
  "players":[{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"connected":true,"is_bot":false}],
+ "discussion":null,
  "voting":{"votes_cast":2,"eligible_voters":4,"has_voted":true,"my_vote":"4444…","can_eliminate":true,"threshold":3},
  "sabotage":null,
  "effects":{"time_reduced":false,"clue_hidden_until":null},
- "last_round":{"round":2,"votes_cast":4,"eliminated_player_id":null,"elimination_round":false},
+ "last_round":{"round":2,"votes_cast":3,"abstentions":1,"eliminated_player_id":null,"elimination_round":false},
  "result":null}
 ```
 
 - `state_version` increases on every server change (phase, answer, vote, sabotage,
   elimination, result). Clients must ignore a response older than one already shown.
 - `me.role` is the caller's own role only. `players` never contains roles.
-- `voting` is present only in VOTING and contains counts plus the caller's own vote; who
-  voted for whom is never returned.
+- `voting` is present only in VOTING and contains counts plus the caller's own vote; who voted for
+  whom is never returned. `votes_cast` counts completed ballots, including abstentions.
+  `has_voted` with a null `my_vote` means the caller abstained.
+- `discussion` (`ready_count`, `eligible_players`, `is_ready`) is present only in DISCUSSION.
+- `solves` lists each validated first solve once. It has no answers and no roles.
+- `chat_last_id` is the room's newest message ID. Clients fetch chat only when it grows.
+- `last_round.votes_cast` counts votes against a candidate; `abstentions` counts skipped votes.
 - `sabotage` (`remaining`, `used_this_round`, `can_act`) is present only for the Mafia.
 - `effects` are public once CHALLENGE starts. During SABOTAGE they are always false/null,
   so nobody can tell whether the Mafia acted.
@@ -320,6 +328,10 @@ Pragma no-cache, Vary Authorization.
 {"round":3,"candidate_player_id":"44444444-4444-4444-8444-444444444444"}
 ```
 
+To skip the vote, send `{"round":3,"abstain":true}`. A body with both a candidate and
+`abstain`, or with neither, is rejected with 422. An abstention is final, completes the
+caller's ballot and does not change the majority.
+
 200: `{"accepted":true,"round":3,"phase":"VOTING","state_version":13}`. `phase`
 is the phase after the vote: ROUND_RESULTS or GAME_OVER if this was the last vote.
 Rules: one immutable vote per voter per round; another active member only; rounds
@@ -328,6 +340,32 @@ votes eliminate nobody; missing votes abstain. Errors: 401; 403 NOT_ROOM_MEMBER/
 PLAYER_ELIMINATED; 404 CANDIDATE_NOT_FOUND/ROOM_NOT_FOUND; 409 GAME_NOT_STARTED/
 WRONG_PHASE/STALE_STATE/INELIGIBLE_CANDIDATE/DUPLICATE_VOTE; 422 INVALID_REQUEST
 (`round` must be an integer 1–5); 500.
+
+### Skip Discussion
+
+`POST /api/sessions/{code}/discussion/ready` — active member in DISCUSSION.
+Body: `{"round":3,"ready":true}` (`false` withdraws it; repeating is harmless).
+200: `{"accepted":true,"round":3,"ready":true,"phase":"DISCUSSION","state_version":13}`.
+`phase` is VOTING when this was the last active human to agree. Errors: 401; 403
+NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404; 409 GAME_NOT_STARTED/WRONG_PHASE/STALE_STATE; 422.
+
+### Room chat
+
+`GET /api/sessions/{code}/chat?after=<message_id>` — any member of a started room,
+including eliminated players. Returns up to 200 messages after the cursor, oldest first.
+Without a cursor it returns the newest 200.
+
+```json
+{"messages":[{"message_id":42,"player_id":"2222…","display_name":"Jiya","text":"Check CM04","sent_at":"2026-12-03T18:09:14+00:00"}]}
+```
+
+`POST /api/sessions/{code}/chat` — active member until GAME_OVER. Body:
+`{"client_id":"<UUID>","text":"Check CM04"}`. 201 returns the stored message. Repeating a
+`client_id` returns the original message instead of posting again. Whitespace is
+collapsed, control and text-direction override characters are removed, and 1–300
+characters must remain. The limit is five messages per player in ten seconds. Errors:
+401; 403 NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404; 409 GAME_NOT_STARTED/WRONG_PHASE; 422
+INVALID_MESSAGE/INVALID_REQUEST; 429 CHAT_RATE_LIMITED.
 
 ## 9. Sabotage — IMPLEMENTED (Michael's validation + engine)
 
@@ -349,7 +387,8 @@ STALE_STATE/SABOTAGE_LIMIT/GAME_NOT_STARTED; 422 INVALID_REQUEST (unknown action
 
 There is no `/advance` endpoint. Phase changes happen inside `GameService` whenever
 any member reads `/game`, votes or sabotages, always from persisted deadlines under
-the room lock. Nobody, including the host, can skip a deadline. This replaces the
+the room lock. Nobody, including the host, can skip a deadline
+alone. A discussion ends early only when every active human is ready. This replaces the
 earlier proposal of a host-only advance request.
 
 ## 11. Results — IMPLEMENTED (Michael)
@@ -384,7 +423,7 @@ real PostgreSQL, frontend and browser tests. Update this contract and the
 [specification](SPECIFICATION.md) together when changing a rule.
 
 
-## Online matchmaking and discussion voice
+## Online matchmaking and voice
 
 | Method and path | Request | Response |
 |---|---|---|
@@ -404,7 +443,7 @@ five seconds. The browser origin must match an entry in
 `CODEMAFIA_CORS_ORIGINS`. The server replies with `welcome` containing your player
 ID, peers and their microphone status, ICE settings and the relay-only flag. The
 game snapshot advertises whether voice is enabled. Only active human members
-of the room can connect when at least two humans are eligible. If the configured
+of the room can connect, from the first round until GAME_OVER, when at least two humans are eligible. If the configured
 TURN provider is unavailable, the server sends `relay_unavailable` and the game
 continues.
 
@@ -412,6 +451,8 @@ Client frames are `offer` or `answer` with `to` and audio-only `sdp`, `ice`
 with `to` and a browser ICE candidate object, `mute` with boolean `muted`, and
 `ping`. Relayed SDP and ICE include server-assigned `from`. Presence and
 microphone frames are `joined`, `left`, `unavailable` and `mute`. The server
-answers pings with `pong` and sends `ended` when signaling eligibility expires.
+answers pings with `pong` and sends `ended` when signaling eligibility
+expires. Close code 1008 means refused or ended, 4001 means another tab took over the
+seat, and 1011 is a temporary failure the browser may retry.
 Frames are limited to 12 KiB and 80 per 10 seconds per connection. Audio flows
 through WebRTC. Gameplay still uses the REST API.
