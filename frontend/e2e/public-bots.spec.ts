@@ -21,7 +21,7 @@ test('a human completes a public match with three labeled bots and reopens its s
   await expect(page.getByText(/Match starting in/)).toBeVisible();
   await page.getByRole('button', { name: 'Continue to game' }).click();
   await expect(page.getByText('No other human players are available for voice chat.')).toBeVisible({ timeout: 25_000 });
-  await expect(page.getByRole('button', { name: 'Enable voice chat' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Join voice|Voice off/ })).toHaveCount(0);
   await expectNoOverflow();
   await expect(page.getByTestId('winner')).toBeVisible({ timeout: 115_000 });
   await expect(page.getByTestId('result-player')).toHaveCount(4);

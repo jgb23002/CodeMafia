@@ -15,7 +15,7 @@ PostgreSQL. It covers create/join/lobby/start, secret roles, a server-owned five
 engine (sabotage → challenges → discussion → voting → round results), ten seeded
 challenges, voting and elimination, Mafia sabotage, win resolution, final results,
 reconnect/reload and cross-browser state synchronization. Optional AI puzzles,
-hints, text chat, extra roles and automatic rematches are outside the game’s scope.
+hints, extra roles and automatic rematches are outside the game’s scope.
 See the [API contract](API.md) and [verification evidence](docs/MVP_VERIFICATION.md).
 Hosted deployment and verification are tracked in the [deployment guide](docs/DEPLOYMENT.md).
 
@@ -58,8 +58,9 @@ heartbeat and expires after 35 seconds. Reloading can resume the seat within
 that window. If the first player leaves, the oldest remaining player takes the
 internal host slot. An empty room is removed during matchmaking cleanup.
 
-No one can join an active match as a replacement. **Leave game** stops voice and
-returns to the home screen. The original seat can still reconnect, and **Play
+No one can join an active match as a replacement. **Leave game** asks for
+confirmation, then stops voice, releases the microphone and returns to the home screen.
+Reloading the page is never treated as leaving. The original seat can still reconnect, and **Play
 again** returns players home to choose either mode.
 
 Bots appear in the roster and saved match results. The server schedules their
@@ -87,9 +88,9 @@ server deadlines and are configurable for demos and tests with
 **Engine model.** There is no background worker. Every authenticated game read or
 action takes the room's exclusive row lock and applies each transition whose stored
 deadline has passed. The next phase starts at the previous deadline, not at the time
-someone polled, so one late poll catches up deterministically. CHALLENGE closes early
-when both round challenges are solved; VOTING closes early when every active player
-has voted. A NEXT_ROUND phase is never stored, and GAME_OVER is terminal.
+someone polled, so one late poll catches up deterministically. CHALLENGE closes early when
+both round challenges are solved; DISCUSSION closes early when every active human is
+ready; VOTING closes early when every active player has voted or skipped. A NEXT_ROUND phase is never stored, and GAME_OVER is terminal.
 
 **Challenges.** Rounds 1–5 use pairs CM01/02 … CM09/10. Answers are compared with
 server-only keys after normalizing both sides: capitals ignored, extra spaces ignored,
@@ -97,6 +98,9 @@ numbers compared by value (12 = 12.0), comma lists item by item (agreed by the t
 Dec 1, Week 14; see backend/app/challenges/matching.py). Submitted code is never executed. Active players, including the Mafia, get three attempts per challenge. A
 wrong answer removes 15 s from the shared challenge deadline, never earlier than now.
 A challenge counts once per match. The eighth unique solve ends the match immediately.
+After the server validates a first solve, every player in the room sees one notification
+with the solver's name, the challenge ID and the 10 points earned. Reloading or
+reconnecting never repeats it.
 The server redacts prompts outside the active challenge window.
 
 **Sabotage.** Only the active Mafia may sabotage during SABOTAGE: one action per round,
@@ -105,13 +109,27 @@ challenge window (never below 15 s). HIDE_CLUE masks the escape prompt for the f
 30 s of that round's CHALLENGE. Effects never carry over. While SABOTAGE is open, nobody
 else can tell whether the Mafia acted.
 
-**Discussion.** Active human players can opt into audio-only WebRTC and grant
-microphone permission. A pre-discussion microphone check stays local and releases
-the microphone immediately. Discussion voice starts muted. Players can mute themselves
+**Discussion.** Each active human can press **Skip Discussion** and can change their mind.
+Voting opens when all of them are ready or the timer ends, never because of one player.
+Readiness is stored per round, so every discussion starts with nobody ready. Bots do not
+hold up the humans.
+
+**Text chat.** Members of a started room can read its chat in every phase and round.
+Active players can post plain text of 1–300 characters, at most five messages per ten
+seconds. Eliminated players can read but not post. Messages are stored with the match,
+appear with the next one-second poll and are never visible to another room. There are
+no system-generated messages.
+
+**Voice chat.** From the first round until the match ends, active human players can opt
+into audio-only WebRTC and grant microphone permission. One session continues through
+phases and rounds. A microphone check stays local and releases the microphone
+immediately. Voice starts muted. Players can mute themselves
 or individual peers, deafen all audio, report another player, and continue
-playing with voice disabled. Browsers release their tracks and close connections
-when discussion ends, eligibility changes, or the page is left. The signaling
-server admits active humans in the current room and discussion. With a single
+playing with voice disabled. Dropped
+connections retry automatically for a short time, and one unreachable player does not
+affect the others. Browsers release their tracks and close connections when the player
+leaves voice or the game, is eliminated, or the match ends. The signaling server admits
+active humans in the current room. With a single
 active human, the game shows that there is nobody available for voice chat.
 Direct connections can disclose network addresses to peers. Relay-only TURN
 reduces this exposure. A modified peer can ignore browser-side media teardown.
@@ -119,7 +137,9 @@ Strict server-enforced media revocation would require a media server.
 CodeMafia does not record voice. See [browser and hosting requirements](docs/DEPLOYMENT.md#online-matchmaking-and-voice).
 
 **Voting.** One immutable vote per active player per round. Self-votes, votes for
-eliminated or unknown players, and replacements are rejected. Missing votes abstain.
+eliminated or unknown players, and replacements are rejected. **Skip Vote** records an
+abstention: a final ballot that is not a vote against anyone. Missing votes also abstain.
+Abstentions never lower the majority, which is always based on all active players.
 Rounds 1–2 record suspicion votes without elimination. Rounds 3–5 eliminate one player
 only with floor(active/2)+1 votes (3 of 4, 2 of 3, 2 of 2). Ties or insufficient votes
 eliminate nobody. Individual votes are never published, only counts. Eliminated players

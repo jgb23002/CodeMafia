@@ -7,9 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.config import Settings
+from backend.app.db.__main__ import main as database_command
 from backend.app.db.cleanup import cleanup_completed
 from backend.app.db.migrations import current_version, migrate
-from backend.app.db.production import upgrade_to_007, verify_neon_target
+from backend.app.db.production import (
+    UpgradeRefused,
+    upgrade_to_008,
+    verify_neon_target,
+)
 from backend.app.db.seeds import (
     SEED_FILE,
     check_release_challenges,
@@ -100,7 +105,7 @@ def test_neon_target_requires_the_exact_direct_production_endpoint():
             verify_neon_target(other, host)
 
 
-def test_guarded_upgrade_007_preserves_results_and_rejects_unsafe_state(
+def test_guarded_upgrade_008_preserves_results_and_rejects_unsafe_state(
     pg_database, pg_service, pg_full_room, tmp_path
 ):
     seed, _ = synthetic_release_file(tmp_path)
@@ -111,15 +116,32 @@ def test_guarded_upgrade_007_preserves_results_and_rejects_unsafe_state(
         database_name = connection.info.dbname
 
     def run():
-        return upgrade_to_007(pg_database, seed, expected_database=database_name)
+        return upgrade_to_008(pg_database, seed, expected_database=database_name)
 
-    assert migrate(pg_database, down=True) == [7]
+    assert migrate(pg_database, down=True) == [8]
     with pytest.raises(RuntimeError, match="active games"):
         run()
-    assert current_version(pg_database) == 6
+    assert current_version(pg_database) == 7
+    with pg_database.connect() as connection:
+        connection.execute("UPDATE sessions SET started_at = now() - interval '1 day'")
+        connection.execute(
+            "UPDATE players SET last_seen_at = now() WHERE id = %s", (host.player_id,)
+        )
+    with pytest.raises(RuntimeError, match="active games"):
+        run()
+    with pg_database.connect() as connection:
+        connection.execute(
+            "INSERT INTO votes (session_id, round, voter_id, target_id) "
+            "SELECT session_id, 1, min(id::text)::uuid, max(id::text)::uuid FROM players "
+            "GROUP BY session_id"
+        )
+        connection.execute(
+            "INSERT INTO challenge_completions (session_id, challenge_id, completed_by) "
+            "SELECT id, 'CM01', host_player_id FROM sessions"
+        )
     repository = MatchRepository(pg_database)
     repository.record_result(
-        MatchResult(host.session_id, Winner.MAFIA, WinReason.MAFIA_PARITY, 0, 1)
+        MatchResult(host.session_id, Winner.MAFIA, WinReason.MAFIA_PARITY, 1, 1)
     )
     original = repository.read_result(host.session_id)
     with pg_database.connect():
@@ -132,14 +154,56 @@ def test_guarded_upgrade_007_preserves_results_and_rejects_unsafe_state(
         == {
             "sessions": 1,
             "players": 4,
+            "role_assignments": 4,
+            "votes": 1,
+            "challenge_completions": 1,
             "results": 1,
             "final_scores": 4,
             "challenges": 10,
         }
     )
-    assert report["schema_version"] == current_version(pg_database) == 7
+    assert report["schema_version"] == current_version(pg_database) == 8
     assert repository.read_result(host.session_id) == original
     check_release_challenges(pg_database, seed)
+
+
+def test_guarded_upgrade_008_preserves_an_abandoned_match(
+    pg_database, pg_service, pg_full_room, tmp_path
+):
+    seed, _ = synthetic_release_file(tmp_path)
+    seed_challenges(pg_database, release_file=seed)
+    host, _ = pg_full_room
+    pg_service.start(host.room_code, f"Bearer {host.player_token}")
+    assert migrate(pg_database, down=True) == [8]
+    with pg_database.connect() as connection:
+        database_name = connection.info.dbname
+        connection.execute("UPDATE sessions SET started_at = now() - interval '1 day'")
+        before = connection.execute("SELECT * FROM sessions").fetchall()
+    report = upgrade_to_008(pg_database, seed, expected_database=database_name)
+    assert report["schema_version"] == 8
+    with pg_database.connect() as connection:
+        assert connection.execute("SELECT * FROM sessions").fetchall() == before
+    with pytest.raises(UpgradeRefused, match="001 through 007"):
+        upgrade_to_008(pg_database, seed, expected_database=database_name)
+
+
+def test_upgrade_command_names_the_safeguard_without_credentials(
+    monkeypatch, capsys, tmp_path
+):
+    seed, _ = synthetic_release_file(tmp_path)
+    monkeypatch.setenv(
+        "CODEMAFIA_DATABASE_URL",
+        "postgresql://owner:hidden-password@ep-a-pooler.neon.tech/codemafia",
+    )
+    monkeypatch.setenv("CODEMAFIA_RELEASE_CHALLENGES_FILE", str(seed))
+    monkeypatch.setattr(
+        "sys.argv", ["db", "upgrade-production-008", "--neon-host", "ep-a.neon.tech"]
+    )
+    with pytest.raises(SystemExit) as stopped:
+        database_command()
+    assert stopped.value.code == 1
+    message = capsys.readouterr().err
+    assert "direct TLS connection" in message and "hidden-password" not in message
 
 
 def test_cleanup_previews_and_removes_only_old_finished_rooms(
@@ -221,10 +285,11 @@ def test_final_score_migration_backfills_legacy_results(
     expected = MatchRepository(pg_database).read_result(host.session_id)
     assert expected is not None
     assert sorted(expected.scores.values()) == [0, 0, 0, 100]
+    assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert migrate(pg_database, down=True) == [5]
     assert migrate(pg_database, down=True) == [4]
-    assert migrate(pg_database) == [4, 5, 6, 7]
+    assert migrate(pg_database) == [4, 5, 6, 7, 8]
     reopened = replace(pg_database)
     assert MatchRepository(reopened).read_result(host.session_id) == expected

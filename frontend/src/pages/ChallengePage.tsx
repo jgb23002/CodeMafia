@@ -254,15 +254,22 @@ interface ChallengePageProps {
   embedded?: boolean;
   /** Called after any answer or stale-state refresh, so the game screen can resync. */
   onChange?: () => void;
+  /** The game screen's newer solve count: when it grows, fetch the board without waiting for its next poll. */
+  solvedCount?: number;
 }
 
-export function ChallengePage({ embedded = false, onChange }: ChallengePageProps = {}) {
+export function ChallengePage({ embedded = false, onChange, solvedCount }: ChallengePageProps = {}) {
   const navigate = useNavigate();
   const { seat, clearSeat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
   const mySeat = seat?.roomCode === code ? seat : null;
 
   const { board, error, loading, stale, replace, retry } = useChallengeBoard(code, mySeat?.playerToken);
+  const boardSolved = useRef(0);
+  boardSolved.current = board?.solvedCount ?? solvedCount ?? 0;
+  useEffect(() => {
+    if (solvedCount !== undefined && solvedCount > boardSolved.current) retry();
+  }, [solvedCount, retry]);
   const secondsLeft = useCountdown(board?.secondsRemaining, board);
   const penaltyLost = usePenaltyNotice(board);
 

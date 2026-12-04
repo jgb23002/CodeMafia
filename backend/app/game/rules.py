@@ -102,12 +102,13 @@ class VoteOutcome:
 
 
 def resolve_votes(
-    round_number: int, votes: Mapping[str, str], active_player_ids: set[str]
+    round_number: int, votes: Mapping[str, str | None], active_player_ids: set[str]
 ) -> VoteOutcome:
     """Resolve one round's votes. Only active voters/candidates count.
 
     Rounds 1-2 never eliminate. Rounds 3-5 eliminate a single candidate only
     with floor(active/2)+1 votes; ties or too few votes eliminate nobody.
+    Abstentions (target None) are not votes and never lower that threshold.
     """
     counted = {
         voter: target

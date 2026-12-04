@@ -1,5 +1,7 @@
 export interface VoicePeer {
   muted: boolean;
+  /** Audio path to this player. One unreachable player never affects the others. */
+  link?: 'connecting' | 'connected' | 'lost';
   stream?: MediaStream;
 }
 
@@ -17,8 +19,15 @@ type ServerMessage =
 interface Link {
   connection: RTCPeerConnection;
   queuedIce: RTCIceCandidateInit[];
-  disconnectTimer?: ReturnType<typeof setTimeout>;
+  restarts: number;
+  recoveryTimer?: ReturnType<typeof setTimeout>;
 }
+
+const MAX_RESTARTS = 3;
+const DISCONNECT_GRACE_MS = 5000;
+const RESTART_WAIT_MS = 10_000;
+/** Network drops and server restarts. Other codes mean the server refused or replaced this seat. */
+const RETRYABLE_CLOSE = new Set([1001, 1006, 1011, 1012, 1013]);
 
 /** One audio connection per other member. Only the lower stable player ID makes an offer. */
 export class VoiceMesh {
@@ -29,7 +38,6 @@ export class VoiceMesh {
   private queue: Promise<void> = Promise.resolve();
   private id = '';
   private stopped = false;
-  private muted = true;
   private heartbeat?: ReturnType<typeof setInterval>;
   private handshake?: ReturnType<typeof setTimeout>;
 
@@ -39,19 +47,23 @@ export class VoiceMesh {
     private readonly microphone: MediaStream,
     private readonly onPeers: (peers: Peers) => void,
     private readonly onConnected: () => void,
-    private readonly onEnded: (message: string) => void,
+    /** `retryable`: the connection dropped, as opposed to being refused or ended. */
+    private readonly onEnded: (message: string, retryable: boolean) => void,
+    private muted = true,
   ) {
     this.socket = new WebSocket(url);
     this.socket.onopen = () => this.send({ type: 'auth', token });
-    this.handshake = setTimeout(() => this.fail('Voice could not connect. Try reconnecting.'), 8000);
+    this.handshake = setTimeout(() => this.fail('Voice could not connect. Try reconnecting.', true), 8000);
     this.socket.onmessage = (event) => {
       this.queue = this.queue.then(async () => {
         if (this.stopped || typeof event.data !== 'string') return;
         await this.receive(JSON.parse(event.data) as ServerMessage);
       }).catch(() => this.fail('Audio negotiation failed. Try reconnecting.'));
     };
-    this.socket.onclose = () => this.fail('Voice disconnected. Reconnect to continue talking.');
-    this.socket.onerror = () => this.fail('Voice is unavailable. Check your connection and try again.');
+    // A failed socket always closes too, and only the close event says why.
+    this.socket.onclose = (event?: CloseEvent) => this.fail(
+      'Voice disconnected. Reconnect to continue talking.', RETRYABLE_CLOSE.has(event?.code ?? 0),
+    );
   }
 
   setMuted(muted: boolean) {
@@ -69,9 +81,9 @@ export class VoiceMesh {
   private async addPeer(id: string, muted: boolean) {
     if (this.stopped || id === this.id || this.links.has(id)) return;
     const connection = new RTCPeerConnection(this.configuration);
-    const link: Link = { connection, queuedIce: [] };
+    const link: Link = { connection, queuedIce: [], restarts: 0 };
     this.links.set(id, link);
-    this.update(id, { muted });
+    this.update(id, { muted, link: 'connecting' });
     this.microphone.getAudioTracks().forEach((track) => connection.addTrack(track, this.microphone));
     connection.onicecandidate = ({ candidate }) => {
       if (candidate && this.links.get(id) === link) {
@@ -83,26 +95,55 @@ export class VoiceMesh {
       this.update(id, { stream: event.streams[0] ?? new MediaStream([event.track]) });
     };
     connection.onconnectionstatechange = () => {
-      clearTimeout(link.disconnectTimer);
       if (this.links.get(id) !== link) return;
-      if (connection.connectionState === 'failed') {
-        this.fail('A peer connection failed. Reconnect, or have the host check TURN configuration.');
+      if (connection.connectionState === 'connected') {
+        clearTimeout(link.recoveryTimer);
+        link.restarts = 0;
+        this.update(id, { link: 'connected' });
+      } else if (connection.connectionState === 'failed') {
+        this.recover(id, link);
       } else if (connection.connectionState === 'disconnected') {
-        link.disconnectTimer = setTimeout(() => {
-          if (this.links.get(id) === link && connection.connectionState === 'disconnected') {
-            this.fail('The audio connection dropped. Try reconnecting.');
-          }
-        }, 5000);
+        this.recoverAfter(id, link, DISCONNECT_GRACE_MS);
       }
     };
+    if (this.id < id) await this.offer(id, link, false);
+  }
+
+  private async offer(id: string, link: Link, iceRestart: boolean) {
+    const { connection } = link;
+    const offer = await connection.createOffer({ iceRestart });
+    await connection.setLocalDescription(offer);
+    if (this.links.get(id) === link) this.send({ type: 'offer', to: id, sdp: offer.sdp });
+  }
+
+  private recoverAfter(id: string, link: Link, delay: number) {
+    clearTimeout(link.recoveryTimer);
+    link.recoveryTimer = setTimeout(() => {
+      if (this.links.get(id) !== link) return;
+      if (link.connection.connectionState === 'connected') this.update(id, { link: 'connected' });
+      else this.recover(id, link);
+    }, delay);
+  }
+
+  /** Re-establish one player's audio. As with the first offer, only the lower ID starts it. */
+  private recover(id: string, link: Link) {
+    clearTimeout(link.recoveryTimer);
+    if (link.restarts >= MAX_RESTARTS) {
+      this.update(id, { link: 'lost' });
+      return;
+    }
+    link.restarts += 1;
+    this.update(id, { link: 'connecting' });
+    this.recoverAfter(id, link, RESTART_WAIT_MS);
     if (this.id < id) {
-      const offer = await connection.createOffer();
-      await connection.setLocalDescription(offer);
-      if (this.links.get(id) === link) this.send({ type: 'offer', to: id, sdp: offer.sdp });
+      this.queue = this.queue.then(async () => {
+        if (!this.stopped && this.links.get(id) === link) await this.offer(id, link, true);
+      }).catch(() => this.update(id, { link: 'lost' }));
     }
   }
 
   private update(id: string, change: Partial<VoicePeer>) {
+    if (this.stopped || !this.links.has(id)) return;
     this.peers = { ...this.peers, [id]: { muted: true, ...this.peers[id], ...change } };
     this.onPeers(this.peers);
   }
@@ -111,7 +152,7 @@ export class VoiceMesh {
     const link = this.links.get(id);
     this.links.delete(id);
     if (link) {
-      clearTimeout(link.disconnectTimer);
+      clearTimeout(link.recoveryTimer);
       link.connection.onconnectionstatechange = null;
       link.connection.ontrack = null;
       link.connection.onicecandidate = null;
@@ -152,7 +193,7 @@ export class VoiceMesh {
         if (this.links.has(message.player_id)) this.update(message.player_id, { muted: message.muted });
         return;
       case 'ended':
-        this.fail('Voice has ended for this discussion.');
+        this.fail('Voice has ended for this match.');
         return;
       case 'relay_unavailable':
         this.fail('The voice relay is unavailable. Reconnect to try again.');
@@ -168,8 +209,8 @@ export class VoiceMesh {
       else if (link.queuedIce.length < 64) link.queuedIce.push(message.candidate);
       return;
     }
-    // An unexpected or repeated offer cannot collide with the designated initiator.
-    if (message.type === 'offer' && (this.id < message.from || connection.remoteDescription)) return;
+    // Only the designated initiator offers, so a repeated offer is its restart and cannot collide.
+    if (message.type === 'offer' && (this.id < message.from || connection.signalingState !== 'stable')) return;
     if (message.type === 'answer' && connection.signalingState !== 'have-local-offer') return;
     await connection.setRemoteDescription({ type: message.type, sdp: message.sdp });
     for (const candidate of link.queuedIce.splice(0)) await connection.addIceCandidate(candidate);
@@ -180,10 +221,10 @@ export class VoiceMesh {
     }
   }
 
-  private fail(message: string) {
+  private fail(message: string, retryable = false) {
     if (this.stopped) return;
     this.close();
-    this.onEnded(message);
+    this.onEnded(message, retryable);
   }
 
   close() {

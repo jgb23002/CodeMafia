@@ -1,4 +1,4 @@
-"""Authenticated discussion signaling. WebRTC audio stays outside this service."""
+"""Authenticated in-game voice signaling. WebRTC audio stays outside this service."""
 
 import asyncio
 import base64
@@ -29,7 +29,10 @@ from backend.app.sessions.service import (
 
 MAX_MESSAGE_BYTES = 12288
 MAX_SOCKETS = 128
-TURN_LIFETIME = 600
+# Longer than a full match, so relayed audio does not lapse between rounds.
+TURN_LIFETIME = 1800
+# How often an idle connection re-checks that its player may still talk.
+RECHECK_SECONDS = 3
 PlayerId = Annotated[
     str, Field(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
 ]
@@ -84,14 +87,16 @@ class Report(StrictMessage):
 
 def eligible(
     database: Database, code: str, digest: str
-) -> tuple[str, str, int, set[str], str] | None:
-    """Read the authoritative phase and deadline without fetching any private gameplay data."""
+) -> tuple[str, str, set[str], str] | None:
+    """Active humans can talk from the first round until the match ends.
+
+    Reads the authoritative phase and membership without fetching any private gameplay data."""
     with database.connect() as connection:
         room = connection.execute(
-            """SELECT s.id, s.round, s.mode, caller.id AS caller_id FROM sessions s
+            """SELECT s.id, s.mode, caller.id AS caller_id FROM sessions s
                JOIN players caller ON caller.session_id = s.id
                WHERE s.room_code = %s AND caller.token_hash = %s AND caller.is_active
-               AND NOT caller.is_bot AND s.phase = 'DISCUSSION' AND s.phase_deadline > clock_timestamp()
+               AND NOT caller.is_bot AND s.phase NOT IN ('WAITING', 'GAME_OVER')
                FOR SHARE OF s""",
             (code, digest),
         ).fetchone()
@@ -104,7 +109,6 @@ def eligible(
         return (
             str(room["id"]),
             str(room["caller_id"]),
-            room["round"],
             {str(p["id"]) for p in peers},
             room["mode"],
         )
@@ -230,12 +234,12 @@ def audio_only(sdp: str, relay_only: bool) -> bool:
 
 
 class VoiceSignaling:
-    """One ASGI process per deployment. Each discussion round has a separate registry."""
+    """One ASGI process per deployment. Each match has a separate registry."""
 
     def __init__(self, database: Database, settings: Settings):
         self.database = database
         self.settings = settings
-        self.rooms: dict[tuple[str, int], dict[str, Peer]] = {}
+        self.rooms: dict[str, dict[str, Peer]] = {}
         self.sockets = 0
         self.registration = asyncio.Lock()
         self.managed_credentials: dict[str, tuple[float, list[dict]]] = {}
@@ -256,7 +260,7 @@ class VoiceSignaling:
             if entry[0] > now
         }
         if len(self.managed_credentials) < 512:
-            self.managed_credentials[player_id] = (now + TURN_LIFETIME - 90, servers)
+            self.managed_credentials[player_id] = (now + TURN_LIFETIME / 2, servers)
         return servers
 
     async def connect(self, ws: WebSocket, code: str) -> None:
@@ -273,6 +277,7 @@ class VoiceSignaling:
         group = None
         key = None
         self_id = None
+        close_code = 1008
         peer = Peer(ws)
         try:
             validate_code(code)
@@ -284,12 +289,11 @@ class VoiceSignaling:
             state = await asyncio.to_thread(eligible, self.database, code, digest)
             if (
                 state is None
-                or len(state[3]) < 2
-                or not self.settings.voice_available(state[4])
+                or len(state[2]) < 2
+                or not self.settings.voice_available(state[3])
             ):
                 return
-            session, self_id, discussion, allowed, mode = state
-            key = (session, discussion)
+            key, self_id, allowed, mode = state
             relay_only = self.settings.relay_only(mode)
             try:
                 servers = await self.credentials(self_id, relay_only)
@@ -298,13 +302,9 @@ class VoiceSignaling:
                 return
             if relay_only and self.settings.voice_turnix_token:
                 current = await asyncio.to_thread(eligible, self.database, code, digest)
-                if (
-                    current is None
-                    or (current[0], current[2]) != key
-                    or len(current[3]) < 2
-                ):
+                if current is None or len(current[2]) < 2:
                     return
-                allowed = current[3]
+                allowed = current[2]
             async with self.registration:
                 group = self.rooms.setdefault(key, {})
                 previous = group.get(self_id)
@@ -334,12 +334,14 @@ class VoiceSignaling:
                     {"type": "joined", "player_id": self_id, "muted": True},
                 )
             await self.run(ws, code, digest, key, group, self_id, peer, relay_only)
+        except psycopg.Error:
+            # Temporary: tells the browser it may reconnect by itself.
+            close_code = 1011
         except (
             WebSocketDisconnect,
             ValidationError,
             ValueError,
             SessionError,
-            psycopg.Error,
             TimeoutError,
             RuntimeError,
             OSError,
@@ -356,7 +358,7 @@ class VoiceSignaling:
                         group, self_id, {"type": "left", "player_id": self_id}
                     )
             self.sockets -= 1
-            await close(ws, 1008)
+            await close(ws, close_code)
 
     async def run(self, ws, code, digest, key, group, player_id, peer, relay_only):
         # The receive task survives periodic eligibility checks. Cancel it when revoked.
@@ -364,7 +366,7 @@ class VoiceSignaling:
         frames = deque()
         try:
             while group.get(player_id) is peer:
-                done, _ = await asyncio.wait({pending}, timeout=1)
+                done, _ = await asyncio.wait({pending}, timeout=RECHECK_SECONDS)
                 if done:
                     now = time.monotonic()
                     while frames and frames[0] <= now - 10:
@@ -379,8 +381,7 @@ class VoiceSignaling:
                 state = await asyncio.to_thread(eligible, self.database, code, digest)
                 if (
                     state is None
-                    or len(state[3]) < 2
-                    or (state[0], state[2]) != key
+                    or len(state[2]) < 2
                     or group.get(player_id) is not peer
                 ):
                     await notify(peer, {"type": "ended"})
@@ -408,7 +409,7 @@ class VoiceSignaling:
                     recipient is None
                     or not recipient.ready
                     or recipient is peer
-                    or message.to not in state[3]
+                    or message.to not in state[2]
                 ):
                     # Late candidates commonly target a peer who just refreshed.
                     await peer.send({"type": "unavailable", "player_id": message.to})

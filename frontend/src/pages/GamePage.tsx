@@ -5,14 +5,16 @@ import { useApi } from '../api/ApiProvider';
 import type { GamePhase, GameSnapshot, Role, SabotageAction } from '../api/types';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
+import { CommsDock } from '../components/game/CommsDock';
 import { PhaseTrack } from '../components/game/PhaseTrack';
 import { useGame } from '../hooks/useGame';
 import { useMutation } from '../hooks/useMutation';
+import { useSolveNotifications } from '../hooks/useSolveNotifications';
 import { normalizeCode } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
-import { MicrophoneCheck, VoicePanel } from '../voice/VoicePanel';
 import { ChallengePage, formatClock, useCountdown } from './ChallengePage';
 
 export const ROLE_NAMES: Record<Role, string> = {
@@ -38,13 +40,15 @@ const PHASE_NAMES: Record<GamePhase, string> = {
  * Reloading or reopening this URL resumes exactly where the room is now.
  */
 export function GamePage() {
-  const api = useApi();
   const navigate = useNavigate();
   const { seat, clearSeat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
   const leaving = useRef(false);
   const mySeat = seat?.roomCode === code ? seat : null;
   const { game, error, loading, stale, refresh, retry } = useGame(code, mySeat?.playerToken);
+
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  useSolveNotifications(game);
 
   const over = game?.phase === 'GAME_OVER';
   useEffect(() => {
@@ -84,15 +88,25 @@ export function GamePage() {
         <Banner>You were voted out. You can keep watching, but you can’t answer, vote or sabotage.</Banner>
       )}
       <PhasePanel key={`${game.phase}-${game.round}`} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
-      {api.voiceUrl && game.voiceEnabled !== false && game.me.isActive
-        && game.players.some((p) => p.id !== game.me.id && p.isActive && !p.isBot)
-        && (game.phase === 'SABOTAGE' || game.phase === 'CHALLENGE') && <MicrophoneCheck />}
       <Roster game={game} />
-      <Button variant="ghost" onClick={() => {
-        leaving.current = true;
-        clearSeat({ keepRecent: true });
-        navigate('/');
-      }}>Leave game</Button>
+      <Button variant="ghost" onClick={() => setConfirmLeave(true)}>Leave game</Button>
+      {confirmLeave && (
+        <ConfirmDialog
+          title="Leave Game?"
+          message="Are you sure you want to leave the game? Leaving may affect your team and your ability to continue this match."
+          confirmLabel="Leave Game"
+          onCancel={() => setConfirmLeave(false)}
+          onConfirm={() => {
+            // Clearing the seat unmounts the dock, which ends voice and releases the microphone.
+            leaving.current = true;
+            clearSeat({ keepRecent: true });
+            navigate('/');
+          }}
+        />
+      )}
+      {game.players.some((p) => p.id !== game.me.id && !p.isBot) && (
+        <CommsDock key={`${code}-${mySeat.playerId}`} game={game} code={code} token={mySeat.playerToken} />
+      )}
     </div>
   );
 }
@@ -161,11 +175,11 @@ function PhasePanel(props: PanelProps) {
       return (
         <section className="phase-panel" aria-label="Challenges">
           {props.game.effects.timeReduced && <Banner>Sabotage! The Mafia cut 30 seconds from this round’s timer.</Banner>}
-          <ChallengePage embedded onChange={props.onChange} />
+          <ChallengePage embedded onChange={props.onChange} solvedCount={props.game.solvedCount} />
         </section>
       );
     case 'DISCUSSION':
-      return <VoicePanel game={props.game} code={props.code} token={props.token} />;
+      return <DiscussionPanel {...props} />;
     case 'VOTING':
       return <VotingPanel {...props} />;
     case 'ROUND_RESULTS':
@@ -221,34 +235,83 @@ function SabotagePanel({ game, code, token, onChange }: PanelProps) {
   );
 }
 
+function DiscussionPanel({ game, code, token, onChange }: PanelProps) {
+  const api = useApi();
+  const seconds = useCountdown(game.secondsRemaining, `${game.stateVersion}-${game.phaseDeadline}`);
+  const act = useMutation((ready: boolean) => api.setDiscussionReady(code, token, game.round, ready));
+  const { discussion } = game;
+  const hasPartner = game.players.some((p) => p.id !== game.me.id && p.isActive && !p.isBot);
+
+  async function choose(ready: boolean) {
+    const result = await act.run(ready);
+    if (result.ok || !result.error.isTerminal) onChange();
+  }
+
+  return (
+    <section className="phase-panel" aria-labelledby="discussion-heading">
+      <h2 id="discussion-heading">Talk it over</h2>
+      {seconds !== null && <p>Discussion time left <strong>{formatClock(seconds)}</strong></p>}
+      <p>Share what you noticed. Voting opens when the timer ends or everyone is ready.</p>
+      <p className="field__hint">
+        {game.round < 3 ? `Round ${game.round} uses suspicion voting. Nobody can be eliminated until round 3.` : 'This round’s vote can eliminate a player.'}
+      </p>
+      {!game.me.isActive ? <p>Only active players can talk or skip ahead. You can still read the chat.</p>
+        : !hasPartner && <p>No other human players are available for voice chat.</p>}
+      {discussion && (
+        <>
+          <p aria-live="polite" data-testid="ready-count">
+            <strong>{discussion.readyCount} of {discussion.eligiblePlayers}</strong> ready to vote
+          </p>
+          {game.me.isActive && (
+            <div className="sabotage-actions">
+              <Button variant={discussion.isReady ? 'ghost' : 'primary'} loading={act.pending} loadingText="Saving…"
+                onClick={() => void choose(!discussion.isReady)}>
+                {discussion.isReady ? 'Keep discussing' : 'Skip Discussion'}
+              </Button>
+              <p className="field__hint">
+                {discussion.isReady ? 'You’re ready. Waiting for the other players.' : 'The discussion ends early only if every player agrees.'}
+              </p>
+            </div>
+          )}
+        </>
+      )}
+      {act.error && <p className="form-error" role="alert">{act.error.message}</p>}
+    </section>
+  );
+}
+
 function VotingPanel({ game, code, token, onChange }: PanelProps) {
   const api = useApi();
   const [choice, setChoice] = useState<string>('');
-  // Two steps: "Cast vote" asks for confirmation, because votes are final.
-  const [confirming, setConfirming] = useState(false);
+  // Two steps: "Cast vote" and "Skip Vote" ask for confirmation, because both are final.
+  const [confirming, setConfirming] = useState<'vote' | 'skip' | null>(null);
   const confirmation = useRef<HTMLDivElement>(null);
   const ballot = useRef<HTMLFieldSetElement>(null);
-  const returnToBallot = useRef(false);
+  const skipButton = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<'vote' | 'skip' | null>(null);
   useEffect(() => {
     if (confirming) confirmation.current?.focus();
-    else if (returnToBallot.current) {
-      returnToBallot.current = false;
-      ballot.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    else if (returnTo.current) {
+      const target = returnTo.current === 'vote'
+        ? ballot.current?.querySelector<HTMLElement>('input:checked')
+        : skipButton.current?.querySelector<HTMLElement>('.button--ghost');
+      returnTo.current = null;
+      target?.focus();
     }
   }, [confirming]);
-  const vote = useMutation((candidate: string) => api.castVote(code, token, game.round, candidate));
+  const vote = useMutation((candidate: string | null) => api.castVote(code, token, game.round, candidate));
   const voting = game.voting;
   const candidates = game.players.filter((p) => p.isActive && p.id !== game.me.id);
   const nameOf = (id: string | null) => game.players.find((p) => p.id === id)?.name ?? 'someone';
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (choice) setConfirming(true);
+    if (choice) setConfirming('vote');
   }
 
   async function confirm() {
-    if (!choice || vote.pending) return;
-    const result = await vote.run(choice);
+    if (vote.pending || !confirming || (confirming === 'vote' && !choice)) return;
+    const result = await vote.run(confirming === 'skip' ? null : choice);
     if (result.ok || !result.error.isTerminal) onChange();
   }
 
@@ -263,27 +326,30 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
       {voting?.canEliminate && <p>{voting.threshold} of {voting.eligibleVoters} votes required. Ties or insufficient votes eliminate nobody.</p>}
       {voting && (
         <p className="field__hint" aria-live="polite">
-          {voting.votesCast} of {voting.eligibleVoters} votes in
+          {voting.votesCast} of {voting.eligibleVoters} players have voted or skipped
         </p>
       )}
       {!game.me.isActive ? (
         <p>You’ve been eliminated, so you can’t vote. Watch how the others decide.</p>
       ) : voting?.hasVoted ? (
         <p role="status" className="challenge-feedback challenge-feedback--correct">
-          Vote locked in. You voted for {nameOf(voting.myVote)}. Votes are final.
+          {voting.myVote === null
+            ? 'Vote skipped. You didn’t vote against anyone. This is final.'
+            : `Vote locked in. You voted for ${nameOf(voting.myVote)}. Votes are final.`}
         </p>
       ) : confirming ? (
         <div className="vote-confirm" ref={confirmation} tabIndex={-1} role="group" aria-labelledby="vote-confirm-prompt">
           <p id="vote-confirm-prompt">
-            Vote for <strong>{nameOf(choice)}</strong>? You can’t change your vote this round.
+            {confirming === 'skip' ? <><strong>Skip this vote?</strong> You won’t vote against anyone, and you can’t change it this round.</>
+              : <>Vote for <strong>{nameOf(choice)}</strong>? You can’t change your vote this round.</>}
           </p>
           <div className="sabotage-actions">
             <Button loading={vote.pending} loadingText="Voting…" onClick={() => void confirm()}>
-              Confirm vote
+              {confirming === 'skip' ? 'Confirm skip' : 'Confirm vote'}
             </Button>
             <Button variant="ghost" disabled={vote.pending} onClick={() => {
-              returnToBallot.current = true;
-              setConfirming(false);
+              returnTo.current = confirming;
+              setConfirming(null);
             }}>
               Change
             </Button>
@@ -306,9 +372,13 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
               </label>
             ))}
           </fieldset>
-          <Button type="submit" disabled={!choice}>
-            Cast vote
-          </Button>
+          <div className="sabotage-actions" ref={skipButton}>
+            <Button type="submit" disabled={!choice}>
+              Cast vote
+            </Button>
+            <Button variant="ghost" onClick={() => setConfirming('skip')}>Skip Vote</Button>
+          </div>
+          <p className="field__hint">Skipping abstains: it counts as done, but not as a vote against anyone.</p>
         </form>
       )}
       {vote.error && (
@@ -326,8 +396,8 @@ function majorityOf(activeCount: number): number {
 }
 
 /** Why nobody was eliminated, from public numbers only (never who voted for whom). */
-function noEliminationReason(votesCast: number, active: number): string {
-  if (votesCast === 0) return 'Nobody voted this round.';
+function noEliminationReason(votesCast: number, active: number, abstentions = 0): string {
+  if (votesCast === 0) return abstentions ? 'Nobody voted against another player this round.' : 'Nobody voted this round.';
   return `Nobody got the ${majorityOf(active)} of ${active} votes needed: the vote was split or too few players voted.`;
 }
 
@@ -348,10 +418,10 @@ function RoundResultsPanel({ game }: { game: GameSnapshot }) {
       </p>
       {eliminated?.id === game.me.id && <p>That’s you. You can keep watching as a spectator.</p>}
       {!eliminated && outcome?.eliminationRound && (
-        <p>{noEliminationReason(outcome.votesCast, active)}</p>
+        <p>{noEliminationReason(outcome.votesCast, active, outcome.abstentions)}</p>
       )}
       <p className="field__hint">
-        {outcome?.votesCast ?? 0} vote(s) cast · {game.solvedCount} of 10 challenges solved. The next round starts when
+        {outcome?.votesCast ?? 0} vote(s) cast{outcome?.abstentions ? ` · ${outcome.abstentions} skipped` : ''} · {game.solvedCount} of 10 challenges solved. The next round starts when
         the timer ends.
       </p>
     </section>

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from secrets import token_urlsafe
 from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -261,11 +262,12 @@ def test_upgrade_preserves_preexisting_match_and_scores(
                 )
             ]
 
+    assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     previous_data = snapshot()
     assert all(previous_data)
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [7]
+    assert migrate(pg_database) == [7, 8]
     assert snapshot() == previous_data
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
@@ -273,10 +275,11 @@ def test_upgrade_preserves_preexisting_match_and_scores(
             "SELECT is_bot FROM players WHERE session_id = %s", (host.session_id,)
         ).fetchall()
         assert members == [{"is_bot": False}] * 4
+    assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [6, 7]
+    assert migrate(pg_database) == [6, 7, 8]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
         assert (
@@ -384,11 +387,19 @@ def test_relay_validation_disconnect_reconnect_and_expiry(
                 "type": "left",
                 "player_id": friend.player_id,
             }
-        with pg_database.connect() as connection:
-            connection.execute(
-                "UPDATE sessions SET phase_deadline = now() WHERE id = %s",
-                (host.session_id,),
-            )
+        # Voice follows the match through every phase and round, then ends with it.
+        for phase, round_number in (("VOTING", 1), ("SABOTAGE", 2), ("CHALLENGE", 2)):
+            with pg_database.connect() as connection:
+                connection.execute(
+                    """UPDATE sessions SET phase = %s, round = %s, phase_deadline = now()
+                       WHERE id = %s""",
+                    (phase, round_number, host.session_id),
+                )
+            first.send_json({"type": "ping"})
+            assert first.receive_json() == {"type": "pong"}
+        MatchRepository(pg_database).record_result(
+            MatchResult(host.session_id, Winner.MAFIA, WinReason.ROUND_LIMIT, 0, 2)
+        )
         assert first.receive_json() == {"type": "ended"}
         assert first.receive()["code"] == 1008
 
@@ -491,7 +502,7 @@ def test_voice_relay_only_issues_temporary_credentials_and_filters_host_candidat
             server = config["ice_servers"][0]
             expiry, identity = server["username"].split(":", maxsplit=1)
             assert config["relay_only"] and identity == f"codemafia-{friend.player_id}"
-            assert 0 < int(expiry) - int(time.time()) <= 600
+            assert 0 < int(expiry) - int(time.time()) <= 1800
             assert base64.b64decode(server["credential"]) == hmac.digest(
                 settings.voice_turn_secret.encode(),
                 server["username"].encode(),
@@ -544,3 +555,20 @@ def test_report_is_stored_once_with_session_membership(
             ).fetchone()["total"]
             == 1
         )
+
+
+def test_voice_reports_a_database_outage_as_temporary(
+    pg_client, pg_database, pg_service, pg_full_room, monkeypatch
+):
+    host, _ = pg_full_room
+    start_discussion(pg_database, pg_service, host)
+
+    def unavailable(*_args):
+        raise psycopg.OperationalError("private connection detail")
+
+    monkeypatch.setattr("backend.app.voice.eligible", unavailable)
+    path = f"/api/sessions/{host.room_code}/voice"
+    with pg_client.websocket_connect(path, headers={"Origin": ORIGIN}) as ws:
+        ws.send_json({"type": "auth", "token": host.player_token})
+        closed = ws.receive()
+        assert closed["code"] == 1011 and "private" not in str(closed)

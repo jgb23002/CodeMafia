@@ -15,6 +15,8 @@ from backend.app.matches import Winner, WinReason
 from backend.app.sabotage import SabotageAction
 from backend.app.sessions.repository import Phase, RepositoryError, StateConflict
 
+from .chat import HISTORY_PAGE, ChatRecord
+
 
 def _utc(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC) if value is not None else None
@@ -41,6 +43,12 @@ class RoundOutcomeRecord:
     round: int
     votes_cast: int
     eliminated_player_id: str | None
+
+
+@dataclass(frozen=True)
+class SolveRecord:
+    challenge_id: str
+    player_id: str
 
 
 class PostgresGameRepository:
@@ -199,16 +207,20 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
 
     # ---- votes ----------------------------------------------------------
 
-    def round_votes(self, session_id: str, round_number: int) -> dict[str, str]:
+    def round_votes(self, session_id: str, round_number: int) -> dict[str, str | None]:
+        """Voter to target. A target of None is an explicit abstention."""
         rows = self.connection.execute(
             """SELECT voter_id, target_id FROM votes
                WHERE session_id = %s AND round = %s""",
             (session_id, round_number),
         )
-        return {str(row["voter_id"]): str(row["target_id"]) for row in rows}
+        return {
+            str(row["voter_id"]): str(row["target_id"]) if row["target_id"] else None
+            for row in rows
+        }
 
     def record_vote(
-        self, session_id: str, round_number: int, voter_id: str, target_id: str
+        self, session_id: str, round_number: int, voter_id: str, target_id: str | None
     ) -> None:
         self._require_exclusive(session_id)
         self.connection.execute(
@@ -243,6 +255,101 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
         eliminated = row["eliminated_player_id"]
         return RoundOutcomeRecord(
             row["round"], row["votes_cast"], str(eliminated) if eliminated else None
+        )
+
+    # ---- discussion ------------------------------------------------------
+
+    def ready_players(self, session_id: str, round_number: int) -> set[str]:
+        rows = self.connection.execute(
+            "SELECT player_id FROM discussion_ready WHERE session_id = %s AND round = %s",
+            (session_id, round_number),
+        )
+        return {str(row["player_id"]) for row in rows}
+
+    def set_ready(
+        self, session_id: str, round_number: int, player_id: str, ready: bool
+    ) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO discussion_ready (session_id, round, player_id)
+               VALUES (%s, %s, %s) ON CONFLICT DO NOTHING"""
+            if ready
+            else """DELETE FROM discussion_ready
+                    WHERE session_id = %s AND round = %s AND player_id = %s""",
+            (session_id, round_number, player_id),
+        )
+
+    # ---- solves ----------------------------------------------------------
+
+    def solves(self, session_id: str) -> list[SolveRecord]:
+        """First correct solver of each challenge. The primary key allows one per match."""
+        rows = self.connection.execute(
+            """SELECT challenge_id, completed_by FROM challenge_completions
+               WHERE session_id = %s ORDER BY completed_at, challenge_id""",
+            (session_id,),
+        )
+        return [
+            SolveRecord(row["challenge_id"], str(row["completed_by"])) for row in rows
+        ]
+
+    # ---- chat ------------------------------------------------------------
+    # Writers hold the room's exclusive lock, so IDs become visible in order and
+    # a reader's "after" cursor can never skip a message.
+
+    _CHAT = """SELECT m.id, m.player_id, p.display_name, m.body, m.created_at
+               FROM chat_messages m JOIN players p ON p.id = m.player_id"""
+
+    @staticmethod
+    def _message(row) -> ChatRecord:
+        return ChatRecord(
+            row["id"],
+            str(row["player_id"]),
+            row["display_name"],
+            row["body"],
+            row["created_at"].astimezone(UTC),
+        )
+
+    def last_chat_id(self, session_id: str) -> int:
+        return self.connection.execute(
+            "SELECT coalesce(max(id), 0) AS id FROM chat_messages WHERE session_id = %s",
+            (session_id,),
+        ).fetchone()["id"]
+
+    def chat_after(self, session_id: str, after: int) -> list[ChatRecord]:
+        """The next page after a cursor, or the newest page when there is no cursor."""
+        rows = self.connection.execute(
+            f"""{self._CHAT} WHERE m.session_id = %s AND m.id > %s
+                ORDER BY m.id {"ASC" if after else "DESC"} LIMIT %s""",
+            (session_id, after, HISTORY_PAGE),
+        ).fetchall()
+        return sorted(map(self._message, rows), key=lambda m: m.message_id)
+
+    def find_chat(
+        self, session_id: str, player_id: str, client_id: str
+    ) -> ChatRecord | None:
+        row = self.connection.execute(
+            f"""{self._CHAT} WHERE m.session_id = %s AND m.player_id = %s
+                AND m.client_id = %s""",
+            (session_id, player_id, client_id),
+        ).fetchone()
+        return self._message(row) if row else None
+
+    def chat_count_since(self, session_id: str, player_id: str, since: datetime) -> int:
+        return self.connection.execute(
+            """SELECT count(*) AS total FROM chat_messages
+               WHERE session_id = %s AND player_id = %s AND created_at > %s""",
+            (session_id, player_id, since),
+        ).fetchone()["total"]
+
+    def add_chat(
+        self, session_id: str, player_id: str, client_id: str, text: str, at: datetime
+    ) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO chat_messages
+               (session_id, player_id, client_id, body, created_at)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (session_id, player_id, client_id, text, at),
         )
 
     # ---- sabotage -------------------------------------------------------

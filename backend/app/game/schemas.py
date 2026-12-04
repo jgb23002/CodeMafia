@@ -5,8 +5,9 @@ roles or individual votes are ever serialized here.
 """
 
 from typing import Literal
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.app.matches import Winner, WinReason
 from backend.app.sabotage import SabotageAction
@@ -17,7 +18,28 @@ class VoteInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     # The round the client believes it is voting in. A stale client is rejected.
     round: int = Field(ge=1, le=5)
-    candidate_player_id: str = Field(min_length=1, max_length=64)
+    candidate_player_id: str | None = Field(default=None, min_length=1, max_length=64)
+    # Abstaining is explicit, so a missing candidate is an error and never a skipped vote.
+    abstain: bool = False
+
+    @model_validator(mode="after")
+    def one_choice(self):
+        if self.abstain == (self.candidate_player_id is not None):
+            raise ValueError("Choose a candidate or abstain.")
+        return self
+
+
+class ReadyInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    round: int = Field(ge=1, le=5)
+    ready: bool
+
+
+class ChatInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    client_id: UUID
+    # Length is checked after cleaning in the service (INVALID_MESSAGE).
+    text: str = Field(max_length=2000, strict=True)
 
 
 class SabotageInput(BaseModel):
@@ -44,7 +66,11 @@ class MyPlayer(BaseModel):
 
 
 class VotingStatus(BaseModel):
-    """Aggregate only: who voted for whom stays private."""
+    """Aggregate only: who voted for whom stays private.
+
+    votes_cast counts completed ballots, including abstentions. A caller who
+    has_voted without a my_vote abstained.
+    """
 
     votes_cast: int
     eligible_voters: int
@@ -52,6 +78,22 @@ class VotingStatus(BaseModel):
     my_vote: str | None
     can_eliminate: bool
     threshold: int
+
+
+class DiscussionStatus(BaseModel):
+    """Skip Discussion progress. Bots never hold up the human players."""
+
+    ready_count: int
+    eligible_players: int
+    is_ready: bool
+
+
+class Solve(BaseModel):
+    """A validated first solve. Public: it carries no answer and no role."""
+
+    challenge_id: str
+    player_id: str
+    points: int
 
 
 class SabotageStatus(BaseModel):
@@ -72,6 +114,7 @@ class RoundEffects(BaseModel):
 class RoundOutcome(BaseModel):
     round: int
     votes_cast: int
+    abstentions: int
     eliminated_player_id: str | None
     elimination_round: bool
 
@@ -93,9 +136,13 @@ class GameSnapshot(BaseModel):
     server_time: str
     solved_count: int
     escape_target: int
+    solves: list[Solve]
+    # Newest chat message in this room; clients fetch chat only when it grows.
+    chat_last_id: int
     voice_enabled: bool
     me: MyPlayer
     players: list[GamePlayer]
+    discussion: DiscussionStatus | None
     voting: VotingStatus | None
     sabotage: SabotageStatus | None
     effects: RoundEffects
@@ -108,6 +155,26 @@ class VoteAccepted(BaseModel):
     round: int
     phase: Phase
     state_version: int
+
+
+class ReadyAccepted(BaseModel):
+    accepted: Literal[True]
+    round: int
+    ready: bool
+    phase: Phase
+    state_version: int
+
+
+class ChatMessage(BaseModel):
+    message_id: int
+    player_id: str
+    display_name: str
+    text: str
+    sent_at: str
+
+
+class ChatHistory(BaseModel):
+    messages: list[ChatMessage]
 
 
 class SabotageAccepted(BaseModel):

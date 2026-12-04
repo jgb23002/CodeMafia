@@ -3,34 +3,11 @@ import { useApi } from '../api/ApiProvider';
 import type { VoiceReportCategory, GameSnapshot } from '../api/types';
 import { Button } from '../components/Button';
 import { useMutation } from '../hooks/useMutation';
-import { formatClock, useCountdown } from '../pages/ChallengePage';
-import { VoiceMesh } from './VoiceMesh';
+import { UNSUPPORTED, captureMicrophone, permissionMessage, voiceSupported } from './useVoice';
+import type { Voice } from './useVoice';
 import type { VoicePeer } from './VoiceMesh';
 
-type Status = 'off' | 'permission' | 'connecting' | 'connected';
-
-interface VoiceSession {
-  microphone?: MediaStream;
-  context?: AudioContext;
-  mesh?: VoiceMesh;
-}
-
-function permissionMessage(error: unknown): string {
-  const name = error instanceof DOMException ? error.name : '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Microphone permission was denied. Allow it in your browser to use voice.';
-  if (name === 'NotFoundError') return 'No microphone was found. Connect a microphone and try again.';
-  if (name === 'NotReadableError' || name === 'AbortError') return 'The microphone is unavailable. Check that it is connected and free to use.';
-  return 'Voice could not start. You can continue playing and vote as usual.';
-}
-
-function captureMicrophone(): Promise<MediaStream> {
-  return navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    video: false,
-  });
-}
-
-export function MicrophoneCheck() {
+function MicrophoneCheck() {
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
   const [failure, setFailure] = useState('');
@@ -38,15 +15,15 @@ export function MicrophoneCheck() {
   async function check() {
     setStatus('');
     setFailure('');
-    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
-      setFailure('This browser cannot use microphone voice here. Try a current browser on HTTPS.');
+    if (!voiceSupported()) {
+      setFailure(UNSUPPORTED);
       return;
     }
     setPending(true);
     try {
       const microphone = await captureMicrophone();
       microphone.getTracks().forEach((track) => track.stop());
-      setStatus('Microphone is available. Enable voice chat when discussion begins.');
+      setStatus('Microphone is available. Join voice when you’re ready.');
     } catch (error) {
       setFailure(permissionMessage(error));
     } finally {
@@ -57,7 +34,7 @@ export function MicrophoneCheck() {
   return (
     <div>
       <Button variant="ghost" loading={pending} loadingText="Checking microphone…" onClick={() => void check()}>
-        Test microphone for discussion
+        Test microphone
       </Button>
       {status && <p role="status">{status}</p>}
       {failure && <p role="alert" className="form-error">{failure}</p>}
@@ -124,6 +101,7 @@ function Participant({
   const level = useAudioLevel(context, input);
   const micMuted = own ? (stream ? muted : undefined) : peer?.muted;
   const speaking = !micMuted && level > 0.025;
+  const linkLabel = peer?.link === 'lost' ? 'Can’t connect' : peer?.link === 'connecting' ? 'Connecting…' : null;
   return (
     <li className="slot slot--filled voice-participant">
       <div className="voice-participant__identity">
@@ -132,7 +110,7 @@ function Participant({
       </div>
       <span className="slot__tags">
         <span className={`tag${speaking ? ' tag--you' : ''}`} data-testid={own ? 'voice-self-status' : undefined}>
-          {micMuted === undefined ? 'Voice off' : micMuted ? 'Mic muted' : speaking ? 'Speaking' : 'Mic on'}
+          {linkLabel ?? (micMuted === undefined ? 'Voice off' : micMuted ? 'Mic muted' : speaking ? 'Speaking' : 'Mic on')}
         </span>
         {own && stream && <meter min={0} max={0.35} value={Math.min(0.35, level)} aria-label="Microphone level" />}
         {onMute && peer && <Button variant="ghost" aria-pressed={muted} onClick={onMute}>
@@ -145,158 +123,69 @@ function Participant({
   );
 }
 
-export function VoicePanel({ game, code, token }: { game: GameSnapshot; code: string; token: string }) {
+/** Voice controls and participants. The session itself lives in useVoice, so hiding this never drops audio. */
+export function VoicePanel({ game, code, token, voice }: { game: GameSnapshot; code: string; token: string; voice: Voice }) {
   const api = useApi();
-  const [status, setStatus] = useState<Status>('off');
-  const [message, setMessage] = useState('');
-  const [peers, setPeers] = useState<Record<string, VoicePeer>>({});
-  const [muted, setMuted] = useState(true);
+  const { status, message, peers, muted } = voice;
   const [deafened, setDeafened] = useState(false);
   const [localMutes, setLocalMutes] = useState<string[]>([]);
   const [reported, setReported] = useState<string | null>(null);
   const [reportSent, setReportSent] = useState(false);
   const [category, setCategory] = useState<VoiceReportCategory>('HARASSMENT');
-  const current = useRef<VoiceSession | null>(null);
-  const seconds = useCountdown(game.secondsRemaining, `${game.stateVersion}-${game.phaseDeadline}`);
-  const supported = game.voiceEnabled !== false && Boolean(api.voiceUrl);
   const humans = game.players.filter((player) => player.isActive && !player.isBot);
-  const hasPartner = humans.some((player) => player.id !== game.me.id);
-  const eligible = supported && hasPartner && game.me.isActive && seconds !== 0;
   const report = useMutation((id: string, reason: VoiceReportCategory) => api.reportVoice!(code, token, id, reason));
 
-  function release() {
-    const session = current.current;
-    current.current = null;
-    session?.mesh?.close();
-    session?.microphone?.getTracks().forEach((track) => track.stop());
-    if (session?.context && session.context.state !== 'closed') void session.context.close().catch(() => {});
-  }
-
-  function stop(reason = '') {
-    release();
-    setPeers({});
-    setMuted(true);
-    setStatus('off');
-    setMessage(reason);
-  }
-
-  useEffect(() => {
-    const leavePage = () => stop();
-    window.addEventListener('pagehide', leavePage);
-    return () => {
-      window.removeEventListener('pagehide', leavePage);
-      release();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!eligible && current.current) stop('Voice has ended for this discussion.');
-  }, [eligible]);
-
-  async function enable() {
-    if (!eligible || current.current || !api.voiceUrl) return;
-    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined'
-        || typeof WebSocket === 'undefined') {
-      setMessage('This browser cannot use microphone voice here. Try a current browser on HTTPS.');
-      return;
-    }
-    const session: VoiceSession = {};
-    current.current = session;
-    setMessage('');
-    setStatus('permission');
-    try {
-      if (typeof AudioContext !== 'undefined') {
-        session.context = new AudioContext();
-        void session.context.resume().catch(() => {});
-      }
-      const mic = await captureMicrophone();
-      if (current.current !== session) {
-        mic.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      session.microphone = mic;
-      mic.getAudioTracks().forEach((track) => {
-        track.enabled = false;
-        track.onended = () => {
-          if (current.current === session) stop('Your microphone was disconnected. Reconnect it and try again.');
-        };
-      });
-      setMuted(true);
-      setStatus('connecting');
-      session.mesh = new VoiceMesh(api.voiceUrl(code), token, mic,
-        (update) => { if (current.current === session) setPeers(update); },
-        () => { if (current.current === session) setStatus('connected'); },
-        (error) => { if (current.current === session) stop(error); });
-    } catch (error) {
-      if (current.current === session) stop(permissionMessage(error));
-    }
-  }
-
   return (
-    <section className="phase-panel" aria-labelledby="discussion-heading">
-      <h2 id="discussion-heading">Talk it over</h2>
-      {seconds !== null && <p>Discussion time left <strong>{formatClock(seconds)}</strong></p>}
-      <p>Share what you noticed. Voting opens when discussion ends.</p>
-      <p className="field__hint">
-        {game.round < 3 ? `Round ${game.round} uses suspicion voting. Nobody can be eliminated until round 3.` : 'This round’s vote can eliminate a player.'}
-      </p>
-      {!game.me.isActive ? <p>Discussion audio is limited to active players.</p> : !hasPartner
-        ? <p>No other human players are available for voice chat.</p> : supported && (
-        <>
-          <h3>Voice chat</h3>
-          <p className="field__hint">Keep personal information private. Voice is optional. Direct connections can expose network addresses to peers.</p>
-          <p role="status">{{
-            off: 'Voice off', permission: 'Waiting for microphone permission…',
-            connecting: 'Connecting voice…', connected: 'Voice connected',
-          }[status]}</p>
-          {message && <p role="alert" className="form-error">{message}</p>}
-          <div className="sabotage-actions">
-            {status === 'off' && <Button disabled={!eligible} onClick={() => void enable()}>{message ? 'Reconnect voice' : 'Enable voice chat'}</Button>}
-            {status === 'connected' && (
-              <>
-                <Button aria-pressed={!muted} onClick={() => {
-                  current.current?.mesh?.setMuted(!muted);
-                  setMuted(!muted);
-                }}>{muted ? 'Unmute microphone' : 'Mute microphone'}</Button>
-                <Button variant="ghost" aria-pressed={deafened} onClick={() => setDeafened(!deafened)}>
-                  {deafened ? 'Undeafen' : 'Deafen'}
-                </Button>
-              </>
-            )}
-            {status !== 'off' && <Button variant="ghost" onClick={() => stop()}>Disable voice chat</Button>}
-          </div>
-          <ul className="slots" aria-label="Discussion participants">
-            {humans.map((player) => {
-              const own = player.id === game.me.id;
-              return <Participant key={player.id} name={player.name} own={own} context={current.current?.context}
-                stream={own ? current.current?.microphone : undefined} peer={peers[player.id]}
-                muted={own ? muted : localMutes.includes(player.id)} deafened={deafened}
-                onMute={own ? undefined : () => setLocalMutes((previous) =>
-                  previous.includes(player.id) ? previous.filter((id) => id !== player.id) : [...previous, player.id])}
-                onReport={own || !api.reportVoice ? undefined : () => {
-                  report.reset();
-                  setReportSent(false);
-                  setReported(player.id);
-                }} />;
-            })}
-          </ul>
-          {reported && <form className="voice-report" onSubmit={async (event) => {
-            event.preventDefault();
-            const result = await report.run(reported, category);
-            if (result.ok) { setReported(null); setReportSent(true); }
-          }}>
-            <label htmlFor="voice-report-category">Reason for reporting {game.players.find((player) => player.id === reported)?.name}</label>
-            <select id="voice-report-category" value={category} onChange={(event) => setCategory(event.target.value as VoiceReportCategory)}>
-              <option value="HARASSMENT">Harassment</option><option value="HATE">Hate speech</option>
-              <option value="THREATS">Threats</option><option value="OTHER">Other inappropriate behavior</option>
-            </select>
-            <Button type="submit" loading={report.pending}>Send report</Button>
-            <Button variant="ghost" type="button" onClick={() => setReported(null)}>Cancel report</Button>
-            {report.error && <p role="alert" className="form-error">{report.error.message}</p>}
-          </form>}
-          {reportSent && <p role="status">Report saved for moderator review.</p>}
-        </>
+    <>
+      <p className="field__hint">Optional, never recorded, and open for the whole match. Keep personal information private. Direct connections can expose network addresses to peers.</p>
+      <p role="status">{{
+        off: 'Not in voice', permission: 'Waiting for microphone permission…', connecting: 'Connecting voice…',
+        reconnecting: 'Connection lost. Reconnecting voice…', connected: 'Voice connected',
+      }[status]}</p>
+      {message && <p role="alert" className="form-error">{message}</p>}
+      {Object.values(peers).some((peer) => peer.link === 'lost') && (
+        <p className="field__hint">Some players can’t be reached directly from this network. Use the chat with them.</p>
       )}
-    </section>
+      <div className="sabotage-actions">
+        {status === 'off' && <Button onClick={() => void voice.join()}>{message ? 'Reconnect voice' : 'Join voice'}</Button>}
+        {status === 'connected' && (
+          <Button variant="ghost" aria-pressed={deafened} onClick={() => setDeafened(!deafened)}>
+            {deafened ? 'Undeafen' : 'Deafen'}
+          </Button>
+        )}
+        {status !== 'off' && <Button variant="ghost" onClick={voice.leave}>Leave voice</Button>}
+      </div>
+      {status === 'off' && <MicrophoneCheck />}
+      <ul className="slots" aria-label="Voice participants">
+        {humans.map((player) => {
+          const own = player.id === game.me.id;
+          return <Participant key={player.id} name={player.name} own={own} context={voice.context}
+            stream={own ? voice.microphone : undefined} peer={peers[player.id]}
+            muted={own ? muted : localMutes.includes(player.id)} deafened={deafened}
+            onMute={own ? undefined : () => setLocalMutes((previous) =>
+              previous.includes(player.id) ? previous.filter((id) => id !== player.id) : [...previous, player.id])}
+            onReport={own || !api.reportVoice ? undefined : () => {
+              report.reset();
+              setReportSent(false);
+              setReported(player.id);
+            }} />;
+        })}
+      </ul>
+      {reported && <form className="voice-report" onSubmit={async (event) => {
+        event.preventDefault();
+        const result = await report.run(reported, category);
+        if (result.ok) { setReported(null); setReportSent(true); }
+      }}>
+        <label htmlFor="voice-report-category">Reason for reporting {game.players.find((player) => player.id === reported)?.name}</label>
+        <select id="voice-report-category" value={category} onChange={(event) => setCategory(event.target.value as VoiceReportCategory)}>
+          <option value="HARASSMENT">Harassment</option><option value="HATE">Hate speech</option>
+          <option value="THREATS">Threats</option><option value="OTHER">Other inappropriate behavior</option>
+        </select>
+        <Button type="submit" loading={report.pending}>Send report</Button>
+        <Button variant="ghost" type="button" onClick={() => setReported(null)}>Cancel report</Button>
+        {report.error && <p role="alert" className="form-error">{report.error.message}</p>}
+      </form>}
+      {reportSent && <p role="status">Report saved for moderator review.</p>}
+    </>
   );
 }

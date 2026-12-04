@@ -54,6 +54,7 @@ record the original acceptance criteria.
 | Week 12 challenge engine, challenge screen and tests (Gabriella) | Claude (Claude Code), recorded as `Co-Authored-By` on commits 39c2a91…65ac629 | Code and test generation from the team's API contract | Gabriella reviewed, ran and submitted the work in PRs #19/#20 |
 | Week 12 merges and the escape-reason fix (Jiya) | Claude (Claude Code), commits 5191907, b31f840, 96f8b33 | Conflict resolution and a small fix | Jiya reviewed and merged |
 | Week 13 final integration (Jiya) | Claude Code (Claude Opus 5.5), commits 1c5b85f, 30eb604, 2b15855 and the documentation commit | Round engine, `/game` sync, voting, sabotage wiring, reconnect, stale-state protection, game/result UI, tests, review notes, docs | Jiya directed the scope, approved building the missing engine pieces, and must review the diff and run the demo |
+| Post-presentation peer feedback (Jiya) | Claude Code (Claude Opus 5.5), branch `feature/post-presentation-feedback` | Room chat, whole-match voice, Skip Discussion, Skip Vote, solve notifications, leave confirmation, migration 008, tests and docs | Jiya directed the scope and must review the diff and run the hosted checks |
 | Pull request descriptions | Claude Code | Several PR bodies (#17–#22) were drafted with AI | Authors checked them before merging |
 | Other work (Phase 1 frontend, schema, CI, foundation) | **To be confirmed by each member** | — | Add a row if you used AI assistance |
 

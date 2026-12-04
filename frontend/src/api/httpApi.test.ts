@@ -289,6 +289,35 @@ describe('httpApi challenges', () => {
       expect(JSON.parse(sab.lastCall().init.body as string)).toEqual({ round: 2, action: 'HIDE_CLUE' });
     });
 
+    it('skips votes explicitly and maps ready, chat and solves', async () => {
+      const skip = setup(jsonResponse(200, { accepted: true, round: 3, phase: 'VOTING', state_version: 8 }));
+      await skip.api.castVote('AB7K9Q', 't', 3, null);
+      expect(JSON.parse(skip.lastCall().init.body as string)).toEqual({ round: 3, abstain: true });
+
+      const ready = setup(jsonResponse(200, { accepted: true }));
+      await ready.api.setDiscussionReady('AB7K9Q', 't', 2, true);
+      expect(ready.lastCall().url).toBe('http://api.test/api/sessions/AB7K9Q/discussion/ready');
+      expect(JSON.parse(ready.lastCall().init.body as string)).toEqual({ round: 2, ready: true });
+
+      const wire = { message_id: 5, player_id: 'p2', display_name: 'Bob', text: 'hi', sent_at: '2026-12-03T18:00:00+00:00' };
+      const message = { id: 5, playerId: 'p2', playerName: 'Bob', text: 'hi', sentAt: wire.sent_at };
+      const history = setup(jsonResponse(200, { messages: [wire] }));
+      expect(await history.api.getChat('AB7K9Q', 't', 4)).toEqual([message]);
+      expect(history.lastCall().url).toBe('http://api.test/api/sessions/AB7K9Q/chat?after=4');
+      const send = setup(jsonResponse(201, wire));
+      expect(await send.api.sendChat('AB7K9Q', 't', 'id-1', 'hi')).toEqual(message);
+      expect(JSON.parse(send.lastCall().init.body as string)).toEqual({ client_id: 'id-1', text: 'hi' });
+
+      const game = setup(jsonResponse(200, {
+        ...snapshotWire, chat_last_id: 5, solves: [{ challenge_id: 'CM03', player_id: 'p2', points: 10 }],
+        discussion: { ready_count: 2, eligible_players: 4, is_ready: true },
+      }));
+      expect(await game.api.getGame('AB7K9Q', 't')).toMatchObject({
+        chatLastId: 5, solves: [{ challengeId: 'CM03', playerId: 'p2', points: 10 }],
+        discussion: { readyCount: 2, eligiblePlayers: 4, isReady: true },
+      });
+    });
+
     it('maps STALE_STATE conflicts to a known error code', async () => {
       const { api } = setup(jsonResponse(409, { error: { code: 'STALE_STATE', message: 'x', details: {} } }));
       await expect(api.castVote('AB7K9Q', 't', 1, 'p2')).rejects.toMatchObject({ code: 'STALE_STATE', status: 409 });
