@@ -9,7 +9,11 @@ from backend.app.config import Settings
 from backend.app.database import Database
 from backend.app.db.cleanup import cleanup_completed
 from backend.app.db.migrations import current_version, migrate
-from backend.app.db.production import upgrade_to_008, verify_neon_target
+from backend.app.db.production import (
+    UpgradeRefused,
+    upgrade_to_008,
+    verify_neon_target,
+)
 from backend.app.db.seeds import seed_challenges
 
 
@@ -58,7 +62,10 @@ def main() -> int:
         elif args.command == "upgrade-production-008":
             if settings.release_challenges_file is None:
                 raise ValueError("Provide the approved private challenge file.")
-            verify_neon_target(database.url, args.neon_host)
+            try:
+                verify_neon_target(database.url, args.neon_host)
+            except ValueError as error:
+                raise UpgradeRefused(str(error)) from None
             report = upgrade_to_008(
                 database,
                 settings.release_challenges_file,
@@ -74,6 +81,8 @@ def main() -> int:
                     {"changed": changed, "schema_version": current_version(database)}
                 )
             )
+    except UpgradeRefused as error:
+        parser.exit(1, f"Upgrade refused, nothing was changed: {error}\n")
     except (psycopg.Error, ValueError, RuntimeError):
         # Connection errors can contain credentials. Deliberately omit their text.
         parser.exit(

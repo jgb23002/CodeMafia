@@ -24,6 +24,10 @@ PRESERVED = (
 )
 
 
+class UpgradeRefused(RuntimeError):
+    """A safeguard stopped the upgrade. Messages never contain connection details."""
+
+
 def verify_neon_target(database_url: str, expected_host: str) -> None:
     target = conninfo_to_dict(database_url)
     if (
@@ -63,23 +67,30 @@ def upgrade_to_008(database: Database, puzzle_file: Path, *, expected_database: 
     expected_puzzles = {row["id"]: row for row in load_release_challenges(puzzle_file)}
     with database.connect() as connection:
         if connection.info.dbname != expected_database:
-            raise RuntimeError("Unexpected database.")
+            raise UpgradeRefused("Unexpected database.")
         connection.execute("SET LOCAL lock_timeout = '5s'")
         lock_migrations(connection, database.schema)
         connection.execute(
             f"LOCK TABLE schema_migrations, {', '.join(PRESERVED)} IN ACCESS EXCLUSIVE MODE"
         )
-        clients = connection.execute(
+        if connection.execute(
             """SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
                AND backend_type = 'client backend' AND pid != pg_backend_pid() LIMIT 1"""
-        ).fetchone()
-        if (
-            clients
-            or connection.execute(
-                "SELECT 1 FROM sessions WHERE phase NOT IN ('WAITING', 'GAME_OVER') LIMIT 1"
-            ).fetchone()
-        ):
-            raise RuntimeError("Close other clients and let active games finish first.")
+        ).fetchone():
+            raise UpgradeRefused(
+                "Close other clients first: suspend the API and close the Neon SQL editor."
+            )
+        # Matches advance only while someone polls, so an abandoned one never finishes.
+        # It is preserved as it is and must not block the upgrade forever.
+        if connection.execute(
+            """SELECT 1 FROM sessions s WHERE phase NOT IN ('WAITING', 'GAME_OVER')
+               AND greatest(s.started_at, s.phase_started_at,
+                            (SELECT max(last_seen_at) FROM players WHERE session_id = s.id))
+                   > clock_timestamp() - interval '15 minutes' LIMIT 1"""
+        ).fetchone():
+            raise UpgradeRefused(
+                "Let active games finish first, or wait 15 minutes after the last activity."
+            )
 
         versions = [
             row["version"]
@@ -88,21 +99,21 @@ def upgrade_to_008(database: Database, puzzle_file: Path, *, expected_database: 
             )
         ]
         if versions != list(range(1, 8)):
-            raise RuntimeError("Expected exactly migrations 001 through 007.")
+            raise UpgradeRefused("Expected exactly migrations 001 through 007.")
         puzzles = connection.execute(
             "SELECT id, kind, round, prompt, answer_key FROM challenges"
         ).fetchall()
         if {row["id"]: row for row in puzzles} != expected_puzzles:
-            raise RuntimeError(
+            raise UpgradeRefused(
                 "Stored challenges differ from the approved private file."
             )
 
         before = _fingerprints(connection)
         if migrate_in_transaction(connection) != [8]:
-            raise RuntimeError("Expected to apply only migration 008.")
+            raise UpgradeRefused("Expected to apply only migration 008.")
         after = _fingerprints(connection)
         if before != after:
-            raise RuntimeError("Existing records changed during the migration.")
+            raise UpgradeRefused("Existing records changed during the migration.")
 
     return {
         "schema_version": 8,
