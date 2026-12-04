@@ -1,4 +1,4 @@
-"""Guard the one-time upgrade of the hosted database from 006 to 007."""
+"""Guard the one-time upgrade of the hosted database from 007 to 008."""
 
 import hashlib
 import os
@@ -12,7 +12,20 @@ from backend.app.database import Database
 from backend.app.db.migrations import lock_migrations, migrate_in_transaction
 from backend.app.db.seeds import load_release_challenges
 
-PRESERVED = ("sessions", "players", "results", "final_scores", "challenges")
+PRESERVED = (
+    "sessions",
+    "players",
+    "role_assignments",
+    "votes",
+    "challenge_completions",
+    "results",
+    "final_scores",
+    "challenges",
+)
+
+
+class UpgradeRefused(RuntimeError):
+    """A safeguard stopped the upgrade. Messages never contain connection details."""
 
 
 def verify_neon_target(database_url: str, expected_host: str) -> None:
@@ -38,11 +51,8 @@ def _fingerprints(connection) -> dict[str, tuple[int, str]]:
         digest = hashlib.sha256()
         count = 0
         query = sql.SQL(
-            "SELECT (to_jsonb(source) {})::text AS record FROM {} source ORDER BY 1"
-        ).format(
-            sql.SQL("- 'is_bot'") if table == "players" else sql.SQL(""),
-            sql.Identifier(table),
-        )
+            "SELECT to_jsonb(source)::text AS record FROM {} source ORDER BY 1"
+        ).format(sql.Identifier(table))
         with connection.cursor(name=f"verify_{table}") as cursor:
             cursor.execute(query)
             for row in cursor:
@@ -53,28 +63,34 @@ def _fingerprints(connection) -> dict[str, tuple[int, str]]:
     return fingerprints
 
 
-def upgrade_to_007(database: Database, puzzle_file: Path, *, expected_database: str):
+def upgrade_to_008(database: Database, puzzle_file: Path, *, expected_database: str):
     expected_puzzles = {row["id"]: row for row in load_release_challenges(puzzle_file)}
     with database.connect() as connection:
         if connection.info.dbname != expected_database:
-            raise RuntimeError("Unexpected database.")
+            raise UpgradeRefused("Unexpected database.")
         connection.execute("SET LOCAL lock_timeout = '5s'")
         lock_migrations(connection, database.schema)
         connection.execute(
-            "LOCK TABLE schema_migrations, sessions, players, results, final_scores, challenges "
-            "IN ACCESS EXCLUSIVE MODE"
+            f"LOCK TABLE schema_migrations, {', '.join(PRESERVED)} IN ACCESS EXCLUSIVE MODE"
         )
-        clients = connection.execute(
+        if connection.execute(
             """SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
                AND backend_type = 'client backend' AND pid != pg_backend_pid() LIMIT 1"""
-        ).fetchone()
-        if (
-            clients
-            or connection.execute(
-                "SELECT 1 FROM sessions WHERE phase NOT IN ('WAITING', 'GAME_OVER') LIMIT 1"
-            ).fetchone()
-        ):
-            raise RuntimeError("Close other clients and let active games finish first.")
+        ).fetchone():
+            raise UpgradeRefused(
+                "Close other clients first: suspend the API and close the Neon SQL editor."
+            )
+        # Matches advance only while someone polls, so an abandoned one never finishes.
+        # It is preserved as it is and must not block the upgrade forever.
+        if connection.execute(
+            """SELECT 1 FROM sessions s WHERE phase NOT IN ('WAITING', 'GAME_OVER')
+               AND greatest(s.started_at, s.phase_started_at,
+                            (SELECT max(last_seen_at) FROM players WHERE session_id = s.id))
+                   > clock_timestamp() - interval '15 minutes' LIMIT 1"""
+        ).fetchone():
+            raise UpgradeRefused(
+                "Let active games finish first, or wait 15 minutes after the last activity."
+            )
 
         versions = [
             row["version"]
@@ -82,30 +98,25 @@ def upgrade_to_007(database: Database, puzzle_file: Path, *, expected_database: 
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
         ]
-        if versions != list(range(1, 7)):
-            raise RuntimeError("Expected exactly migrations 001 through 006.")
+        if versions != list(range(1, 8)):
+            raise UpgradeRefused("Expected exactly migrations 001 through 007.")
         puzzles = connection.execute(
             "SELECT id, kind, round, prompt, answer_key FROM challenges"
         ).fetchall()
         if {row["id"]: row for row in puzzles} != expected_puzzles:
-            raise RuntimeError(
+            raise UpgradeRefused(
                 "Stored challenges differ from the approved private file."
             )
 
         before = _fingerprints(connection)
-        if migrate_in_transaction(connection) != [7]:
-            raise RuntimeError("Expected to apply only migration 007.")
+        if migrate_in_transaction(connection) != [8]:
+            raise UpgradeRefused("Expected to apply only migration 008.")
         after = _fingerprints(connection)
-        if (
-            before != after
-            or connection.execute(
-                "SELECT 1 FROM players WHERE is_bot IS DISTINCT FROM false LIMIT 1"
-            ).fetchone()
-        ):
-            raise RuntimeError("Existing records changed during the migration.")
+        if before != after:
+            raise UpgradeRefused("Existing records changed during the migration.")
 
     return {
-        "schema_version": 7,
+        "schema_version": 8,
         "before": {table: count for table, (count, _) in before.items()},
         "after": {table: count for table, (count, _) in after.items()},
         "private_challenges_unchanged": True,

@@ -22,7 +22,7 @@ def test_managed_credentials_are_short_lived_and_keep_provider_key_server_side(
     def response(request, timeout):
         assert request.full_url == "https://turnix.io/api/v1/credentials/ice"
         assert request.get_header("Authorization") == "Bearer test-only-token"
-        assert json.loads(request.data) == {"ttl": 600}
+        assert json.loads(request.data) == {"ttl": 1800}
         assert timeout == 4
         return io.BytesIO(
             json.dumps(

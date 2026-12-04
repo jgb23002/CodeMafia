@@ -1,6 +1,6 @@
 # PostgreSQL database and challenge content
 
-CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 7.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 8.
 
 ## Schema
 
@@ -12,7 +12,9 @@ CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 7.
 | challenges | Stable CM01–CM10 IDs, coding/escape type, round 1–5, unique round/type, private JSON answer key |
 | attempts | UUID PK, same-room author, challenge FK, private answer, correctness, timestamp |
 | challenge_completions | Unique session/challenge pair prevents double-counted progress; same-room solver |
-| votes | Unique session/round/voter, same-room voter and target, no self-votes |
+| votes | Unique session/round/voter, same-room voter and target, no self-votes; a null target is an abstention (migration 008) |
+| chat_messages | Migration 008: room text chat, same-room author, 1–300 characters, unique client ID per author so retries post once |
+| discussion_ready | Migration 008: one Skip Discussion confirmation per session, round and player |
 | results | One result/session, winner, reason, solved count, rounds played, completion timestamp |
 | final_scores | One persisted score per completed match and player, same-room foreign key and legacy backfill (migration 004) |
 | sabotage_actions, round_outcomes | Persist one action or resolution per round (migration 003) |
@@ -43,6 +45,9 @@ change. New schema changes require a new numbered migration. Startup checks the
 expected version; it never applies migrations automatically.
 Migration 007 adds `players.is_bot`. Existing player rows default to human,
 and existing sessions, scores and challenge records are preserved.
+Migration 008 adds the chat and discussion tables and allows a null vote target. It
+rewrites no existing rows. Chat is deleted with its match by the retention command.
+Rolling 008 back deletes chat, readiness and abstentions.
 
 `backend/data/challenges.json` is the public development fixture containing ten
 deterministic questions: five coding and five escape, one pair per round. Keys

@@ -46,6 +46,9 @@ export function fakeApi(overrides: Partial<GameApi> = {}): GameApi {
     submitAnswer: vi.fn(overrides.submitAnswer ?? unexpected),
     getGame: vi.fn(overrides.getGame ?? unexpected),
     castVote: vi.fn(overrides.castVote ?? unexpected),
+    setDiscussionReady: vi.fn(overrides.setDiscussionReady ?? unexpected),
+    getChat: vi.fn(overrides.getChat ?? unexpected),
+    sendChat: vi.fn(overrides.sendChat ?? unexpected),
     sabotage: vi.fn(overrides.sabotage ?? unexpected),
     getResults: vi.fn(overrides.getResults ?? unexpected),
   };
