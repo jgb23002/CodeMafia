@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link, Outlet, useLocation, useMatch } from 'react-router-dom';
+import { ToastProvider } from '../components/Toasts';
 
 export function Layout() {
   const roomMatch = useMatch('/room/:code/*');
@@ -30,7 +31,7 @@ export function Layout() {
         )}
       </header>
       <main id="main-content" ref={main} tabIndex={-1} className={isLanding ? 'app-main app-main--wide' : 'app-main'}>
-        <Outlet />
+        <ToastProvider><Outlet /></ToastProvider>
       </main>
       <footer className="app-footer">CodeMafia: Escape the System · CSE 4095</footer>
     </div>

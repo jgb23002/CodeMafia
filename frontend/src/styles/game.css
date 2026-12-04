@@ -1041,3 +1041,206 @@
   border-radius: var(--radius-md);
   padding: var(--space-2);
 }
+
+/* ---- Chat and voice dock: collapsed to a small bar unless the player opens it ---- */
+
+.game {
+  padding-bottom: 4.5rem;
+}
+
+.comms {
+  position: fixed;
+  inset: auto max(var(--space-3), env(safe-area-inset-right)) max(var(--space-3), env(safe-area-inset-bottom)) auto;
+  z-index: 20;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+  max-width: calc(100vw - 2 * var(--space-3));
+  pointer-events: none;
+}
+
+.comms > * { pointer-events: auto; }
+
+.comms__bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.comms__bar .button { box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.5); }
+
+/* Quieter than the phase's own actions. */
+.comms__bar .button--secondary {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-cyan);
+  color: var(--color-cyan);
+}
+
+.comms__bar .button--secondary:hover,
+.comms__bar .button--secondary[aria-expanded='true'] { background: var(--color-border); }
+
+.comms__badge {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-coral);
+  color: var(--color-on-accent);
+  font-size: var(--text-sm);
+}
+
+.comms__panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: min(24rem, calc(100vw - 2 * var(--space-3)));
+  max-height: min(34rem, 65dvh);
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 0.6);
+}
+
+.comms__panel[hidden] { display: none; }
+.comms__panel > * { margin: 0; min-width: 0; }
+.comms__panel .slots { grid-template-columns: minmax(0, 1fr); }
+.comms__panel .slot__tags { flex-wrap: wrap; }
+
+.comms__panel--chat {
+  grid-template-rows: auto minmax(6rem, 1fr);
+  height: min(30rem, 55dvh);
+  overflow: hidden;
+}
+
+.comms__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.comms__header h2 { margin: 0; font-size: var(--text-lg); }
+
+.chat__log {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat__message {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-border-strong);
+}
+
+.chat__message--own { border-left-color: var(--color-cyan); }
+.chat__message p { margin: 0; overflow-wrap: anywhere; }
+.chat__meta { color: var(--color-text-muted); font-size: var(--text-sm); }
+.chat__meta strong { color: var(--color-text); }
+
+.chat__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+/* 16px or more keeps iOS from zooming the page when the field is focused. */
+.chat__form input { min-width: 0; width: 100%; box-sizing: border-box; font-size: 1rem; }
+
+/* An open panel never traps game controls: the page makes room beside it, or below on small screens. */
+.game:has(.comms__panel:not([hidden])) { padding-bottom: 72dvh; }
+
+@media (min-width: 64rem) {
+  .game:has(.comms__panel:not([hidden])) { padding-bottom: 4.5rem; }
+
+  .app-main:has(.comms__panel:not([hidden])) {
+    width: auto;
+    margin-right: max(25rem, calc((100vw - var(--content-max)) / 2));
+  }
+}
+
+/* ---- Notifications ---- */
+
+.toasts {
+  position: fixed;
+  inset: auto auto max(var(--space-3), env(safe-area-inset-bottom)) var(--space-3);
+  z-index: 30;
+  display: grid;
+  gap: var(--space-2);
+  width: min(20rem, calc(100vw - 2 * var(--space-3)));
+  pointer-events: none;
+}
+
+/* Phones: above the dock, so the timer stays visible. Wider: top left, clear of answer boxes and the timer. */
+@media (max-width: 47.99rem) {
+  .toasts { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+}
+
+@media (min-width: 48rem) {
+  .toasts { inset: var(--space-3) auto auto var(--space-3); }
+}
+
+.toast {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-cyan);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-glow-cyan);
+  pointer-events: auto;
+}
+
+.toast p { margin: 0; overflow-wrap: anywhere; }
+.toast__title { color: var(--color-cyan); font-weight: var(--weight-bold); }
+
+.toast__close {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-xl);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.toast__close:hover { color: var(--color-text); }
+.toast__close:focus-visible { outline: 2px solid var(--color-focus); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: fade-in var(--duration-base) var(--ease-out); }
+}
+
+/* ---- Confirmation dialog ---- */
+
+.confirm-dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-5);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-top: 3px solid var(--color-coral);
+  border-radius: var(--radius-lg);
+  color: var(--color-text);
+}
+
+.confirm-dialog::backdrop { background: rgb(9 10 18 / 0.8); }
+.confirm-dialog h2 { margin-top: 0; }
+
+.confirm-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}

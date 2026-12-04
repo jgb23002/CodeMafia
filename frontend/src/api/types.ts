@@ -108,6 +108,8 @@ export type ApiErrorCode =
   | 'SABOTAGE_LIMIT'
   | 'INVALID_SABOTAGE'
   | 'GAME_NOT_OVER'
+  | 'INVALID_MESSAGE'
+  | 'CHAT_RATE_LIMITED'
   // PROPOSED, not in backend (mock only)
   | 'ROOM_EXPIRED'
   // Client-side
@@ -183,6 +185,22 @@ export interface GamePlayer {
   connected: boolean;
 }
 
+/** One challenge's first validated solve. Carries no answer and no role. */
+export interface Solve {
+  challengeId: string;
+  playerId: string;
+  points: number;
+}
+
+export interface ChatMessage {
+  /** Increases within a room; also the cursor for fetching newer messages. */
+  id: number;
+  playerId: string;
+  playerName: string;
+  text: string;
+  sentAt: string;
+}
+
 /**
  * The synchronized game state, as this caller may see it (GET /game).
  * Every browser in the room gets the same phase/round/deadline/version;
@@ -200,12 +218,19 @@ export interface GameSnapshot {
   secondsRemaining: number | null;
   solvedCount: number;
   escapeTarget: number;
+  solves?: Solve[];
+  /** Newest chat message in the room. Chat is fetched only when this grows. */
+  chatLastId?: number;
   me: { id: string; name: string; isHost: boolean; isActive: boolean; role: Role };
   players: GamePlayer[];
+  /** Skip Discussion progress; only during DISCUSSION. */
+  discussion?: { readyCount: number; eligiblePlayers: number; isReady: boolean } | null;
   voting: {
+    /** Completed ballots, including skipped votes. */
     votesCast: number;
     eligibleVoters: number;
     hasVoted: boolean;
+    /** Null with hasVoted means this player skipped the vote. */
     myVote: string | null;
     canEliminate: boolean;
     threshold: number;
@@ -213,7 +238,7 @@ export interface GameSnapshot {
   /** Only in the Mafia player's own snapshot. */
   sabotage: { remaining: number; usedThisRound: SabotageAction | null; canAct: boolean } | null;
   effects: { timeReduced: boolean; clueHiddenUntil: string | null };
-  lastRound: { round: number; votesCast: number; eliminatedPlayerId: string | null; eliminationRound: boolean } | null;
+  lastRound: { round: number; votesCast: number; abstentions?: number; eliminatedPlayerId: string | null; eliminationRound: boolean } | null;
   result: { winner: Winner; reason: WinReason } | null;
 }
 
@@ -274,7 +299,14 @@ export interface GameApi {
   submitAnswer(code: string, token: string, challengeId: string, answer: string, round?: number): Promise<AnswerResult>;
   /** Synchronized game state. Polling it also lets the server apply due phase changes. */
   getGame(code: string, token: string): Promise<GameSnapshot>;
-  castVote(code: string, token: string, round: number, candidateId: string): Promise<VoteResult>;
+  /** `candidateId` null skips the vote (an explicit abstention). Final either way. */
+  castVote(code: string, token: string, round: number, candidateId: string | null): Promise<VoteResult>;
+  /** Agree (or stop agreeing) to end this round's discussion early. */
+  setDiscussionReady(code: string, token: string, round: number, ready: boolean): Promise<void>;
+  /** Messages after a cursor, oldest first. `after` 0 returns the newest page. */
+  getChat(code: string, token: string, after: number): Promise<ChatMessage[]>;
+  /** `clientId` identifies one message, so retrying a failed send can't post it twice. */
+  sendChat(code: string, token: string, clientId: string, text: string): Promise<ChatMessage>;
   sabotage(code: string, token: string, round: number, action: SabotageAction): Promise<SabotageResult>;
   /** Final results with every role. Only after GAME_OVER (409 GAME_NOT_OVER before). */
   getResults(code: string, token: string): Promise<MatchResults>;

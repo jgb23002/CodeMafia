@@ -60,7 +60,7 @@ class VoiceSocket {
   static latest: VoiceSocket;
   readyState = 1;
   onmessage?: (event: { data: string }) => void;
-  onclose?: () => void;
+  onclose?: (event?: { code: number }) => void;
   onerror?: () => void;
   onopen?: () => void;
   readonly send = vi.fn();
@@ -82,20 +82,23 @@ function microphone() {
   return { track, getUserMedia };
 }
 
-describe('discussion voice controls', () => {
+describe('voice controls', () => {
   const discussion = makeGame({ phase: 'DISCUSSION', secondsRemaining: 30 });
   const voiceUrl = () => 'wss://api.example.org/voice';
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('checks the microphone locally before discussion and promptly stops capture', async () => {
+  const openVoice = async () => fireEvent.click(await screen.findByRole('button', { name: /^Voice off/ }));
+
+  it('checks the microphone locally before joining and promptly stops capture', async () => {
     const { track, getUserMedia } = microphone();
     renderApp(PLAY, { ...fakeApi({ getGame: async () => makeGame() }), voiceUrl }, SEAT);
-    fireEvent.click(await screen.findByRole('button', { name: 'Test microphone for discussion' }));
+    await openVoice();
+    fireEvent.click(screen.getByRole('button', { name: 'Test microphone' }));
     expect(await screen.findByText(/Microphone is available/)).toBeVisible();
     expect(getUserMedia).toHaveBeenCalledOnce();
     expect(track.stop).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Enable voice chat' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Join voice' })).toBeVisible();
   });
 
   it('asks on demand, handles denial and missing microphone, and keeps gameplay available', async () => {
@@ -104,7 +107,8 @@ describe('discussion voice controls', () => {
     getUserMedia.mockRejectedValueOnce(new DOMException('Missing', 'NotFoundError'));
     let game = discussion;
     renderApp(PLAY, { ...fakeApi({ getGame: async () => game }), voiceUrl }, SEAT);
-    const enable = await screen.findByRole('button', { name: 'Enable voice chat' });
+    await openVoice();
+    const enable = screen.getByRole('button', { name: 'Join voice' });
     expect(getUserMedia).not.toHaveBeenCalled();
     fireEvent.click(enable);
     expect(await screen.findByRole('alert')).toHaveTextContent(/permission was denied/);
@@ -115,13 +119,15 @@ describe('discussion voice controls', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/No microphone was found/);
     game = makeGame({ stateVersion: 2, phase: 'VOTING' });
     expect(await screen.findByRole('heading', { name: 'Suspicion Voting' }, { timeout: 2000 })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Enable voice chat' })).not.toBeInTheDocument();
+    // Voice belongs to the match, so the next phase keeps offering it.
+    expect(screen.getByRole('button', { name: 'Reconnect voice' })).toBeVisible();
   });
 
   it('starts muted, supports mute and deafen, and releases the microphone after a signaling failure', async () => {
     const { track } = microphone();
     renderApp(PLAY, { ...fakeApi({ getGame: async () => discussion }), voiceUrl }, SEAT);
-    fireEvent.click(await screen.findByRole('button', { name: 'Enable voice chat' }));
+    await openVoice();
+    fireEvent.click(screen.getByRole('button', { name: 'Join voice' }));
     await screen.findByText('Connecting voice…');
     const socket = VoiceSocket.latest;
     socket.onopen?.();
@@ -143,6 +149,55 @@ describe('discussion voice controls', () => {
     expect(socket.close).toHaveBeenCalledOnce();
   });
 
+  const welcome = () => VoiceSocket.latest.onmessage?.({ data: JSON.stringify({
+    type: 'welcome', player_id: SEAT.playerId, peers: [], ice_servers: [], relay_only: false,
+  }) });
+
+  it('keeps one session through phases, recovers from a dropped network and releases the microphone on leave', async () => {
+    const { track, getUserMedia } = microphone();
+    let game = discussion;
+    renderApp(PLAY, { ...fakeApi({ getGame: async () => game }), voiceUrl }, SEAT);
+    await openVoice();
+    fireEvent.click(screen.getByRole('button', { name: 'Join voice' }));
+    await screen.findByText('Connecting voice…');
+    const first = VoiceSocket.latest;
+    welcome();
+    fireEvent.click(await screen.findByRole('button', { name: 'Unmute microphone' }));
+
+    game = makeGame({ stateVersion: 2, phase: 'SABOTAGE', round: 2 });
+    expect(await screen.findByText('Round 2 of 5', {}, { timeout: 2000 })).toBeVisible();
+    expect(screen.getByText('Voice connected')).toBeVisible();
+    expect(first.close).not.toHaveBeenCalled();
+
+    first.onclose?.({ code: 1006 });
+    expect(await screen.findByText(/Reconnecting voice…/)).toBeVisible();
+    await waitFor(() => expect(VoiceSocket.latest).not.toBe(first), { timeout: 2000 });
+    welcome();
+    expect(await screen.findByText('Voice connected')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Mute microphone' })).toBeVisible();
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave game' }));
+    expect(track.stop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Game' }));
+    await waitFor(() => expect(track.stop).toHaveBeenCalledOnce());
+    expect(VoiceSocket.latest.close).toHaveBeenCalledOnce();
+  });
+
+  it('does not fight another tab that took over the seat', async () => {
+    const { track } = microphone();
+    renderApp(PLAY, { ...fakeApi({ getGame: async () => discussion }), voiceUrl }, SEAT);
+    await openVoice();
+    fireEvent.click(screen.getByRole('button', { name: 'Join voice' }));
+    await screen.findByText('Connecting voice…');
+    welcome();
+    await screen.findByText('Voice connected');
+    VoiceSocket.latest.onclose?.({ code: 4001 });
+    expect(await screen.findByRole('button', { name: 'Reconnect voice' })).toBeVisible();
+    expect(track.stop).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { voiceEnabled: false },
     { me: { ...discussion.me, isActive: false } },
@@ -150,7 +205,7 @@ describe('discussion voice controls', () => {
     const { getUserMedia } = microphone();
     renderApp(PLAY, { ...fakeApi({ getGame: async () => ({ ...discussion, ...overrides }) }), voiceUrl }, SEAT);
     expect(await screen.findByText('Talk it over')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Enable voice chat' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /voice/i })).not.toBeInTheDocument();
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 });

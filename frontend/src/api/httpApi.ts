@@ -6,6 +6,7 @@ import type {
   ChallengeBoard,
   ChallengeStatus,
   ChallengeType,
+  ChatMessage,
   GameApi,
   GamePhase,
   GameSnapshot,
@@ -129,8 +130,11 @@ interface GameSnapshotWire {
   seconds_remaining: number | null;
   solved_count: number;
   escape_target: number;
+  solves?: { challenge_id: string; player_id: string; points: number }[];
+  chat_last_id?: number;
   me: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; role: Role };
   players: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; connected: boolean; is_bot?: boolean }[];
+  discussion?: { ready_count: number; eligible_players: number; is_ready: boolean } | null;
   voting: {
     votes_cast: number;
     eligible_voters: number;
@@ -141,8 +145,21 @@ interface GameSnapshotWire {
   } | null;
   sabotage: { remaining: number; used_this_round: SabotageAction | null; can_act: boolean } | null;
   effects: { time_reduced: boolean; clue_hidden_until: string | null };
-  last_round: { round: number; votes_cast: number; eliminated_player_id: string | null; elimination_round: boolean } | null;
+  last_round: { round: number; votes_cast: number; abstentions?: number; eliminated_player_id: string | null; elimination_round: boolean } | null;
   result: { winner: Winner; reason: WinReason } | null;
+}
+
+interface ChatMessageWire {
+  message_id: number;
+  player_id: string;
+  display_name: string;
+  text: string;
+  sent_at: string;
+}
+
+function toChatMessage(w: ChatMessageWire): ChatMessage {
+  if (!w || !Number.isInteger(w.message_id) || typeof w.text !== 'string') throw new ApiError('UNKNOWN');
+  return { id: w.message_id, playerId: w.player_id, playerName: w.display_name, text: w.text, sentAt: w.sent_at };
 }
 
 interface ResultsWire {
@@ -172,6 +189,8 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
     secondsRemaining: w.seconds_remaining,
     solvedCount: w.solved_count,
     escapeTarget: w.escape_target,
+    solves: w.solves?.map((s) => ({ challengeId: s.challenge_id, playerId: s.player_id, points: s.points })),
+    chatLastId: w.chat_last_id,
     me: { id: w.me.player_id, name: w.me.display_name, isHost: w.me.is_host, isActive: w.me.is_active, role: w.me.role },
     players: w.players.map((p) => ({
       id: p.player_id,
@@ -181,6 +200,11 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
       connected: p.connected,
       ...(p.is_bot ? { isBot: true } : {}),
     })),
+    discussion: w.discussion && {
+      readyCount: w.discussion.ready_count,
+      eligiblePlayers: w.discussion.eligible_players,
+      isReady: w.discussion.is_ready,
+    },
     voting: w.voting && {
       votesCast: w.voting.votes_cast,
       eligibleVoters: w.voting.eligible_voters,
@@ -198,6 +222,7 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
     lastRound: w.last_round && {
       round: w.last_round.round,
       votesCast: w.last_round.votes_cast,
+      ...(w.last_round.abstentions ? { abstentions: w.last_round.abstentions } : {}),
       eliminatedPlayerId: w.last_round.eliminated_player_id,
       eliminationRound: w.last_round.elimination_round,
     },
@@ -399,10 +424,23 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
     async castVote(code, token, round, candidateId): Promise<VoteResult> {
       const w = await request<{ round: number; phase: GamePhase; state_version: number }>(`${seg(code)}/votes`, {
         method: 'POST',
-        body: { round, candidate_player_id: candidateId },
+        body: candidateId === null ? { round, abstain: true } : { round, candidate_player_id: candidateId },
         token,
       });
       return { round: w.round, phase: w.phase, stateVersion: w.state_version };
+    },
+    async setDiscussionReady(code, token, round, ready) {
+      await request(`${seg(code)}/discussion/ready`, { method: 'POST', body: { round, ready }, token });
+    },
+    async getChat(code, token, after) {
+      const w = await request<{ messages: ChatMessageWire[] }>(`${seg(code)}/chat?after=${after}`, { method: 'GET', token });
+      if (!Array.isArray(w.messages)) throw new ApiError('UNKNOWN');
+      return w.messages.map(toChatMessage);
+    },
+    async sendChat(code, token, clientId, text) {
+      return toChatMessage(await request<ChatMessageWire>(`${seg(code)}/chat`, {
+        method: 'POST', body: { client_id: clientId, text }, token,
+      }));
     },
     async sabotage(code, token, round, action): Promise<SabotageResult> {
       const w = await request<{ round: number; action: SabotageAction; remaining_sabotages: number; state_version: number }>(
