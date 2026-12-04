@@ -146,19 +146,21 @@ such as two home connections and cellular. Use headphones and agree to test voic
    four public searches and verify they share four seats. Confirm ready, have
    one player leave during countdown, then refill and confirm all four again.
 2. Start a private match by code separately and confirm it still requires the host.
-3. Use **Test microphone for discussion** before Discussion and verify that the
-   browser releases the microphone immediately. Enter Discussion. Let one player
-   decline permission and verify voting remains
-   accessible. Enable voice for the others, confirm microphones start muted,
+3. Open **Voice off** in the game and use **Test microphone**. Verify that the
+   browser releases the microphone immediately. Let one player decline permission and verify voting remains
+   accessible. Use **Join voice** for the others, confirm microphones start muted,
    then have each player unmute and speak in turn. Check every other player hears
    them and sees their speaking state. Try two speakers at once.
 4. Test self-mute, individual mute, deafen, a refresh, a short network interruption
    and **Reconnect voice**. Check WebRTC stats for a selected relay candidate in
    relay-only mode. Verify no cross-room audio.
-5. Wait for voting. Verify playback and microphone indicators stop. In Rounds
+5. Press **Skip Discussion** on every device and verify voting opens only after the
+   last one. Verify voice continues into voting and the next round. Use **Skip Vote** on
+   one device and verify it is not counted against anyone. In Rounds
    1–2 verify the suspicion-only instructions. Reach Round 3, cast a strict
-   majority, and confirm the eliminated player cannot enable or hear voice during
-   the next discussion. Verify **Leave game** stops voice and the seat reconnects.
+   majority, and confirm the eliminated player cannot join or hear voice
+   and can read but not post in chat. Verify **Leave game** asks first, then stops voice,
+   and the seat reconnects.
 6. Start a solo public search. Check timed bot arrivals, confirm readiness, and
    finish the game. Verify that bots are labeled in saved results. Repeat with
    four humans joining together and confirm all seats belong to humans.

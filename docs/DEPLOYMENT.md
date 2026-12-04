@@ -50,32 +50,32 @@ out of Git, frontend builds and demo material.
 4. Verify the final HTTPS URL, CORS, deep links and a full four-player hosted
    match. Restart the API and reopen the match from a saved seat.
 
-## Upgrade the existing Render services from schema 006 to 007
+## Upgrade the existing Render services from schema 007 to 008
 
 1. In the existing `codemafia-api` and `codemafia-web` services, turn **Auto-Deploy**
    off. Record the currently deployed commits and confirm the Neon restore window
    and a tested backup before the maintenance window. Let active games finish.
 2. Merge the reviewed release and verify the final `main` commit. Apply migration
-   007 from a clean checkout of that commit. Suspend the existing API service,
+   008 from a clean checkout of that commit. Suspend the existing API service,
    confirm it is unavailable over HTTPS, and close other Neon clients to stop
    writes. In Neon's production branch **Connect** panel, record the host with
    pooling disabled. Use the existing private file and direct TLS URI with
-   `python -m backend.app.db upgrade-production-007 --neon-host <production-direct-host>`.
+   `python -m backend.app.db upgrade-production-008 --neon-host <production-direct-host>`.
    The command checks the endpoint and migration history, requires an idle
-   database, and verifies rows and puzzle definitions before committing.
+   database, and verifies rows and puzzle definitions before committing. It
+   names the safeguard if it refuses. Matches without activity for 15 minutes are
+   preserved and do not block it.
    Reuse the existing private puzzle file and skip seeding for this upgrade.
    Keep the previous API build available as a rollback reference. It expects schema
-   006 and can fail on restart once Neon reaches schema 007.
-3. In the existing API service, save `CODEMAFIA_PUBLIC_MATCHMAKING_ENABLED=true`
-   and `CODEMAFIA_PUBLIC_BOTS_ENABLED=true` with **Save only**. Configure voice
-   separately below. Preserve the existing database, private puzzle, Python and
-   CORS settings. Resume `codemafia-api`, deploy the verified commit and check
-   `/health` for HTTP 200 and schema 7. Then
+   007 and can fail on restart once Neon reaches schema 008.
+3. No new environment variables are required. Preserve the existing database,
+   private puzzle, Python, CORS, matchmaking and voice settings. Resume `codemafia-api`, deploy the verified commit and check
+   `/health` for HTTP 200 and schema 8. Then
    build and deploy the same commit to `codemafia-web` and test the existing URL.
    [Render deploy controls](https://render.com/docs/deploys)
-4. If the API fails after the migration, keep the database at schema 007 and
+4. If the API fails after the migration, keep the database at schema 008 and
    diagnose the startup failure. Prefer repairing the configuration or deploying a
-   reviewed build compatible with 007. A Render rollback changes only the service
+   reviewed build compatible with 008. A Render rollback changes only the service
    build. For database recovery, first verify the pre-upgrade restore point on a
    separate Neon branch and account for any writes made after it.
    [Render rollbacks](https://render.com/docs/rollbacks)
@@ -89,7 +89,7 @@ out of Git, frontend builds and demo material.
    Keep the exact frontend HTTPS origin in CORS. Render supports `wss` on the same
    public port as HTTP. Free services can sleep after 15 minutes without traffic.
    Instance replacement closes signaling sockets. Wait for readiness and use
-   **Reconnect voice** if a socket drops during discussion.
+   **Reconnect voice** if a socket drops and the automatic retries give up.
    [Render WebSockets](https://render.com/docs/websocket)
    [Render free-service limits](https://render.com/docs/free)
 2. Start with private voice. Set `CODEMAFIA_VOICE_ENABLED=true`,
@@ -104,7 +104,7 @@ out of Git, frontend builds and demo material.
 3. For a later public voice pilot, Turnix's free plan lists 10 GB of relay
    traffic per month, with no card and no paid overage. Confirm the free plan,
    then set the API token in Render's backend as `CODEMAFIA_VOICE_TURNIX_TOKEN`.
-   Eligible relay-only participants receive ten-minute ICE credentials. When
+   Eligible relay-only participants receive 30-minute ICE credentials, enough for a full match. When
    the provider rejects requests at its quota, gameplay continues and public
    voice stays unavailable. This project requires no Cloudflare account.
    [Turnix pricing](https://turnix.io/#pricing)
@@ -129,7 +129,7 @@ out of Git, frontend builds and demo material.
    and repeat the public smoke test. Production rejects direct public voice.
 5. The browser derives the secure signaling URL from the existing HTTPS
    `VITE_API_URL`. Voice changes require only backend settings. Confirm `/health`
-   returns HTTP 200 and schema 7 after redeploying the API.
+   returns HTTP 200 and schema 8 after redeploying the API.
 
 ### Reviewing voice reports
 

@@ -73,17 +73,20 @@ timeline, however irregularly they poll. Each change increments `sessions.state_
 Clients render only snapshots with a non-decreasing version and send their visible
 round with every action, so the server rejects stale actions (409 STALE_STATE).
 Presence is a throttled `last_seen_at` heartbeat written on `/game` polls. The frontend
-polls `/game` every second in `useGame` and renders `GamePage` by phase.
+polls `/game` every second in `useGame` and renders `GamePage` by phase. The snapshot
+also carries validated solves (for notifications) and the newest chat message ID.
+`useChat` fetches messages only when that ID grows. Chat writers hold the same room lock,
+so message IDs become visible in order and a cursor never skips one.
 
-## Public allocation and discussion signaling
+## Public allocation and voice signaling
 
 Both entry modes persist sessions and seats in PostgreSQL and call the same
 game initializer. Public waiting-room polling renews a seat's lease and advances
 the ready countdown. The queue, countdown and credentials survive an API restart.
 
-During Discussion the browser opens a separate authenticated WebSocket. FastAPI
-checks the persisted phase, deadline, room and active status before forwarding
-any signaling. The room/round registry is local to one API process. Four peers
+When a player joins voice, the browser opens a separate authenticated WebSocket that
+lasts for the match. FastAPI checks the persisted phase, room and active status before forwarding
+any signaling. The room registry is local to one API process. Four peers
 use a full WebRTC audio mesh with up to three peer connections per browser and
 six links per room. The lower player UUID initiates each link to avoid competing
 offers. On restarts, browsers reconnect via signaling and rebuild the mesh.
