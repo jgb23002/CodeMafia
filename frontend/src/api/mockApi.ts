@@ -5,6 +5,7 @@ import type {
   ChallengeBoard,
   ChallengeStatus,
   ChallengeType,
+  ChatMessage,
   GameApi,
   GamePhase,
   GameSnapshot,
@@ -94,6 +95,12 @@ const HIDDEN_CLUE_PROMPT = 'This clue is hidden by a sabotage. It will be reveal
 const FINAL_ROUND = 5;
 const MAX_SABOTAGES = 3;
 const CONNECTED_WINDOW_MS = 10_000;
+const MAX_MESSAGE_LENGTH = 300;
+const CHAT_LIMIT = 5;
+const CHAT_WINDOW_MS = 10_000;
+const SOLVE_POINTS = 10;
+/** Ballot value for a skipped vote. Never a player ID. */
+const ABSTAIN = 'ABSTAIN';
 
 interface MockGame {
   phase: GamePhase;
@@ -110,9 +117,12 @@ interface MockGame {
   attempts: Record<string, number>;
   /** round -> voterId -> targetId */
   votes: Record<number, Record<string, string>>;
+  /** round -> players who agreed to skip the discussion */
+  ready?: Record<number, string[]>;
+  chat?: (ChatMessage & { clientId: string })[];
   /** round -> action */
   sabotage: Record<number, SabotageAction>;
-  outcomes: { round: number; votesCast: number; eliminatedPlayerId: string | null }[];
+  outcomes: { round: number; votesCast: number; abstentions?: number; eliminatedPlayerId: string | null }[];
   lastSeen: Record<string, number>;
   winner: Winner | null;
   reason: WinReason | null;
@@ -420,7 +430,10 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       const tied = ranked.length > 1 && ranked[1]![1] === ranked[0]![1];
       if (!tied && ranked[0]![1] >= Math.floor(active.size / 2) + 1) eliminated = ranked[0]![0];
     }
-    game.outcomes.push({ round: game.round, votesCast: counted.length, eliminatedPlayerId: eliminated });
+    const abstentions = Object.values(game.votes[game.round] ?? {}).filter((target) => target === ABSTAIN).length;
+    game.outcomes.push({
+      round: game.round, votesCast: counted.length, ...(abstentions ? { abstentions } : {}), eliminatedPlayerId: eliminated,
+    });
     if (eliminated) {
       room.players.find((p) => p.id === eliminated)!.isActive = false;
       active.delete(eliminated);
@@ -434,6 +447,11 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
     enter(game, 'ROUND_RESULTS', game.round, at);
   }
 
+  /** Who can agree to end a discussion: active humans. Bots don't talk. */
+  function discussing(room: MockRoom): MockPlayer[] {
+    return room.players.filter((p) => p.isActive && !p.isBot);
+  }
+
   /** Apply every phase change that is due, from the stored deadlines (same as the server). */
   function advance(room: MockRoom, game: MockGame): void {
     for (let guard = 0; guard < 64; guard++) {
@@ -441,6 +459,10 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       const t = now();
       let early = false;
       if (game.phase === 'CHALLENGE') early = roundChallenges(game.round).every((c) => game.solved.includes(c.id));
+      if (game.phase === 'DISCUSSION') {
+        const eligible = discussing(room);
+        early = eligible.length > 0 && eligible.every((p) => game.ready?.[game.round]?.includes(p.id));
+      }
       if (game.phase === 'VOTING') {
         const voters = game.votes[game.round] ?? {};
         early = room.players.filter((p) => p.isActive).every((p) => voters[p.id]);
@@ -530,6 +552,8 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       secondsRemaining: playing ? secondsLeft(game) : null,
       solvedCount: solvedCount(game),
       escapeTarget: ESCAPE_TARGET,
+      solves: game.solved.map((id) => ({ challengeId: id, playerId: game.solvedBy?.[id] ?? '', points: SOLVE_POINTS })),
+      chatLastId: game.chat?.slice(-1)[0]?.id ?? 0,
       me: { id: player.id, name: player.name, isHost: player.id === room.hostId, isActive: player.isActive, role },
       players: room.players.map((p) => ({
         id: p.id,
@@ -538,13 +562,21 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         isActive: p.isActive,
         connected: t - (game.lastSeen[p.id] ?? -Infinity) <= CONNECTED_WINDOW_MS,
       })),
+      discussion:
+        game.phase === 'DISCUSSION'
+          ? {
+              readyCount: discussing(room).filter((p) => game.ready?.[game.round]?.includes(p.id)).length,
+              eligiblePlayers: discussing(room).length,
+              isReady: game.ready?.[game.round]?.includes(player.id) ?? false,
+            }
+          : null,
       voting:
         game.phase === 'VOTING'
           ? {
               votesCast: active.filter((p) => votes[p.id]).length,
               eligibleVoters: active.length,
               hasVoted: Boolean(votes[player.id]),
-              myVote: votes[player.id] ?? null,
+              myVote: votes[player.id] === ABSTAIN ? null : (votes[player.id] ?? null),
               canEliminate: game.round >= 3,
               threshold: Math.floor(active.length / 2) + 1,
             }
@@ -759,16 +791,68 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         requireRound(game, round);
         if (game.phase !== 'VOTING') fail('WRONG_PHASE');
         if (!player.isActive) fail('PLAYER_ELIMINATED');
-        const candidate = room.players.find((p) => p.id === candidateId);
-        if (!candidate) fail('CANDIDATE_NOT_FOUND');
-        if (candidate.id === player.id || !candidate.isActive) fail('INELIGIBLE_CANDIDATE');
+        if (candidateId !== null) {
+          const candidate = room.players.find((p) => p.id === candidateId);
+          if (!candidate) fail('CANDIDATE_NOT_FOUND');
+          if (candidate.id === player.id || !candidate.isActive) fail('INELIGIBLE_CANDIDATE');
+        }
         const votes = (game.votes[game.round] ??= {});
         if (votes[player.id]) fail('DUPLICATE_VOTE');
-        votes[player.id] = candidate.id;
+        votes[player.id] = candidateId ?? ABSTAIN;
         game.version++;
         const votedRound = game.round;
         advance(room, game);
         return { round: votedRound, phase: game.phase, stateVersion: game.version };
+      });
+    },
+
+    async setDiscussionReady(code, token, round, ready) {
+      await delay();
+      transact((state) => {
+        const { room, player } = authorize(state, code, token);
+        const game = gameFor(room);
+        advance(room, game);
+        requireRound(game, round);
+        if (game.phase !== 'DISCUSSION') fail('WRONG_PHASE');
+        if (!player.isActive) fail('PLAYER_ELIMINATED');
+        const others = ((game.ready ??= {})[round] ?? []).filter((id) => id !== player.id);
+        game.ready[round] = ready ? [...others, player.id] : others;
+        game.version++;
+        advance(room, game);
+      });
+    },
+
+    async getChat(code, token, after) {
+      await delay();
+      return transact((state) => {
+        const { room } = authorize(state, code, token);
+        return (gameFor(room).chat ?? []).filter((m) => m.id > after).map(({ clientId: _, ...message }) => message);
+      });
+    },
+
+    async sendChat(code, token, clientId, text) {
+      await delay();
+      return transact((state) => {
+        const { room, player } = authorize(state, code, token);
+        const game = gameFor(room);
+        const body = text.trim().split(/\s+/).join(' ');
+        if (!body || [...body].length > MAX_MESSAGE_LENGTH) fail('INVALID_MESSAGE');
+        const chat = (game.chat ??= []);
+        let sent = chat.find((m) => m.playerId === player.id && m.clientId === clientId);
+        if (!sent) {
+          advance(room, game);
+          if (game.phase === 'GAME_OVER') fail('WRONG_PHASE');
+          if (!player.isActive) fail('PLAYER_ELIMINATED');
+          const recent = chat.filter((m) => m.playerId === player.id && Date.parse(m.sentAt) > now() - CHAT_WINDOW_MS);
+          if (recent.length >= CHAT_LIMIT) fail('CHAT_RATE_LIMITED');
+          sent = {
+            id: (chat[chat.length - 1]?.id ?? 0) + 1, playerId: player.id, playerName: player.name,
+            text: body, sentAt: new Date(now()).toISOString(), clientId,
+          };
+          chat.push(sent);
+        }
+        const { clientId: _, ...message } = sent;
+        return message;
       });
     },
 

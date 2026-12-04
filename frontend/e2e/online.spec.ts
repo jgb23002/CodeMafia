@@ -17,7 +17,7 @@ async function findMatch(page: Page, name: string) {
 
 const phase = (page: Page) => page.getByTestId('game-phase');
 
-test('public lobby replaces a canceled seat and four browsers exchange real discussion audio', async ({ browser, viewport }) => {
+test('public lobby replaces a canceled seat and four browsers keep real audio across phases', async ({ browser, viewport }) => {
   test.setTimeout(100_000);
   const contexts = await Promise.all(Array.from({ length: 4 }, () => browser.newContext({
     permissions: ['microphone'],
@@ -92,9 +92,9 @@ test('public lobby replaces a canceled seat and four browsers exchange real disc
       await expect(page.getByRole('heading', { name: 'Your role', exact: true })).toBeVisible({ timeout: 14_000 });
       await page.getByRole('button', { name: 'Continue to game' }).click();
       await expect(phase(page)).toHaveText('Challenges', { timeout: 15_000 });
-      await expect(page.getByRole('button', { name: 'Enable voice chat' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Voice off' }).click();
     }));
-    await alice.getByRole('button', { name: 'Test microphone for discussion' }).click();
+    await alice.getByRole('button', { name: 'Test microphone' }).click();
     await expect(alice.getByText(/Microphone is available/)).toBeVisible();
     expect(await alice.evaluate(() => window.observedMicrophones.length === 1
       && !window.observedMicrophones[0]?.active && window.observedConnections.length === 0)).toBe(true);
@@ -123,11 +123,11 @@ test('public lobby replaces a canceled seat and four browsers exchange real disc
         return Promise.reject(new DOMException('Denied', 'NotAllowedError'));
       };
     });
-    await bob.getByRole('button', { name: 'Enable voice chat' }).click();
+    await bob.getByRole('button', { name: 'Join voice' }).click();
     await expect(bob.getByRole('alert')).toHaveText(/permission was denied/);
 
     await Promise.all(pages.map(async (page) => {
-      await page.getByRole('button', { name: /Enable voice chat|Reconnect voice/ }).click();
+      await page.getByRole('button', { name: /Join voice|Reconnect voice/ }).click();
       await expect(page.getByText('Voice connected', { exact: true })).toBeVisible();
       await expect(page.getByTestId('voice-self-status')).toHaveText('Mic muted');
     }));
@@ -156,6 +156,24 @@ test('public lobby replaces a canceled seat and four browsers exchange real disc
       await expect(alice.getByTestId('voice-self-status')).toHaveText('Speaking');
       await expect(aliceAudio.getByText('Speaking', { exact: true })).toBeVisible();
     }
+
+    // A failed route renegotiates in place: new ICE credentials, same connection, audio still flowing.
+    const iceUsers = (page: Page) => page.evaluate(() => window.observedConnections
+      .map((pc) => /a=ice-ufrag:(\S+)/.exec(pc.currentRemoteDescription?.sdp ?? '')?.[1]));
+    const usersBefore = await Promise.all(pages.map(iceUsers));
+    await Promise.all(pages.map((page) => page.evaluate(() => {
+      for (const pc of window.observedConnections) {
+        Object.defineProperty(pc, 'connectionState', { value: 'failed', configurable: true });
+        pc.dispatchEvent(new Event('connectionstatechange'));
+        delete (pc as { connectionState?: string }).connectionState;
+      }
+    })));
+    for (const [i, page] of pages.entries()) {
+      await expect.poll(async () => (await iceUsers(page)).every((user, j) => user && user !== usersBefore[i]![j])).toBe(true);
+      await expect.poll(() => connected(page)).toBe(3);
+      const energy = (await inboundAudio(page)).energy;
+      await expect.poll(async () => (await inboundAudio(page)).energy).toBeGreaterThan(energy);
+    }
     await Promise.all(pages.map((page) => page.getByRole('button', { name: 'Mute microphone' }).click()));
     await expect(aliceAudio.getByText('Mic muted', { exact: true })).toBeVisible();
     await expect.poll(() => alice.evaluate(() =>
@@ -175,24 +193,59 @@ test('public lobby replaces a canceled seat and four browsers exchange real disc
     await bob.getByRole('button', { name: 'Undeafen' }).click();
 
     await cara.reload();
-    await cara.getByRole('button', { name: 'Enable voice chat' }).click();
+    // A reload keeps the seat, but the microphone is never reopened without asking.
+    await cara.getByRole('button', { name: 'Voice off' }).click();
+    await cara.getByRole('button', { name: 'Join voice' }).click();
     await expect.poll(() => connected(cara)).toBe(3);
     await cara.getByRole('button', { name: 'Report Alice' }).click();
     await cara.getByRole('button', { name: 'Send report' }).click();
     await expect(cara.getByText('Report saved for moderator review.')).toBeVisible();
-    await expect(phase(bob)).toHaveText('Voting', { timeout: 45_000 });
+
+    // Three of four players cannot end the discussion; the fourth can, well before the timer.
+    for (const page of [alice, bob, cara]) await page.getByRole('button', { name: 'Skip Discussion' }).click();
+    for (const page of pages) await expect(page.getByTestId('ready-count')).toHaveText('3 of 4 ready to vote');
+    await expect(phase(dan)).toHaveText('Discussion');
+    for (const page of pages) {
+      expect(await page.locator('#comms-voice').evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    const secondsLeft = await dan.getByTestId('game-timer').textContent();
+    expect(Number(secondsLeft!.split(':')[1])).toBeGreaterThan(2);
+    await dan.getByRole('button', { name: 'Skip Discussion' }).click();
+    for (const page of pages) await expect(phase(page)).toHaveText('Voting', { timeout: 3000 });
+
+    // The same audio connections carry on into voting.
+    for (const page of pages) {
+      await expect(page.getByText('Voice connected', { exact: true })).toBeVisible();
+      expect(await connected(page)).toBe(3);
+    }
     await expect(bob.getByRole('heading', { name: 'Suspicion Voting' })).toBeVisible();
     await expect(bob.getByText(/Elimination voting begins in Round 3/)).toBeVisible();
     await bob.getByRole('radio', { name: 'Alice' }).check();
     await bob.getByRole('button', { name: 'Cast vote' }).click();
     await bob.getByRole('button', { name: 'Confirm vote' }).click();
     await expect(bob.getByText(/vote locked in/i)).toBeVisible();
-    for (const page of pages) {
+    const released = (page: Page) => expect.poll(() => page.evaluate(() =>
+      window.observedConnections.every((pc) => pc.connectionState === 'closed')
+      && window.observedMicrophones.every((stream) =>
+        stream.getTracks().every((track) => track.readyState === 'ended')))).toBe(true);
+
+    // Leaving the game only counts once confirmed, and then releases the microphone.
+    await dan.getByRole('button', { name: 'Leave game', exact: true }).click();
+    await dan.keyboard.press('Escape');
+    expect(await connected(dan)).toBe(3);
+    await dan.getByRole('button', { name: 'Leave game', exact: true }).click();
+    await dan.getByRole('dialog').getByRole('button', { name: 'Leave Game' }).click();
+    await expect(dan).toHaveURL('http://127.0.0.1:15173/');
+    await released(dan);
+    await expect(alice.getByTestId('voice-playback')).toHaveCount(2);
+    await expect(alice.getByText('Voice connected', { exact: true })).toBeVisible();
+
+    // Leaving only the voice channel keeps the player in the game.
+    for (const page of [alice, bob, cara]) {
+      await page.getByRole('button', { name: 'Leave voice' }).click();
       await expect(page.getByTestId('voice-playback')).toHaveCount(0);
-      await expect.poll(() => page.evaluate(() =>
-        window.observedConnections.every((pc) => pc.connectionState === 'closed')
-        && window.observedMicrophones.every((stream) =>
-          stream.getTracks().every((track) => track.readyState === 'ended')))).toBe(true);
+      await released(page);
+      await expect(page.getByTestId('game-phase')).toBeVisible();
     }
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

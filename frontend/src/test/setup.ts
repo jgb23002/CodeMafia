@@ -5,6 +5,15 @@ import { installMatchMedia, setReducedMotion } from './matchMedia';
 
 installMatchMedia();
 
+// jsdom has no modal dialogs. Focus trapping and Escape are covered in real browsers (e2e).
+HTMLDialogElement.prototype.showModal = function () {
+  this.setAttribute('open', '');
+  this.querySelector<HTMLElement>('button')?.focus();
+};
+HTMLDialogElement.prototype.close = function () {
+  this.removeAttribute('open');
+};
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
