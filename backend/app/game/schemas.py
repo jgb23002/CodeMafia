@@ -13,6 +13,8 @@ from backend.app.matches import Winner, WinReason
 from backend.app.sabotage import SabotageAction
 from backend.app.sessions.repository import DEFAULT_AVATAR, AvatarId, Phase, Role
 
+from .role_abilities import AbilityAction, Availability
+
 
 class VoteInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -46,6 +48,47 @@ class SabotageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     round: int = Field(ge=1, le=5, strict=True)
     action: SabotageAction
+
+
+class RoleAbilityInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    round: int = Field(ge=1, le=5, strict=True)
+    action: AbilityAction
+    request_id: UUID
+    target_player_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def check_target(self):
+        if (self.action == AbilityAction.INVESTIGATE) != (
+            self.target_player_id is not None
+        ):
+            raise ValueError("Only an investigation requires a target player.")
+        return self
+
+
+class InvestigationResult(BaseModel):
+    player_id: str
+    display_name: str
+    is_mafia: bool
+
+
+class AbilityReceipt(BaseModel):
+    action: AbilityAction
+    round: int
+    investigation: InvestigationResult | None = None
+    seconds_added: int | None = None
+
+
+class PrivateAbilityStatus(BaseModel):
+    remaining: Literal[0, 1]
+    options: dict[AbilityAction, Availability]
+    eligible_target_ids: tuple[str, ...]
+    last_use: AbilityReceipt | None
+
+
+class SystemEvent(BaseModel):
+    round: int
+    action: Literal["RECOVER_CLUE", "RESTORE_TIME", "EXTEND_TIME"]
 
 
 class GamePlayer(BaseModel):
@@ -146,6 +189,8 @@ class GameSnapshot(BaseModel):
     discussion: DiscussionStatus | None
     voting: VotingStatus | None
     sabotage: SabotageStatus | None
+    role_ability: PrivateAbilityStatus | None
+    system_events: list[SystemEvent]
     effects: RoundEffects
     last_round: RoundOutcome | None
     result: GameResult | None

@@ -22,6 +22,7 @@ from backend.app.sessions.repository import (
 )
 
 from .chat import HISTORY_PAGE, ChatRecord
+from .role_abilities import AbilityAction, AbilityUse
 
 
 def _utc(value: datetime | None) -> datetime | None:
@@ -382,3 +383,85 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
                VALUES (%s, %s, %s, %s)""",
             (session_id, round_number, action.value, actor_id),
         )
+
+    def record_sabotaged_seconds(
+        self, session_id: str, round_number: int, seconds: int
+    ) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """UPDATE sabotage_actions SET time_removed_seconds = %s
+               WHERE session_id = %s AND round = %s AND action = 'REDUCE_TIME'""",
+            (seconds, session_id, round_number),
+        )
+
+    def sabotaged_seconds(self, session_id: str, round_number: int) -> int:
+        row = self.connection.execute(
+            """SELECT a.time_removed_seconds FROM sabotage_actions a
+               WHERE a.session_id = %s AND a.round = %s AND a.action = 'REDUCE_TIME'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM role_ability_uses u
+                     WHERE u.session_id = a.session_id AND u.round = a.round AND u.action = 'RESTORE_TIME'
+                 )""",
+            (session_id, round_number),
+        ).fetchone()
+        return (row["time_removed_seconds"] or 0) if row else 0
+
+    def time_was_restored(self, session_id: str, round_number: int) -> bool:
+        return (
+            self.connection.execute(
+                "SELECT 1 FROM role_ability_uses WHERE session_id = %s AND round = %s AND action = 'RESTORE_TIME'",
+                (session_id, round_number),
+            ).fetchone()
+            is not None
+        )
+
+    def ability_use(self, session_id: str, player_id: str) -> AbilityUse | None:
+        row = self.connection.execute(
+            """SELECT u.action, u.round, u.request_id, u.target_id, u.target_is_mafia,
+                      u.seconds_added, p.display_name AS target_name
+               FROM role_ability_uses u LEFT JOIN players p ON p.id = u.target_id AND p.session_id = u.session_id
+               WHERE u.session_id = %s AND u.actor_id = %s""",
+            (session_id, player_id),
+        ).fetchone()
+        if row is None:
+            return None
+        return AbilityUse(
+            AbilityAction(row["action"]),
+            row["round"],
+            str(row["request_id"]),
+            str(row["target_id"]) if row["target_id"] else None,
+            row["target_name"],
+            row["target_is_mafia"],
+            row["seconds_added"],
+        )
+
+    def record_ability(
+        self, session_id: str, actor_id: str, use: AbilityUse, at: datetime
+    ) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO role_ability_uses
+                   (session_id, actor_id, request_id, round, action, target_id, target_is_mafia, seconds_added, used_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (
+                session_id,
+                actor_id,
+                use.request_id,
+                use.round,
+                use.action,
+                use.target_id,
+                use.target_is_mafia,
+                use.seconds_added,
+                at,
+            ),
+        )
+
+    def public_ability_events(self, session_id: str) -> list[tuple[int, str]]:
+        # The query itself excludes investigations and does not read actor or target information.
+        rows = self.connection.execute(
+            """SELECT round, action FROM role_ability_uses
+               WHERE session_id = %s AND action IN ('RECOVER_CLUE', 'RESTORE_TIME', 'EXTEND_TIME')
+               ORDER BY used_at, round, action""",
+            (session_id,),
+        )
+        return [(row["round"], row["action"]) for row in rows]
