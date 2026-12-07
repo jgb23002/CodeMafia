@@ -3,6 +3,7 @@ import { isAvatarId } from '../lib/avatars';
 import type { AvatarId } from '../lib/avatars';
 import { MAX_PLAYERS, PHASES, ROLES } from './types';
 import type {
+  AbilityReceipt,
   AnswerResult,
   ApiErrorBody,
   ChallengeBoard,
@@ -158,9 +159,36 @@ interface GameSnapshotWire {
     threshold: number;
   } | null;
   sabotage: { remaining: number; used_this_round: SabotageAction | null; can_act: boolean } | null;
+  role_ability?: {
+    remaining: number;
+    options: NonNullable<GameSnapshot['roleAbility']>['options'];
+    eligible_target_ids: string[];
+    last_use: AbilityReceiptWire | null;
+  } | null;
+  system_events?: GameSnapshot['systemEvents'];
   effects: { time_reduced: boolean; clue_hidden_until: string | null };
   last_round: { round: number; votes_cast: number; abstentions?: number; eliminated_player_id: string | null; elimination_round: boolean } | null;
   result: { winner: Winner; reason: WinReason } | null;
+}
+
+interface AbilityReceiptWire {
+  action: AbilityReceipt['action'];
+  round: number;
+  investigation: { player_id: string; display_name: string; is_mafia: boolean } | null;
+  seconds_added: number | null;
+}
+
+function toAbilityReceipt(w: AbilityReceiptWire): AbilityReceipt {
+  return {
+    action: w.action,
+    round: w.round,
+    secondsAdded: w.seconds_added,
+    investigation: w.investigation && {
+      playerId: w.investigation.player_id,
+      displayName: w.investigation.display_name,
+      isMafia: w.investigation.is_mafia,
+    },
+  };
 }
 
 interface ChatMessageWire {
@@ -233,6 +261,13 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
       usedThisRound: w.sabotage.used_this_round,
       canAct: w.sabotage.can_act,
     },
+    ...(w.role_ability ? { roleAbility: {
+      remaining: w.role_ability.remaining,
+      options: w.role_ability.options,
+      eligibleTargetIds: w.role_ability.eligible_target_ids,
+      lastUse: w.role_ability.last_use && toAbilityReceipt(w.role_ability.last_use),
+    } } : {}),
+    ...(w.system_events ? { systemEvents: w.system_events } : {}),
     effects: { timeReduced: w.effects.time_reduced, clueHiddenUntil: w.effects.clue_hidden_until },
     lastRound: w.last_round && {
       round: w.last_round.round,
@@ -469,6 +504,14 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
     },
     async getResults(code, token) {
       return toResults(await request<ResultsWire>(`${seg(code)}/results`, { method: 'GET', token }));
+    },
+    async useRoleAbility(code, token, ability) {
+      return toAbilityReceipt(await request<AbilityReceiptWire>(`${seg(code)}/role-abilities`, {
+        method: 'POST',
+        token,
+        body: { round: ability.round, action: ability.action, request_id: ability.requestId,
+          ...(ability.targetId ? { target_player_id: ability.targetId } : {}) },
+      }));
     },
   };
 }

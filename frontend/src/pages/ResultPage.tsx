@@ -10,7 +10,7 @@ import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
 import { normalizeCode } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
-import { ROLE_NAMES } from './GamePage';
+import { ROLE_NAMES } from '../lib/roleGuides';
 
 const REASONS: Record<WinReason, string> = {
   ESCAPED: 'The team solved 8 challenges and escaped the system.',
