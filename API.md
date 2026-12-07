@@ -6,7 +6,7 @@ All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
 public matchmaking and voice reports.
-`GET /health` returns `{"status":"ok","database":"ok","schema_version":10}` after an
+`GET /health` returns `{"status":"ok","database":"ok","schema_version":11}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable.
 See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
@@ -312,7 +312,8 @@ second is the intended client behaviour; the poll also records presence.
   `has_voted` with a null `my_vote` means the caller abstained.
 - `discussion` (`ready_count`, `eligible_players`, `is_ready`) is present only in DISCUSSION.
 - `solves` lists each validated first solve once. It has no answers and no roles.
-- `chat_last_id` is the room's newest message ID. Clients fetch chat only when it grows.
+- `chat_last_id` is the room's newest message ID. The shared room panel also reads
+  the chat endpoint independently of the game screen.
 - `last_round.votes_cast` counts votes against a candidate; `abstentions` counts skipped votes.
 - `sabotage` (`remaining`, `used_this_round`, `can_act`) is present only for the Mafia.
 - `role_ability` is scoped to the caller. It carries `remaining`, action `options`
@@ -360,20 +361,26 @@ NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404; 409 GAME_NOT_STARTED/WRONG_PHASE/STALE_S
 
 ### Room chat
 
-`GET /api/sessions/{code}/chat?after=<message_id>` — any member of a started room,
-including eliminated players. Returns up to 200 messages after the cursor, oldest first.
-Without a cursor it returns the newest 200.
+`GET /api/sessions/{code}/chat?after=<message_id>` — any authenticated member of the
+public or private room, from waiting through final results, including eliminated
+players. Returns up to 200 messages after the cursor, oldest first. Without a
+cursor it returns the newest 200. It also gives the caller's send permission,
+the room's voice flag and its roster without roles.
 
 ```json
-{"messages":[{"message_id":42,"player_id":"2222…","display_name":"Jiya","text":"Check CM04","sent_at":"2026-12-03T18:09:14+00:00"}]}
+{"messages":[{"message_id":42,"player_id":"2222…","display_name":"Jiya","avatar_id":"orbit","is_bot":false,"text":"Check CM04","sent_at":"2026-12-03T18:09:14+00:00"}],"players":[{"player_id":"2222…","display_name":"Jiya","avatar_id":"orbit","is_bot":false,"is_active":true}],"can_send":true,"voice_enabled":true}
 ```
 
-`POST /api/sessions/{code}/chat` — active member until GAME_OVER. Body:
+System messages have null player ID, name, and avatar. Only the server can create
+them. Messages preserve the sender’s display details if that waiting seat leaves.
+
+`POST /api/sessions/{code}/chat` — active member in the room, including while waiting
+or after the game ends. Body:
 `{"client_id":"<UUID>","text":"Check CM04"}`. 201 returns the stored message. Repeating a
 `client_id` returns the original message instead of posting again. Whitespace is
 collapsed, control and text-direction override characters are removed, and 1–300
 characters must remain. The limit is five messages per player in ten seconds. Errors:
-401; 403 NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404; 409 GAME_NOT_STARTED/WRONG_PHASE; 422
+401; 403 NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404; 422
 INVALID_MESSAGE/INVALID_REQUEST; 429 CHAT_RATE_LIMITED.
 
 ## 9. Sabotage — IMPLEMENTED (Michael's validation + engine)
@@ -461,7 +468,7 @@ real PostgreSQL, frontend and browser tests. Update this contract and the
 | GET `/api/sessions/{code}/matchmaking` | Seat bearer | 200 with phase, four-seat capacity, current names, player IDs, bot indicators, presence and readiness, server time and nullable countdown deadline. While waiting, this also refreshes presence and can fill bot seats or trigger auto-start. |
 | POST `/api/sessions/{code}/ready` | Seat bearer and `{"ready":true}` or `{"ready":false}` | 200 with the matchmaking snapshot. Setting ready to true requires four allocated seats. |
 | POST `/api/sessions/{code}/leave` | Seat bearer | 204 while waiting. Skip this endpoint for active matches so the original seat can reconnect. |
-| POST `/api/sessions/{code}/voice/reports` | Seat bearer and `{"player_id":"<other member UUID>","category":"HARASSMENT"}` | 201 with `{"received":true}`. One report per reporter, target and match. Other categories are `HATE`, `THREATS` and `OTHER`. |
+| POST `/api/sessions/{code}/voice/reports` | Seat bearer and `{"player_id":"<other human seat UUID>","category":"HARASSMENT","channel":"TEXT"}` | 201 with `{"received":true}`. One report per reporter and target in the room. The channel defaults to `VOICE`. A text report may target a human who posted in the room and then left. Other categories are `HATE`, `THREATS` and `OTHER`. |
 
 The find and private create routes share a 30-per-minute window per client
 address per API process. A blocked request returns 429. Public seats cannot be
@@ -472,8 +479,8 @@ Connect to `wss://<api-host>/api/sessions/{code}/voice` (local development uses
 five seconds. The browser origin must match an entry in
 `CODEMAFIA_CORS_ORIGINS`. The server replies with `welcome` containing your player
 ID, peers and their microphone status, ICE settings and the relay-only flag. The
-game snapshot advertises whether voice is enabled. Only active human members
-of the room can connect, from the first round until GAME_OVER, when at least two humans are eligible. If the configured
+chat endpoint advertises whether voice is enabled. Only active human members
+of the room can connect, from the lobby through final results, when at least two humans are eligible. If the configured
 TURN provider is unavailable, the server sends `relay_unavailable` and the game
 continues.
 

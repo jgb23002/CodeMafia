@@ -82,10 +82,10 @@ investigation after refresh, and clue recovery.
 
 Migration 010 adds only a table and nullable sabotage amount. After review and
 merge, use the [guarded existing-service upgrade](DEPLOYMENT.md#upgrade-the-existing-render-services).
-It applies all pending migrations through 010 from schema 007, 008, or 009,
+It applies all pending migrations through 011 from schema 007, 008, 009, or 010,
 preserves saved matches, and checks the existing private challenge file without
 reseeding. The release uses the existing dependencies, environment variables,
-startup commands, and WebRTC settings. Verify schema 10 on the deployed API
+startup commands, and WebRTC settings. Verify schema 11 on the deployed API
 before deploying the frontend. Rehearse all four roles and real-device voice
 before a public rollout.
 
