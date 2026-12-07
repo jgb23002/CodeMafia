@@ -1,4 +1,4 @@
-"""Verified additive upgrades of the hosted database from 007 or 008."""
+"""Verified additive upgrades of the hosted database."""
 
 import hashlib
 import os
@@ -21,6 +21,14 @@ PRESERVED = (
     "results",
     "final_scores",
     "challenges",
+)
+ROLE_UPGRADE_PRESERVED = (
+    "attempts",
+    "challenge_timers",
+    "sabotage_actions",
+    "round_outcomes",
+    "matchmaking_requests",
+    "voice_reports",
 )
 
 
@@ -45,7 +53,9 @@ def verify_neon_target(database_url: str, expected_host: str) -> None:
         )
 
 
-def _fingerprints(connection, tables: tuple[str, ...]) -> dict[str, tuple[int, str]]:
+def _fingerprints(
+    connection, tables: tuple[str, ...], new_columns: dict[str, str]
+) -> dict[str, tuple[int, str]]:
     fingerprints = {}
     for table in tables:
         digest = hashlib.sha256()
@@ -53,7 +63,9 @@ def _fingerprints(connection, tables: tuple[str, ...]) -> dict[str, tuple[int, s
         query = sql.SQL(
             "SELECT (to_jsonb(source) {})::text AS record FROM {} source ORDER BY 1"
         ).format(
-            sql.SQL("- 'avatar_id'") if table == "players" else sql.SQL(""),
+            sql.SQL("- {}").format(sql.Literal(new_columns[table]))
+            if table in new_columns
+            else sql.SQL(""),
             sql.Identifier(table),
         )
         with connection.cursor(name=f"verify_{table}") as cursor:
@@ -74,6 +86,10 @@ def upgrade_to_009(database: Database, puzzle_file: Path, *, expected_database: 
     return _guarded_upgrade(database, puzzle_file, expected_database, 9)
 
 
+def upgrade_to_010(database: Database, puzzle_file: Path, *, expected_database: str):
+    return _guarded_upgrade(database, puzzle_file, expected_database, 10)
+
+
 def _guarded_upgrade(
     database: Database, puzzle_file: Path, expected_database: str, target: int
 ):
@@ -83,8 +99,9 @@ def _guarded_upgrade(
             raise UpgradeRefused("Unexpected database.")
         connection.execute("SET LOCAL lock_timeout = '5s'")
         lock_migrations(connection, database.schema)
+        tables = PRESERVED + ROLE_UPGRADE_PRESERVED if target == 10 else PRESERVED
         connection.execute(
-            f"LOCK TABLE schema_migrations, {', '.join(PRESERVED)} IN ACCESS EXCLUSIVE MODE"
+            f"LOCK TABLE schema_migrations, {', '.join(tables)} IN ACCESS EXCLUSIVE MODE"
         )
         if connection.execute(
             """SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
@@ -113,9 +130,8 @@ def _guarded_upgrade(
         ]
         start = max(versions, default=0)
         if start not in range(7, target) or versions != list(range(1, start + 1)):
-            expected = "007 or 008" if target == 9 else "007"
+            expected = {8: "007", 9: "007 or 008", 10: "007, 008 or 009"}[target]
             raise UpgradeRefused(f"Expected exactly migrations 001 through {expected}.")
-        tables = PRESERVED
         if start >= 8:
             connection.execute(
                 "LOCK TABLE chat_messages, discussion_ready IN ACCESS EXCLUSIVE MODE"
@@ -129,16 +145,21 @@ def _guarded_upgrade(
                 "Stored challenges differ from the approved private file."
             )
 
-        before = _fingerprints(connection, tables)
+        new_columns = {}
+        if start < 9 <= target:
+            new_columns["players"] = "avatar_id"
+        if target == 10:
+            new_columns["sabotage_actions"] = "time_removed_seconds"
+        before = _fingerprints(connection, tables, new_columns)
         if migrate_in_transaction(connection, target=target) != list(
             range(start + 1, target + 1)
         ):
             raise UpgradeRefused("Unexpected migration sequence.")
-        after = _fingerprints(connection, tables)
+        after = _fingerprints(connection, tables, new_columns)
         if before != after:
             raise UpgradeRefused("Existing records changed during the migration.")
         if (
-            target == 9
+            start < 9 <= target
             and connection.execute(
                 "SELECT 1 FROM players WHERE avatar_id IS DISTINCT FROM 'orbit' LIMIT 1"
             ).fetchone()

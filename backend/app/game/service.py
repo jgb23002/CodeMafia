@@ -40,6 +40,7 @@ from backend.app.sessions.service import SessionError, bearer_hash, validate_cod
 from .bots import play_bot_turns
 from .chat import MESSAGE_LIMIT, MESSAGE_WINDOW, ChatRecord, clean_message
 from .postgres import GamePlayerRecord, PostgresGameTransaction
+from .role_abilities import AbilityAction, AbilityUse, apply_ability, options
 from .rules import (
     FINAL_ROUND,
     FIRST_ELIMINATION_ROUND,
@@ -50,19 +51,23 @@ from .rules import (
     resolve_votes,
 )
 from .schemas import (
+    AbilityReceipt,
     ChatHistory,
     ChatMessage,
     DiscussionStatus,
     GamePlayer,
     GameResult,
     GameSnapshot,
+    InvestigationResult,
     MyPlayer,
+    PrivateAbilityStatus,
     ReadyAccepted,
     RoundEffects,
     RoundOutcome,
     SabotageAccepted,
     SabotageStatus,
     Solve,
+    SystemEvent,
     VoteAccepted,
     VotingStatus,
 )
@@ -155,9 +160,12 @@ class GameService:
                 tx.sabotage_history(room.session_id).get(round_number)
                 == SabotageAction.REDUCE_TIME
             )
-            deadline = at + timedelta(
-                seconds=challenge_window(self.timings.challenge, reduced)
-            )
+            window = challenge_window(self.timings.challenge, reduced)
+            deadline = at + timedelta(seconds=window)
+            if reduced:
+                tx.record_sabotaged_seconds(
+                    room.session_id, round_number, self.timings.challenge - window
+                )
             # The shared challenge timer is the authoritative CHALLENGE deadline;
             # wrong answers shorten it (ChallengeService).
             tx.set_deadline(room.session_id, round_number, deadline)
@@ -374,7 +382,8 @@ class GameService:
             else None
         )
         effects = RoundEffects(
-            time_reduced=visible == SabotageAction.REDUCE_TIME,
+            time_reduced=visible == SabotageAction.REDUCE_TIME
+            and not tx.time_was_restored(sid, room.round),
             clue_hidden_until=_iso(hidden_until)
             if hidden_until and hidden_until > now
             else None,
@@ -383,6 +392,18 @@ class GameService:
         solves = tx.solves(sid)
         outcome = tx.latest_round_outcome(sid)
         result = tx.get_result(sid) if room.phase == Phase.GAME_OVER else None
+        role_ability = None
+        if role != Role.MAFIA:
+            used = tx.ability_use(sid, me.player_id)
+            state = options(tx, room, me, role, used, now, players)
+            role_ability = PrivateAbilityStatus(
+                remaining=0 if used else 1,
+                options=state.actions,
+                eligible_target_ids=state.targets,
+                last_use=self._ability_receipt(used)
+                if used and me.is_active and playing
+                else None,
+            )
         return GameSnapshot(
             voice_enabled=self.voice_enabled
             and (room.mode == "PRIVATE" or self.public_voice_enabled),
@@ -428,6 +449,11 @@ class GameService:
             discussion=discussion,
             voting=voting,
             sabotage=sabotage,
+            role_ability=role_ability,
+            system_events=[
+                SystemEvent(round=number, action=action)
+                for number, action in tx.public_ability_events(sid)
+            ],
             effects=effects,
             last_round=(
                 RoundOutcome(
@@ -466,6 +492,47 @@ class GameService:
                 "STALE_STATE",
                 "The game has moved on. Refresh to see the current round.",
             )
+
+    @staticmethod
+    def _ability_receipt(record: AbilityUse) -> AbilityReceipt:
+        return AbilityReceipt(
+            action=record.action,
+            round=record.round,
+            seconds_added=record.seconds_added,
+            investigation=InvestigationResult(
+                player_id=record.target_id,
+                display_name=record.target_name,
+                is_mafia=record.target_is_mafia,
+            )
+            if record.target_id is not None
+            else None,
+        )
+
+    def use_role_ability(
+        self,
+        code: str,
+        authorization: str | None,
+        expected_round: int,
+        action: AbilityAction,
+        request_id: str,
+        target_id: str | None,
+    ) -> AbilityReceipt:
+        digest = bearer_hash(authorization)
+        validate_code(code)
+        with self._transaction() as tx:
+            room, caller = self._load(tx, code, digest)
+            room = self._advance(tx, room)
+            use = apply_ability(
+                tx,
+                room,
+                caller.player_id,
+                expected_round,
+                action,
+                request_id,
+                target_id,
+                self.clock(),
+            )
+        return self._ability_receipt(use)
 
     @staticmethod
     def record_vote(

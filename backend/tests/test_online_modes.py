@@ -262,13 +262,14 @@ def test_upgrade_preserves_preexisting_match_and_scores(
                 )
             ]
 
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     previous_data = snapshot()
     assert all(previous_data)
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [7, 8, 9]
+    assert migrate(pg_database) == [7, 8, 9, 10]
     assert snapshot() == previous_data
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
@@ -276,12 +277,13 @@ def test_upgrade_preserves_preexisting_match_and_scores(
             "SELECT is_bot FROM players WHERE session_id = %s", (host.session_id,)
         ).fetchall()
         assert members == [{"is_bot": False}] * 4
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [6, 7, 8, 9]
+    assert migrate(pg_database) == [6, 7, 8, 9, 10]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
         assert (

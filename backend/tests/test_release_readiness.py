@@ -14,6 +14,7 @@ from backend.app.db.production import (
     UpgradeRefused,
     upgrade_to_008,
     upgrade_to_009,
+    upgrade_to_010,
     verify_neon_target,
 )
 from backend.app.db.seeds import (
@@ -119,6 +120,7 @@ def test_guarded_upgrade_008_preserves_results_and_rejects_unsafe_state(
     def run():
         return upgrade_to_008(pg_database, seed, expected_database=database_name)
 
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     with pytest.raises(RuntimeError, match="active games"):
@@ -176,6 +178,7 @@ def test_guarded_upgrade_008_preserves_an_abandoned_match(
     seed_challenges(pg_database, release_file=seed)
     host, _ = pg_full_room
     pg_service.start(host.room_code, f"Bearer {host.player_token}")
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     with pg_database.connect() as connection:
@@ -222,6 +225,7 @@ def test_guarded_avatar_upgrade_preserves_saved_results_and_existing_chat(
         MatchResult(host.session_id, Winner.MAFIA, WinReason.ROUND_LIMIT, 0, 1)
     )
     original = repository.read_result(host.session_id)
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     if previous_version == 7:
         assert migrate(pg_database, down=True) == [8]
@@ -252,6 +256,56 @@ def test_guarded_avatar_upgrade_preserves_saved_results_and_existing_chat(
         ).players
     )
     check_release_challenges(pg_database, seed)
+
+
+@pytest.mark.parametrize("starting_version", [7, 8, 9])
+def test_role_upgrade_keeps_legacy_sabotage_results_and_avatars(
+    pg_database, pg_service, pg_full_room, tmp_path, starting_version
+):
+    seed, _ = synthetic_release_file(tmp_path)
+    seed_challenges(pg_database, release_file=seed)
+    host, _ = pg_full_room
+    pg_service.start(host.room_code, f"Bearer {host.player_token}")
+    repository = MatchRepository(pg_database)
+    repository.record_result(
+        MatchResult(host.session_id, Winner.MAFIA, WinReason.ROUND_LIMIT, 0, 1)
+    )
+    with pg_database.connect() as connection:
+        connection.execute(
+            "UPDATE players SET avatar_id = 'pulse' WHERE id = %s", (host.player_id,)
+        )
+        connection.execute(
+            """INSERT INTO sabotage_actions (session_id, round, action, actor_id)
+               SELECT session_id, 1, 'REDUCE_TIME', player_id
+               FROM role_assignments WHERE session_id = %s AND role = 'MAFIA'""",
+            (host.session_id,),
+        )
+        database_name = connection.info.dbname
+    original = repository.read_result(host.session_id)
+    for version in range(10, starting_version, -1):
+        assert migrate(pg_database, down=True) == [version]
+    report = upgrade_to_010(pg_database, seed, expected_database=database_name)
+    assert report["schema_version"] == current_version(pg_database) == 10
+    assert report["before"] == report["after"]
+    assert report["after"]["sabotage_actions"] == 1
+    assert repository.read_result(host.session_id) == original
+    check_release_challenges(pg_database, seed)
+    with pg_database.connect() as connection:
+        assert connection.execute(
+            "SELECT avatar_id FROM players WHERE id = %s", (host.player_id,)
+        ).fetchone()["avatar_id"] == ("pulse" if starting_version == 9 else "orbit")
+        assert (
+            connection.execute(
+                "SELECT time_removed_seconds FROM sabotage_actions"
+            ).fetchone()["time_removed_seconds"]
+            is None
+        )
+        assert (
+            connection.execute(
+                "SELECT count(*) AS total FROM role_ability_uses"
+            ).fetchone()["total"]
+            == 0
+        )
 
 
 def test_cleanup_previews_and_removes_only_old_finished_rooms(
@@ -333,12 +387,13 @@ def test_final_score_migration_backfills_legacy_results(
     expected = MatchRepository(pg_database).read_result(host.session_id)
     assert expected is not None
     assert sorted(expected.scores.values()) == [0, 0, 0, 100]
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert migrate(pg_database, down=True) == [5]
     assert migrate(pg_database, down=True) == [4]
-    assert migrate(pg_database) == [4, 5, 6, 7, 8, 9]
+    assert migrate(pg_database) == [4, 5, 6, 7, 8, 9, 10]
     reopened = replace(pg_database)
     assert MatchRepository(reopened).read_result(host.session_id) == expected
