@@ -6,7 +6,7 @@ All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
 public matchmaking and voice reports.
-`GET /health` returns `{"status":"ok","database":"ok","schema_version":7}` after an
+`GET /health` returns `{"status":"ok","database":"ok","schema_version":9}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable.
 See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
@@ -23,12 +23,16 @@ Frontend types must follow the response shape, not infer private database fields
 | RoomCode | Six ASCII uppercase letters/digits. Generated codes exclude I, O, 0 and 1. |
 | PlayerToken | 43 URL-safe characters encoding 32 random bytes; private, returned once |
 | DisplayName | Trimmed Unicode text, 1–40 characters, without control or format characters |
+| AvatarId | `orbit`, `circuit`, `pulse`, `signal`, `beacon`, or `wave`. Defaults to `orbit` |
 | Phase | WAITING, SABOTAGE, CHALLENGE, DISCUSSION, VOTING, ROUND_RESULTS, GAME_OVER |
 | Role | MAFIA, DETECTIVE, HACKER, CIVILIAN |
 | Round | 0 while waiting; 1–5 while playing |
 | Winner | NON_MAFIA, MAFIA, or null before completion |
 
 Registration names are non-unique labels; identities are unique UUID/token pairs.
+Private room creation, private join and public search accept optional `avatar_id`.
+Lobby, game and result rosters expose it. The server treats it as a display
+preference independent of the caller's identity, authorization and role.
 Private registration POST retries create new identities. Public matchmaking retries use a client-generated search credential and return the same waiting seat.
 The frontend uses sessionStorage for the current tab's seat and localStorage
 for up to four recent seats. Reload and explicit rejoin reuse the original
@@ -76,7 +80,7 @@ HTTP_ERROR; the shared application also uses safe envelopes for 404/405/500.
 `POST /api/sessions` — public. Body:
 
 ```json
-{"display_name":"Jiya"}
+{"display_name":"Jiya","avatar_id":"pulse"}
 ```
 
 201 response (`Registration`):
