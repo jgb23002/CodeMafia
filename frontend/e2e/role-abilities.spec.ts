@@ -116,7 +116,9 @@ test('a hidden clue returns after a private Hacker override, with a neutral anno
     await activate(HACKER, 'Recover Hidden Clue');
     await expect(HACKER.getByText('Uses remaining 0/1')).toBeVisible();
     await expect(escape.getByText(/clue is hidden by a sabotage/)).toHaveCount(0);
-    await expect(CIVILIAN.getByText('System recovery complete. The hidden clue has been restored.')).toHaveCount(1);
+    const recoveryNotice = 'System recovery complete. The hidden clue has been restored.';
+    await expect(CIVILIAN.getByTestId('toast').getByText(recoveryNotice)).toHaveCount(1);
+    await expect(CIVILIAN.getByTestId('chat-system-message').filter({ hasText: recoveryNotice })).toHaveCount(1);
     const snapshot = await game(CIVILIAN);
     expect(snapshot.system_events).toEqual([{ round: 1, action: 'RECOVER_CLUE' }]);
     expect(snapshot.role_ability.last_use).toBeNull();
@@ -125,7 +127,7 @@ test('a hidden clue returns after a private Hacker override, with a neutral anno
     const details = await panel(HACKER);
     await expect(details.getByText('Uses remaining 0/1')).toBeVisible();
     await expect(details.getByRole('button', { name: 'Restore Sabotaged Time' })).toBeDisabled();
-    await expect(HACKER.getByText('System recovery complete. The hidden clue has been restored.')).toHaveCount(0);
+    await expect(HACKER.getByTestId('toast').getByText(recoveryNotice)).toHaveCount(0);
   });
 });
 

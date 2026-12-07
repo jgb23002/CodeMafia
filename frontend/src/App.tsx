@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { LoadingState } from './components/Spinner';
 import { Layout } from './layout/Layout';
+import { RoomLayout } from './layout/RoomLayout';
 import { ChallengePage } from './pages/ChallengePage';
 import { GamePage } from './pages/GamePage';
 import { HomePage } from './pages/HomePage';
@@ -21,12 +22,14 @@ export function App() {
         <Route index element={<HomePage />} />
         <Route path="how-to-play" element={<Suspense fallback={<LoadingState label="Opening the tutorial…" />}><TutorialPage /></Suspense>} />
         <Route path="history" element={<MatchHistoryPage />} />
-        <Route path="room/:code" element={<LobbyPage />} />
-        <Route path="room/:code/role" element={<RolePage />} />
-        <Route path="room/:code/challenge" element={<ChallengePage />} />
-        <Route path="room/:code/play" element={<GamePage />} />
-        <Route path="room/:code/vote" element={<Navigate to="../play" relative="path" replace />} />
-        <Route path="room/:code/result" element={<ResultPage />} />
+        <Route path="room/:code" element={<RoomLayout />}>
+          <Route index element={<LobbyPage />} />
+          <Route path="role" element={<RolePage />} />
+          <Route path="challenge" element={<ChallengePage />} />
+          <Route path="play" element={<GamePage />} />
+          <Route path="vote" element={<Navigate to="../play" relative="path" replace />} />
+          <Route path="result" element={<ResultPage />} />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

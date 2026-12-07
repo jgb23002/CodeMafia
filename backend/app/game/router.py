@@ -86,10 +86,12 @@ def create_game_router(service_dependency: Callable[..., GameService]) -> APIRou
     @router.get("/{code}/chat", response_model=ChatHistory)
     def get_chat(
         code: str,
+        response: Response,
         service: Annotated[GameService, Depends(service_dependency)],
         after: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
         authorization: Annotated[str | None, Header()] = None,
     ):
+        response.headers["Vary"] = "Authorization"
         return service.chat_messages(code, authorization, after)
 
     @router.post("/{code}/chat", response_model=ChatMessage, status_code=201)

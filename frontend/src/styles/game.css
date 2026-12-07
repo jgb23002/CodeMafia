@@ -1153,23 +1153,21 @@
 
 /* ---- Chat and voice dock: collapsed to a small bar unless the player opens it ---- */
 
-.game {
-  padding-bottom: 4.5rem;
+.room-layout {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
 }
 
+.room-layout__content { min-width: 0; }
+
 .comms {
-  position: fixed;
-  inset: auto max(var(--space-3), env(safe-area-inset-right))
-    max(var(--space-3), env(safe-area-inset-bottom), var(--comms-keyboard-inset, 0px)) auto;
-  z-index: 20;
   display: grid;
   justify-items: end;
   gap: var(--space-2);
-  max-width: calc(100vw - 2 * var(--space-3));
-  pointer-events: none;
+  min-width: 0;
+  align-self: start;
 }
-
-.comms > * { pointer-events: auto; }
 
 .comms__bar {
   display: flex;
@@ -1205,8 +1203,8 @@
   align-content: start;
   gap: var(--space-3);
   box-sizing: border-box;
-  width: min(24rem, calc(100vw - 2 * var(--space-3)));
-  max-height: min(34rem, calc(var(--comms-visible-height, 100dvh) * 0.65));
+  width: min(25rem, 100%);
+  max-height: min(34rem, max(9rem, calc(var(--comms-visible-height, 100dvh) - var(--comms-margin, 8rem))));
   overflow-y: auto;
   padding: var(--space-4);
   background: var(--color-surface);
@@ -1222,8 +1220,15 @@
 
 .comms__panel--chat {
   grid-template-rows: auto minmax(3rem, 1fr);
-  height: min(30rem, calc(var(--comms-visible-height, 100dvh) * 0.65));
+  height: min(28rem, max(9rem, calc(var(--comms-visible-height, 100dvh) - var(--comms-margin, 8rem))));
 }
+
+@media (max-width: 63.99rem) and (max-height: 26rem) {
+  .comms { --comms-margin: 10rem; }
+}
+
+.comms__moderation summary { cursor: pointer; }
+.comms__moderation .slots { margin-block-start: var(--space-2); }
 
 .comms__header {
   display: flex;
@@ -1264,16 +1269,12 @@
 /* 16px or more keeps iOS from zooming the page when the field is focused. */
 .chat__form input { min-width: 0; width: 100%; box-sizing: border-box; font-size: 1rem; }
 
-/* An open panel never traps game controls: the page makes room beside it, or below on small screens. */
-.game:has(.comms__panel:not([hidden])) { padding-bottom: 72dvh; }
-
 @media (min-width: 64rem) {
-  .game:has(.comms__panel:not([hidden])) { padding-bottom: 4.5rem; }
-
-  .app-main:has(.comms__panel:not([hidden])) {
-    width: auto;
-    margin-right: max(25rem, calc((100vw - var(--content-max)) / 2));
+  .room-layout:has(.comms[data-expanded='true']) {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
   }
+  .room-layout:has(.comms[data-expanded='true']) .comms { grid-column: 2; grid-row: 1; }
+  .room-layout:has(.comms[data-expanded='true']) .room-layout__content { grid-column: 1; grid-row: 1; }
 }
 
 /* ---- Notifications ---- */
@@ -1286,11 +1287,6 @@
   gap: var(--space-2);
   width: min(20rem, calc(100vw - 2 * var(--space-3)));
   pointer-events: none;
-}
-
-/* Phones: above the dock, so the timer stays visible. Wider: top left, clear of answer boxes and the timer. */
-@media (max-width: 47.99rem) {
-  .toasts { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
 }
 
 @media (min-width: 48rem) {

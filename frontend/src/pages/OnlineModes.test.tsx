@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
 import type { GameSnapshot, JoinResult } from '../api/types';
-import { SEAT, deferred, fakeApi, makeGame, makeRoom, renderApp } from '../test/renderApp';
+import { SEAT, deferred, fakeApi, makeChat, makeGame, makeRoom, renderApp } from '../test/renderApp';
 
 const PUBLIC_SEAT = { ...SEAT, mode: 'PUBLIC' as const };
 const PLAY = '/room/ABC234/play';
@@ -88,7 +88,10 @@ describe('voice controls', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  const openVoice = async () => fireEvent.click(await screen.findByRole('button', { name: /^Voice off/ }));
+  const openVoice = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Voice Chat' }));
+    await screen.findByRole('button', { name: 'Join voice' });
+  };
 
   it('checks the microphone locally before joining and promptly stops capture', async () => {
     const { track, getUserMedia } = microphone();
@@ -203,9 +206,13 @@ describe('voice controls', () => {
     { me: { ...discussion.me, isActive: false } },
   ] satisfies Partial<GameSnapshot>[])('does not offer the microphone with %j', async (overrides) => {
     const { getUserMedia } = microphone();
-    renderApp(PLAY, { ...fakeApi({ getGame: async () => ({ ...discussion, ...overrides }) }), voiceUrl }, SEAT);
+    renderApp(PLAY, { ...fakeApi({
+      getGame: async () => ({ ...discussion, ...overrides }),
+      getChat: async () => makeChat({ canSend: overrides.me?.isActive ?? true, voiceEnabled: overrides.voiceEnabled ?? true }),
+    }), voiceUrl }, SEAT);
     expect(await screen.findByText('Talk it over')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /voice/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Voice Chat' }));
+    expect(screen.queryByRole('button', { name: 'Join voice' })).not.toBeInTheDocument();
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 });

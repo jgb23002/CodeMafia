@@ -305,15 +305,17 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
     # Writers hold the room's exclusive lock, so IDs become visible in order and
     # a reader's "after" cursor can never skip a message.
 
-    _CHAT = """SELECT m.id, m.player_id, p.display_name, m.body, m.created_at
-               FROM chat_messages m JOIN players p ON p.id = m.player_id"""
+    _CHAT = """SELECT m.id, m.player_id, m.sender_name, m.sender_avatar,
+                      m.sender_is_bot, m.body, m.created_at FROM chat_messages m"""
 
     @staticmethod
     def _message(row) -> ChatRecord:
         return ChatRecord(
             row["id"],
-            str(row["player_id"]),
-            row["display_name"],
+            str(row["player_id"]) if row["player_id"] is not None else None,
+            row["sender_name"],
+            row["sender_avatar"],
+            row["sender_is_bot"],
             row["body"],
             row["created_at"].astimezone(UTC),
         )
@@ -355,10 +357,12 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
     ) -> None:
         self._require_exclusive(session_id)
         self.connection.execute(
-            """INSERT INTO chat_messages
-               (session_id, player_id, client_id, body, created_at)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (session_id, player_id, client_id, text, at),
+            """INSERT INTO chat_messages (session_id, player_id, client_id, body,
+                                           created_at, sender_name, sender_avatar, sender_is_bot)
+               SELECT session_id, id, %s, %s, %s, display_name, avatar_id, is_bot
+               FROM players WHERE session_id = %s AND id = %s
+               ON CONFLICT (session_id, player_id, client_id) DO NOTHING""",
+            (client_id, text, at, session_id, player_id),
         )
 
     # ---- sabotage -------------------------------------------------------

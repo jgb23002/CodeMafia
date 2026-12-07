@@ -102,6 +102,9 @@ def test_private_investigation_persists_and_does_not_signal_public_state(
         restarted.snapshot(game.code, bearer(detective)).role_ability.last_use == result
     )
     for viewer in game.players:
+        chat = restarted.chat_messages(game.code, bearer(viewer), 0)
+        assert not chat.messages
+        assert all("role" not in member.model_dump() for member in chat.players)
         if viewer != detective:
             public = game.snap(viewer)
             assert not public.system_events

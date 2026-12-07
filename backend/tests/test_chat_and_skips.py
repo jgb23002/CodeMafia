@@ -92,18 +92,24 @@ def test_chat_reaches_the_room_in_order_and_survives_phases_and_rounds(game):  #
 
 
 @pytest.mark.postgres
-def test_chat_is_isolated_per_room_and_needs_a_started_match(game):  # noqa: F811
+def test_chat_is_isolated_per_room_even_in_the_lobby(game):  # noqa: F811
     say(game, game.players[0], "private to this room")
     other = game.sessions.create("Other host")
     assert error_of(lambda: read(game, other)) == (403, "NOT_ROOM_MEMBER")
     assert error_of(lambda: say(game, other, "let me in")) == (403, "NOT_ROOM_MEMBER")
     waiting = lambda: game.engine.chat_messages(other.room_code, bearer(other), 0)  # noqa: E731
-    assert error_of(waiting) == (409, "GAME_NOT_STARTED")
+    assert waiting().messages == []
+    lobby_message = game.engine.send_chat(
+        other.room_code, bearer(other), str(uuid4()), "waiting"
+    )
     for i in range(3):
         game.sessions.join(other.room_code, f"Other {i}")
     game.sessions.start(other.room_code, bearer(other))
-    assert waiting().messages == []
-    assert game.engine.snapshot(other.room_code, bearer(other)).chat_last_id == 0
+    assert waiting().messages == [lobby_message]
+    assert (
+        game.engine.snapshot(other.room_code, bearer(other)).chat_last_id
+        == lobby_message.message_id
+    )
     game.engine.send_chat(other.room_code, bearer(other), str(uuid4()), "other room")
     assert [m.text for m in read(game, game.players[0])] == ["private to this room"]
     assert error_of(lambda: game.engine.chat_messages(game.code, None, 0))[0] == 401
@@ -299,11 +305,12 @@ def test_migration_008_keeps_existing_votes_and_rolls_back(game):  # noqa: F811
     before = votes()
     vote(game, game.players[1], None, 1)
     say(game, game.players[0], "hello")
+    assert migrate(game.db, down=True) == [11]
     assert migrate(game.db, down=True) == [10]
     assert migrate(game.db, down=True) == [9]
     assert migrate(game.db, down=True) == [8]
     assert votes() == before
-    assert migrate(game.db) == [8, 9, 10]
+    assert migrate(game.db) == [8, 9, 10, 11]
     assert votes() == before
     assert game.snap().chat_last_id == 0
 
@@ -324,11 +331,16 @@ def test_http_contract_for_chat_ready_and_abstain(
         "message_id",
         "player_id",
         "display_name",
+        "avatar_id",
+        "is_bot",
         "text",
         "sent_at",
     }
     history = pg_client.get(base + "/chat", headers=auth)
-    assert history.json() == {"messages": [sent.json()]}
+    assert history.json()["messages"] == [sent.json()]
+    assert history.json()["can_send"] and history.json()["voice_enabled"]
+    assert len(history.json()["players"]) == 4
+    assert all("role" not in p for p in history.json()["players"])
     assert history.headers["cache-control"] == "no-store"
     assert host.player_token not in history.text
     assert pg_client.get(base + "/chat").status_code == 401

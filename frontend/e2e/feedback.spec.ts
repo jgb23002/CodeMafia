@@ -31,7 +31,7 @@ async function room(browser: Browser, names: string[], phoneIndex = -1) {
 }
 
 const phase = (page: Page) => page.getByTestId('game-phase');
-const openChat = (page: Page) => page.getByRole('button', { name: /^Chat/ }).click();
+const openChat = (page: Page) => page.getByRole('button', { name: /^Text Chat/ }).click();
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
 async function say(page: Page, text: string) {
@@ -80,7 +80,7 @@ test('chat, solve notifications, skipped votes and confirmed departure across fo
     await ben.keyboard.press('Escape');
     await phone.getByRole('button', { name: 'Close chat' }).click();
     await say(ana, 'Anyone solved one?');
-    await expect(ben.getByRole('button', { name: 'Chat 1 new' })).toBeVisible();
+    await expect(ben.getByRole('button', { name: 'Text Chat 1 new' })).toBeVisible();
 
     // ---- Two players race for the same challenge: one solve, one notification each ----
     for (const page of game.pages) await expect(phase(page)).toHaveText('Challenges', { timeout: 15_000 });

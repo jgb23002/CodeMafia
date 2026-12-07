@@ -12,7 +12,7 @@ export function Layout() {
   useEffect(() => {
     if (previousPath.current !== pathname) {
       previousPath.current = pathname;
-      main.current?.focus();
+      if (!document.activeElement?.closest('.comms')) main.current?.focus();
     }
   }, [pathname]);
 

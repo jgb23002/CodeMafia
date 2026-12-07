@@ -15,6 +15,7 @@ from backend.app.db.production import (
     upgrade_to_008,
     upgrade_to_009,
     upgrade_to_010,
+    upgrade_to_011,
     verify_neon_target,
 )
 from backend.app.db.seeds import (
@@ -120,6 +121,7 @@ def test_guarded_upgrade_008_preserves_results_and_rejects_unsafe_state(
     def run():
         return upgrade_to_008(pg_database, seed, expected_database=database_name)
 
+    assert migrate(pg_database, down=True) == [11]
     assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
@@ -178,6 +180,7 @@ def test_guarded_upgrade_008_preserves_an_abandoned_match(
     seed_challenges(pg_database, release_file=seed)
     host, _ = pg_full_room
     pg_service.start(host.room_code, f"Bearer {host.player_token}")
+    assert migrate(pg_database, down=True) == [11]
     assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
@@ -225,6 +228,7 @@ def test_guarded_avatar_upgrade_preserves_saved_results_and_existing_chat(
         MatchResult(host.session_id, Winner.MAFIA, WinReason.ROUND_LIMIT, 0, 1)
     )
     original = repository.read_result(host.session_id)
+    assert migrate(pg_database, down=True) == [11]
     assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     if previous_version == 7:
@@ -282,7 +286,7 @@ def test_role_upgrade_keeps_legacy_sabotage_results_and_avatars(
         )
         database_name = connection.info.dbname
     original = repository.read_result(host.session_id)
-    for version in range(10, starting_version, -1):
+    for version in range(11, starting_version, -1):
         assert migrate(pg_database, down=True) == [version]
     report = upgrade_to_010(pg_database, seed, expected_database=database_name)
     assert report["schema_version"] == current_version(pg_database) == 10
@@ -376,6 +380,54 @@ def test_cleanup_previews_and_removes_only_old_finished_rooms(
         cleanup_completed(pg_database, 0, apply=True)
 
 
+@pytest.mark.parametrize("previous_version", [7, 8, 9, 10])
+def test_communication_upgrade_preserves_legacy_chat_and_reports(
+    pg_database, pg_full_room, tmp_path, previous_version
+):
+    puzzles, _ = synthetic_release_file(tmp_path)
+    seed_challenges(pg_database, release_file=puzzles)
+    host, (_, guest, _, _) = pg_full_room
+    for version in range(11, previous_version, -1):
+        assert migrate(pg_database, down=True) == [version]
+    with pg_database.connect() as connection:
+        database_name = connection.info.dbname
+        connection.execute(
+            """INSERT INTO voice_reports (session_id, reporter_id, reported_id, category)
+               VALUES (%s, %s, %s, 'OTHER')""",
+            (host.session_id, host.player_id, guest.player_id),
+        )
+        if previous_version >= 8:
+            connection.execute(
+                """INSERT INTO chat_messages (session_id, player_id, client_id, body)
+                   VALUES (%s, %s, %s, 'Legacy lobby message')""",
+                (host.session_id, guest.player_id, uuid4()),
+            )
+
+    report = upgrade_to_011(pg_database, puzzles, expected_database=database_name)
+    assert report["schema_version"] == current_version(pg_database) == 11
+    assert report["before"] == report["after"]
+    assert report["after"]["voice_reports"] == 1
+    with pg_database.connect() as connection:
+        assert connection.execute(
+            "SELECT channel, reporter_name, reported_name FROM voice_reports"
+        ).fetchone() == {
+            "channel": "VOICE",
+            "reporter_name": "Host",
+            "reported_name": "Guest 0",
+        }
+        if previous_version >= 8:
+            assert report["after"]["chat_messages"] == 1
+            assert connection.execute(
+                "SELECT sender_name, sender_avatar, sender_is_bot, body FROM chat_messages"
+            ).fetchone() == {
+                "sender_name": "Guest 0",
+                "sender_avatar": "orbit",
+                "sender_is_bot": False,
+                "body": "Legacy lobby message",
+            }
+    check_release_challenges(pg_database, puzzles)
+
+
 def test_final_score_migration_backfills_legacy_results(
     pg_database, pg_service, pg_full_room
 ):
@@ -387,6 +439,7 @@ def test_final_score_migration_backfills_legacy_results(
     expected = MatchRepository(pg_database).read_result(host.session_id)
     assert expected is not None
     assert sorted(expected.scores.values()) == [0, 0, 0, 100]
+    assert migrate(pg_database, down=True) == [11]
     assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
@@ -394,6 +447,6 @@ def test_final_score_migration_backfills_legacy_results(
     assert migrate(pg_database, down=True) == [6]
     assert migrate(pg_database, down=True) == [5]
     assert migrate(pg_database, down=True) == [4]
-    assert migrate(pg_database) == [4, 5, 6, 7, 8, 9, 10]
+    assert migrate(pg_database) == [4, 5, 6, 7, 8, 9, 10, 11]
     reopened = replace(pg_database)
     assert MatchRepository(reopened).read_result(host.session_id) == expected

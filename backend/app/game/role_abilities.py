@@ -250,5 +250,13 @@ def apply_ability(
     tx.record_ability(sid, player_id, result, at)
     # The caller's result is returned privately. Shared versions must not signal an investigation.
     if action != AbilityAction.INVESTIGATE:
+        tx.add_system_chat(
+            sid,
+            {
+                AbilityAction.RECOVER_CLUE: "System recovery complete. The hidden clue has been restored.",
+                AbilityAction.RESTORE_TIME: "The sabotaged challenge timer has been restored.",
+                AbilityAction.EXTEND_TIME: "Emergency support activated. Challenge time increased by 15 seconds.",
+            }[action],
+        )
         tx.bump_version(sid)
     return result

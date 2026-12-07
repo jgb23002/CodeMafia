@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
 import { createMockApi } from '../api/mockApi';
 import type { ChatMessage, GameApi, GameSnapshot } from '../api/types';
-import { SEAT, deferred, fakeApi, makeBoard, makeGame, renderApp } from '../test/renderApp';
+import { SEAT, deferred, fakeApi, makeBoard, makeChat, makeGame, renderApp } from '../test/renderApp';
 
 const PAGE = '/room/ABC234/play';
 const POLL = { timeout: 2500 };
@@ -20,38 +20,37 @@ const message = (id: number, playerId: string, text: string): ChatMessage => ({
 });
 
 describe('room chat', () => {
-  const openChat = async () => fireEvent.click(await screen.findByRole('button', { name: /^Chat/ }));
+  const openChat = async () => fireEvent.click(await screen.findByRole('button', { name: /^Text Chat/ }));
 
   it('delivers new messages, counts unread ones and keeps them in the next round', async () => {
     const all: ChatMessage[] = [];
-    const getChat = vi.fn(async (_code: string, _token: string, after: number) => all.filter((m) => m.id > after));
+    const getChat = vi.fn(async (_code: string, _token: string, after: number) => makeChat({ messages: all.filter((m) => m.id > after) }));
     const { state, api } = live(makeGame({ chatLastId: 0 }), { getChat });
     renderApp(PAGE, api, SEAT);
-    await screen.findByRole('button', { name: 'Chat' });
-    expect(getChat).not.toHaveBeenCalled();
+    await waitFor(() => expect(getChat).toHaveBeenCalledWith('ABC234', 'token-p1', 0));
 
     all.push(message(4, 'p2', '<img src=x onerror=alert(1)>'));
     state.game = makeGame({ chatLastId: 4 });
-    expect(await screen.findByRole('button', { name: 'Chat 1 new' }, POLL)).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Text Chat 1 new' }, POLL)).toBeVisible();
     await openChat();
     const log = screen.getByRole('log');
     expect(within(log).getByText('<img src=x onerror=alert(1)>')).toBeVisible();
     expect(log.querySelector('img')).toBeNull();
     expect(within(log).getByText('Bob')).toBeVisible();
     expect(log.querySelector('time')).toHaveAttribute('datetime', all[0]!.sentAt);
-    expect(screen.getByRole('button', { name: 'Chat' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Text Chat' })).toBeVisible();
 
     state.game = makeGame({ chatLastId: 4, stateVersion: 2, phase: 'SABOTAGE', round: 2 });
     expect(await screen.findByText('Round 2 of 5', {}, POLL)).toBeVisible();
     expect(screen.getAllByTestId('chat-message')).toHaveLength(1);
-    expect(getChat).toHaveBeenCalledOnce();
+    expect(getChat).toHaveBeenLastCalledWith('ABC234', 'token-p1', 4);
   });
 
   it('keeps the draft after a failure and retries with the same message ID', async () => {
     const sendChat = vi.fn<GameApi['sendChat']>()
       .mockRejectedValueOnce(new ApiError('NETWORK_ERROR'))
       .mockResolvedValueOnce(message(9, 'p1', 'hello'));
-    const { api } = live(makeGame(), { sendChat, getChat: async () => [message(9, 'p1', 'hello')] });
+    const { api } = live(makeGame(), { sendChat, getChat: async () => makeChat({ messages: [message(9, 'p1', 'hello')] }) });
     renderApp(PAGE, api, SEAT);
     await openChat();
     const input = screen.getByLabelText('Message the room');
@@ -72,7 +71,9 @@ describe('room chat', () => {
   it('does not skip another player’s message that is older than one just sent', async () => {
     const { state, api } = live(makeGame({ chatLastId: 0 }), {
       sendChat: async () => message(6, 'p1', 'mine'),
-      getChat: async (_code, _token, after) => [message(5, 'p2', 'theirs'), message(6, 'p1', 'mine')].filter((m) => m.id > after),
+      getChat: async (_code, _token, after) => makeChat({
+        messages: [message(5, 'p2', 'theirs'), message(6, 'p1', 'mine')].filter((m) => m.id > after),
+      }),
     });
     renderApp(PAGE, api, SEAT);
     await openChat();
@@ -86,14 +87,16 @@ describe('room chat', () => {
 
   it('lets an eliminated player read but not post, and closes with Escape', async () => {
     const me = { ...makeGame().me, isActive: false };
-    const { api } = live(makeGame({ me, chatLastId: 1 }), { getChat: async () => [message(1, 'p2', 'secret plan')] });
+    const { api } = live(makeGame({ me, chatLastId: 1 }), {
+      getChat: async () => makeChat({ messages: [message(1, 'p2', 'secret plan')], canSend: false }),
+    });
     renderApp(PAGE, api, SEAT);
     await openChat();
     expect(await screen.findByText('secret plan')).toBeVisible();
     expect(screen.queryByLabelText('Message the room')).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole('log'), { key: 'Escape' });
     expect(screen.queryByRole('log')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Chat' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Text Chat' })).toHaveFocus();
   });
 });
 
@@ -259,7 +262,7 @@ describe('mock API mirrors the server rules', () => {
 
     const sent = await api.sendChat(code, host.playerToken, 'id-1', ' hi  all ');
     expect(await api.sendChat(code, host.playerToken, 'id-1', 'hi all')).toEqual(sent);
-    expect(await api.getChat(code, seats[2]!.playerToken, 0)).toEqual([expect.objectContaining({ text: 'hi all', playerName: 'Host' })]);
+    expect((await api.getChat(code, seats[2]!.playerToken, 0)).messages).toEqual([expect.objectContaining({ text: 'hi all', playerName: 'Host' })]);
     for (let i = 2; i <= 5; i++) await api.sendChat(code, host.playerToken, `id-${i}`, 'x');
     await expect(api.sendChat(code, host.playerToken, 'id-6', 'x')).rejects.toMatchObject({ code: 'CHAT_RATE_LIMITED' });
 
@@ -281,7 +284,7 @@ it('does not submit a chat message twice while one is sending', async () => {
   const sendChat = vi.fn(() => pending.promise);
   const { api } = live(makeGame(), { sendChat });
   renderApp(PAGE, api, SEAT);
-  fireEvent.click(await screen.findByRole('button', { name: 'Chat' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Text Chat' }));
   const input = screen.getByLabelText('Message the room');
   fireEvent.change(input, { target: { value: 'once' } });
   fireEvent.submit(input.closest('form')!);
