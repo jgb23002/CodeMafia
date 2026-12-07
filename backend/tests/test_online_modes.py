@@ -262,13 +262,15 @@ def test_upgrade_preserves_preexisting_match_and_scores(
                 )
             ]
 
+    assert migrate(pg_database, down=True) == [11]
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     previous_data = snapshot()
     assert all(previous_data)
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [7, 8, 9]
+    assert migrate(pg_database) == [7, 8, 9, 10, 11]
     assert snapshot() == previous_data
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
@@ -276,12 +278,14 @@ def test_upgrade_preserves_preexisting_match_and_scores(
             "SELECT is_bot FROM players WHERE session_id = %s", (host.session_id,)
         ).fetchall()
         assert members == [{"is_bot": False}] * 4
+    assert migrate(pg_database, down=True) == [11]
+    assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [6, 7, 8, 9]
+    assert migrate(pg_database) == [6, 7, 8, 9, 10, 11]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
         assert (
@@ -304,7 +308,7 @@ def test_voice_auth_phase_origin_elimination_and_room_isolation(
             pass
     with pg_client.websocket_connect(path, headers={"Origin": ORIGIN}) as ws:
         ws.send_json({"type": "auth", "token": host.player_token})
-        assert ws.receive()["code"] == 1008
+        assert ws.receive_json()["type"] == "welcome"
     start_discussion(pg_database, pg_service, host)
     outsider = pg_service.create("Outsider")
     for token in (outsider.player_token, token_urlsafe(32)):
@@ -389,8 +393,13 @@ def test_relay_validation_disconnect_reconnect_and_expiry(
                 "type": "left",
                 "player_id": friend.player_id,
             }
-        # Voice follows the match through every phase and round, then ends with it.
-        for phase, round_number in (("VOTING", 1), ("SABOTAGE", 2), ("CHALLENGE", 2)):
+        # Voice follows the seat through phases, including the final results.
+        for phase, round_number in (
+            ("VOTING", 1),
+            ("ROUND_RESULTS", 1),
+            ("SABOTAGE", 2),
+            ("CHALLENGE", 2),
+        ):
             with pg_database.connect() as connection:
                 connection.execute(
                     """UPDATE sessions SET phase = %s, round = %s, phase_deadline = now()
@@ -402,6 +411,14 @@ def test_relay_validation_disconnect_reconnect_and_expiry(
         MatchRepository(pg_database).record_result(
             MatchResult(host.session_id, Winner.MAFIA, WinReason.ROUND_LIMIT, 0, 2)
         )
+        first.send_json({"type": "ping"})
+        assert first.receive_json() == {"type": "pong"}
+        with pg_database.connect() as connection:
+            connection.execute(
+                "UPDATE players SET is_active = false, eliminated_round = 3 WHERE id = %s",
+                (host.player_id,),
+            )
+        first.send_json({"type": "ping"})
         assert first.receive_json() == {"type": "ended"}
         assert first.receive()["code"] == 1008
 

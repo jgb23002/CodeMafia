@@ -13,6 +13,8 @@ from backend.app.db.production import (
     UpgradeRefused,
     upgrade_to_008,
     upgrade_to_009,
+    upgrade_to_010,
+    upgrade_to_011,
     verify_neon_target,
 )
 from backend.app.db.seeds import seed_challenges
@@ -27,6 +29,8 @@ def main() -> int:
     upgrades = {
         "upgrade-production-008": upgrade_to_008,
         "upgrade-production-009": upgrade_to_009,
+        "upgrade-production-010": upgrade_to_010,
+        "upgrade-production-011": upgrade_to_011,
     }
     for command in upgrades:
         commands.add_parser(command).add_argument("--neon-host", required=True)

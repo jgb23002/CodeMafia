@@ -18,11 +18,11 @@ describe('RoleCards', () => {
     expect(screen.getByRole('button', { name: 'Hide the Mafia card' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('shows the three team roles with the same mission', () => {
+  it('describes a distinct action for each of the three team roles', () => {
     render(<RoleCards />);
-    for (const name of ['Detective', 'Hacker', 'Civilian']) {
+    for (const [name, ability] of [['Detective', /investigate one active player/i], ['Hacker', /reverse one active sabotage/i], ['Civilian', /add 15 seconds/i]] as const) {
       const card = screen.getByRole('heading', { name }).closest('li')!;
-      expect(within(card).getByText(/same mission as the rest of the team/i)).toBeInTheDocument();
+      expect(within(card).getByText(ability)).toBeInTheDocument();
     }
   });
 

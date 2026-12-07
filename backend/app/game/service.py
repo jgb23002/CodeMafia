@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import uuid4
 
 from backend.app.challenges.service import ChallengeService
 from backend.app.matches import ESCAPE_TARGET, evaluate_winner
@@ -40,6 +41,7 @@ from backend.app.sessions.service import SessionError, bearer_hash, validate_cod
 from .bots import play_bot_turns
 from .chat import MESSAGE_LIMIT, MESSAGE_WINDOW, ChatRecord, clean_message
 from .postgres import GamePlayerRecord, PostgresGameTransaction
+from .role_abilities import AbilityAction, AbilityUse, apply_ability, options
 from .rules import (
     FINAL_ROUND,
     FIRST_ELIMINATION_ROUND,
@@ -50,19 +52,24 @@ from .rules import (
     resolve_votes,
 )
 from .schemas import (
+    AbilityReceipt,
     ChatHistory,
     ChatMessage,
+    ChatPlayer,
     DiscussionStatus,
     GamePlayer,
     GameResult,
     GameSnapshot,
+    InvestigationResult,
     MyPlayer,
+    PrivateAbilityStatus,
     ReadyAccepted,
     RoundEffects,
     RoundOutcome,
     SabotageAccepted,
     SabotageStatus,
     Solve,
+    SystemEvent,
     VoteAccepted,
     VotingStatus,
 )
@@ -125,6 +132,7 @@ class GameService:
         digest: str,
         *,
         lock: Literal["shared", "exclusive"] = "exclusive",
+        allow_waiting: bool = False,
     ) -> tuple[Room, Player]:
         caller = tx.find_player_by_token_hash(digest)
         if caller is None:
@@ -136,7 +144,12 @@ class GameService:
             raise SessionError(
                 403, "NOT_ROOM_MEMBER", "This player does not belong to the room."
             )
-        if room.phase == Phase.WAITING:
+        if allow_waiting:
+            # A waiting player can be removed while we wait for the room lock.
+            caller = tx.find_player_by_token_hash(digest)
+            if caller is None:
+                raise SessionError(401, "UNAUTHORIZED", "Your room seat has ended.")
+        elif room.phase == Phase.WAITING:
             raise SessionError(409, "GAME_NOT_STARTED", "The game has not started yet.")
         return room, caller
 
@@ -151,18 +164,48 @@ class GameService:
         at: datetime,
     ) -> Room:
         if phase == Phase.CHALLENGE:
-            reduced = (
-                tx.sabotage_history(room.session_id).get(round_number)
-                == SabotageAction.REDUCE_TIME
-            )
-            deadline = at + timedelta(
-                seconds=challenge_window(self.timings.challenge, reduced)
-            )
+            sabotage = tx.sabotage_history(room.session_id).get(round_number)
+            reduced = sabotage == SabotageAction.REDUCE_TIME
+            window = challenge_window(self.timings.challenge, reduced)
+            deadline = at + timedelta(seconds=window)
+            if reduced:
+                tx.record_sabotaged_seconds(
+                    room.session_id, round_number, self.timings.challenge - window
+                )
+                if window < self.timings.challenge:
+                    tx.add_system_chat(
+                        room.session_id,
+                        "System sabotage detected. Challenge time has been reduced.",
+                    )
+            elif sabotage == SabotageAction.HIDE_CLUE:
+                tx.add_system_chat(
+                    room.session_id, "A challenge clue has been corrupted."
+                )
             # The shared challenge timer is the authoritative CHALLENGE deadline;
             # wrong answers shorten it (ChallengeService).
             tx.set_deadline(room.session_id, round_number, deadline)
         else:
             deadline = at + timedelta(seconds=self.timings.seconds(phase))
+        if (
+            phase == Phase.DISCUSSION
+            and room.mode == "PUBLIC"
+            and self.bot_challenges is not None
+            and round_number in (1, 2)
+        ):
+            bots = [
+                p for p in tx.game_players(room.session_id) if p.is_bot and p.is_active
+            ]
+            if bots:
+                bot = bots[(round_number - 1) % len(bots)]
+                tx.add_chat(
+                    room.session_id,
+                    bot.player_id,
+                    str(uuid4()),
+                    "Share any clues you noticed before we vote."
+                    if round_number == 1
+                    else "We can finish discussion early if everyone is ready.",
+                    at,
+                )
         tx.set_phase(
             room.session_id,
             from_phase=room.phase,
@@ -374,7 +417,8 @@ class GameService:
             else None
         )
         effects = RoundEffects(
-            time_reduced=visible == SabotageAction.REDUCE_TIME,
+            time_reduced=visible == SabotageAction.REDUCE_TIME
+            and not tx.time_was_restored(sid, room.round),
             clue_hidden_until=_iso(hidden_until)
             if hidden_until and hidden_until > now
             else None,
@@ -383,6 +427,18 @@ class GameService:
         solves = tx.solves(sid)
         outcome = tx.latest_round_outcome(sid)
         result = tx.get_result(sid) if room.phase == Phase.GAME_OVER else None
+        role_ability = None
+        if role != Role.MAFIA:
+            used = tx.ability_use(sid, me.player_id)
+            state = options(tx, room, me, role, used, now, players)
+            role_ability = PrivateAbilityStatus(
+                remaining=0 if used else 1,
+                options=state.actions,
+                eligible_target_ids=state.targets,
+                last_use=self._ability_receipt(used)
+                if used and me.is_active and playing
+                else None,
+            )
         return GameSnapshot(
             voice_enabled=self.voice_enabled
             and (room.mode == "PRIVATE" or self.public_voice_enabled),
@@ -428,6 +484,11 @@ class GameService:
             discussion=discussion,
             voting=voting,
             sabotage=sabotage,
+            role_ability=role_ability,
+            system_events=[
+                SystemEvent(round=number, action=action)
+                for number, action in tx.public_ability_events(sid)
+            ],
             effects=effects,
             last_round=(
                 RoundOutcome(
@@ -466,6 +527,47 @@ class GameService:
                 "STALE_STATE",
                 "The game has moved on. Refresh to see the current round.",
             )
+
+    @staticmethod
+    def _ability_receipt(record: AbilityUse) -> AbilityReceipt:
+        return AbilityReceipt(
+            action=record.action,
+            round=record.round,
+            seconds_added=record.seconds_added,
+            investigation=InvestigationResult(
+                player_id=record.target_id,
+                display_name=record.target_name,
+                is_mafia=record.target_is_mafia,
+            )
+            if record.target_id is not None
+            else None,
+        )
+
+    def use_role_ability(
+        self,
+        code: str,
+        authorization: str | None,
+        expected_round: int,
+        action: AbilityAction,
+        request_id: str,
+        target_id: str | None,
+    ) -> AbilityReceipt:
+        digest = bearer_hash(authorization)
+        validate_code(code)
+        with self._transaction() as tx:
+            room, caller = self._load(tx, code, digest)
+            room = self._advance(tx, room)
+            use = apply_ability(
+                tx,
+                room,
+                caller.player_id,
+                expected_round,
+                action,
+                request_id,
+                target_id,
+                self.clock(),
+            )
+        return self._ability_receipt(use)
 
     @staticmethod
     def record_vote(
@@ -564,6 +666,8 @@ class GameService:
             message_id=record.message_id,
             player_id=record.player_id,
             display_name=record.display_name,
+            avatar_id=record.avatar_id,
+            is_bot=record.is_bot,
             text=record.text,
             sent_at=_iso(record.sent_at),
         )
@@ -575,11 +679,30 @@ class GameService:
         digest = bearer_hash(authorization)
         validate_code(code)
         with self._transaction() as tx:
-            room, _ = self._load(tx, code, digest, lock="shared")
+            room, caller = self._load(
+                tx, code, digest, lock="shared", allow_waiting=True
+            )
             messages = [
                 self._chat_message(m) for m in tx.chat_after(room.session_id, after)
             ]
-        return ChatHistory(messages=messages)
+            players = [
+                ChatPlayer(
+                    player_id=p.player_id,
+                    display_name=p.display_name,
+                    avatar_id=p.avatar_id,
+                    is_bot=p.is_bot,
+                    is_active=p.is_active,
+                )
+                for p in tx.game_players(room.session_id)
+            ]
+        return ChatHistory(
+            messages=messages,
+            players=players,
+            can_send=caller.is_active,
+            voice_enabled=self.voice_enabled
+            if room.mode == "PRIVATE"
+            else self.public_voice_enabled,
+        )
 
     def send_chat(
         self, code: str, authorization: str | None, client_id: str, text: str
@@ -592,13 +715,11 @@ class GameService:
                 422, "INVALID_MESSAGE", "Messages must contain 1 to 300 characters."
             )
         with self._transaction() as tx:
-            room, caller = self._load(tx, code, digest)
+            room, caller = self._load(tx, code, digest, allow_waiting=True)
             sid = room.session_id
             sent = tx.find_chat(sid, caller.player_id, client_id)
             if sent is None:
-                room = self._advance(tx, room)
-                if room.phase == Phase.GAME_OVER:
-                    raise SessionError(409, "WRONG_PHASE", "The game is over.")
+                self._advance(tx, room)
                 caller = tx.find_player_by_token_hash(digest)
                 if not caller.is_active:
                     raise SessionError(

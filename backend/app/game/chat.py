@@ -16,8 +16,10 @@ _BIDI_CONTROLS = {*range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 @dataclass(frozen=True)
 class ChatRecord:
     message_id: int
-    player_id: str
-    display_name: str
+    player_id: str | None
+    display_name: str | None
+    avatar_id: str | None
+    is_bot: bool
     text: str
     sent_at: datetime
 

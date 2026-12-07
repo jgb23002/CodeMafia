@@ -733,3 +733,5 @@
 
 .entry-mode__form .button,
 .entry-mode__form .field__input { width: 100%; min-width: 0; }
+
+.entry-mode__form .button { padding-inline: var(--space-2); }
