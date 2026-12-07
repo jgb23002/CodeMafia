@@ -134,6 +134,7 @@ export function VoicePanel({ game, code, token, voice }: { game: GameSnapshot; c
   const [category, setCategory] = useState<VoiceReportCategory>('HARASSMENT');
   const humans = game.players.filter((player) => player.isActive && !player.isBot);
   const report = useMutation((id: string, reason: VoiceReportCategory) => api.reportVoice!(code, token, id, reason));
+  const connectionLost = Object.values(peers).some((peer) => peer.link === 'lost');
 
   return (
     <>
@@ -143,8 +144,11 @@ export function VoicePanel({ game, code, token, voice }: { game: GameSnapshot; c
         reconnecting: 'Connection lost. Reconnecting voice…', connected: 'Voice connected',
       }[status]}</p>
       {message && <p role="alert" className="form-error">{message}</p>}
-      {Object.values(peers).some((peer) => peer.link === 'lost') && (
-        <p className="field__hint">Some players can’t be reached directly from this network. Use the chat with them.</p>
+      {connectionLost && (
+        <div>
+          <p className="field__hint">Voice couldn’t connect to everyone. Room chat is still available.</p>
+          <Button variant="ghost" onClick={voice.reconnect}>Retry voice connections</Button>
+        </div>
       )}
       <div className="sabotage-actions">
         {status === 'off' && <Button onClick={() => void voice.join()}>{message ? 'Reconnect voice' : 'Join voice'}</Button>}
@@ -156,6 +160,18 @@ export function VoicePanel({ game, code, token, voice }: { game: GameSnapshot; c
         {status !== 'off' && <Button variant="ghost" onClick={voice.leave}>Leave voice</Button>}
       </div>
       {status === 'off' && <MicrophoneCheck />}
+      {voice.inputs.length > 1 && voice.microphone && (
+        <details>
+          <summary>Microphone settings</summary>
+          <label htmlFor="voice-input">Microphone input</label>
+          <select id="voice-input" className="field__input" value={voice.inputId}
+            disabled={voice.switching || status !== 'connected'} onChange={(event) => void voice.switchInput(event.target.value)}>
+            {!voice.inputs.some((input) => input.id === voice.inputId) && <option value={voice.inputId}>Current microphone</option>}
+            {voice.inputs.map((input) => <option key={input.id} value={input.id}>{input.label}</option>)}
+          </select>
+          {voice.switching && <p role="status">Switching microphone…</p>}
+        </details>
+      )}
       <ul className="slots" aria-label="Voice participants">
         {humans.map((player) => {
           const own = player.id === game.me.id;

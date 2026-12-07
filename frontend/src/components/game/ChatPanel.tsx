@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { GameSnapshot } from '../../api/types';
 import type { ChatState } from '../../hooks/useChat';
+import { Avatar } from '../Avatar';
 import { Button } from '../Button';
 
 export const MAX_MESSAGE_LENGTH = 300;
@@ -17,6 +18,7 @@ export function ChatPanel({ game, chat, open }: { game: GameSnapshot; chat: Chat
   const input = useRef<HTMLInputElement>(null);
   const followNewest = useRef(true);
   const { messages } = chat;
+  const canSend = game.me.isActive && game.phase !== 'WAITING' && game.phase !== 'GAME_OVER';
 
   useEffect(() => {
     if (!open) return;
@@ -32,7 +34,7 @@ export function ChatPanel({ game, chat, open }: { game: GameSnapshot; chat: Chat
   async function submit(event: FormEvent) {
     event.preventDefault();
     const value = text.trim();
-    if (!value || chat.sending) return;
+    if (!value || chat.sending || !canSend) return;
     followNewest.current = true;
     // Clear only what was sent: the player may already be typing the next message.
     if (await chat.send(value)) setText((current) => (current.trim() === value ? '' : current));
@@ -57,6 +59,7 @@ export function ChatPanel({ game, chat, open }: { game: GameSnapshot; chat: Chat
           return (
             <article key={m.id} className={`chat__message${own ? ' chat__message--own' : ''}`} data-testid="chat-message">
               <p className="chat__meta">
+                <Avatar id={game.players.find((p) => p.id === m.playerId)?.avatarId} />
                 <strong>{m.playerName}{own ? ' (you)' : ''}</strong> <time dateTime={m.sentAt}>{clock(m.sentAt)}</time>
               </p>
               <p className="chat__text">{m.text}</p>
@@ -64,8 +67,9 @@ export function ChatPanel({ game, chat, open }: { game: GameSnapshot; chat: Chat
           );
         })}
       </div>
-      {chat.offline && <p className="field__hint" role="status">Chat is reconnecting…</p>}
-      {game.me.isActive ? (
+      {chat.ended && <p className="field__hint" role="status">Chat is unavailable for this seat.</p>}
+      {chat.offline && !chat.ended && <p className="field__hint" role="status">Chat is reconnecting…</p>}
+      {canSend && !chat.ended ? (
         <form className="chat__form" onSubmit={(event) => void submit(event)}>
           <label htmlFor="chat-input" className="visually-hidden">Message the room</label>
           <input
@@ -81,7 +85,7 @@ export function ChatPanel({ game, chat, open }: { game: GameSnapshot; chat: Chat
           />
           <Button type="submit" loading={chat.sending} loadingText="Sending…" disabled={!text.trim()}>Send</Button>
         </form>
-      ) : <p className="field__hint">You’ve been voted out. You can read the chat, but not post.</p>}
+      ) : !chat.ended && <p className="field__hint">{game.me.isActive ? 'Chat is read-only in this phase.' : 'You’ve been voted out. You can read the chat, but not post.'}</p>}
       {text.length > MAX_MESSAGE_LENGTH - 50 && <p className="field__hint">{MAX_MESSAGE_LENGTH - text.length} characters left</p>}
       {chat.sendError && <p role="alert" className="form-error">{chat.sendError.message}</p>}
     </>

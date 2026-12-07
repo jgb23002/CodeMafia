@@ -36,6 +36,12 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
           }
         };
         const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        if (!nativeMic) {
+          navigator.mediaDevices.enumerateDevices = async () => [
+            { deviceId: 'main-mic', kind: 'audioinput', label: 'Main microphone', groupId: 'test', toJSON: () => ({}) },
+            { deviceId: 'backup-mic', kind: 'audioinput', label: 'Backup microphone', groupId: 'test', toJSON: () => ({}) },
+          ];
+        }
         navigator.mediaDevices.getUserMedia = async (constraints) => {
           if (!constraints?.audio || constraints.video !== false) throw new Error('Expected audio only');
           if (nativeMic) {
@@ -53,6 +59,11 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
           source.start();
           await tone.resume();
           const { stream } = destination;
+          const requested = typeof constraints.audio === 'object' && typeof constraints.audio.deviceId === 'object'
+            ? constraints.audio.deviceId.exact : undefined;
+          Object.defineProperty(stream.getAudioTracks()[0], 'getSettings', {
+            value: () => ({ deviceId: requested ?? 'main-mic' }),
+          });
           const timer = setInterval(() => {
             if (stream.active) return;
             clearInterval(timer);
@@ -184,6 +195,18 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
       await new Promise((resolve) => setTimeout(resolve, 350));
       return (await inboundAudio(bob)).energy - before;
     }).toBeLessThan(0.001);
+    if (process.env.PW_NATIVE_MIC !== 'true') {
+      await alice.getByText('Microphone settings', { exact: true }).click();
+      await alice.getByLabel('Microphone input').selectOption('backup-mic');
+      await expect(alice.getByLabel('Microphone input')).toHaveValue('backup-mic');
+      await expect.poll(() => connected(alice)).toBe(3);
+      await expect(alice.getByTestId('voice-self-status')).toHaveText('Mic muted');
+      expect(await alice.evaluate(() => {
+        const tracks = window.observedMicrophones.flatMap((stream) => stream.getAudioTracks());
+        const live = tracks.filter((track) => track.readyState === 'live');
+        return live.length === 1 && live[0]?.getSettings().deviceId === 'backup-mic' && !live[0]?.enabled;
+      })).toBe(true);
+    }
     await aliceAudio.getByRole('button', { name: 'Mute Alice' }).click();
     await expect(aliceAudio.getByTestId('voice-playback')).toHaveJSProperty('muted', true);
     await bob.getByRole('button', { name: 'Deafen', exact: true }).click();
