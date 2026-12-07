@@ -20,10 +20,12 @@ test('a human completes a public match with three labeled bots and reopens its s
   await page.getByRole('button', { name: 'I’m ready' }).click();
   await expect(page.getByText(/Match starting in/)).toBeVisible();
   await page.getByRole('button', { name: 'Continue to game' }).click();
-  await expect(page.getByText('No other human players are available for voice chat.')).toBeVisible({ timeout: 25_000 });
+  // The first Discussion can follow 3s of Sabotage, 9s of Challenge and a 15s Civilian extension.
+  await expect(page.getByText('No other human players are available for voice chat.')).toBeVisible({ timeout: 35_000 });
   await expect(page.getByRole('button', { name: /Join voice|Voice off/ })).toHaveCount(0);
   await expectNoOverflow();
-  await expect(page.getByTestId('winner')).toBeVisible({ timeout: 115_000 });
+  // If the Civilian saves the extension for a later round, budget it here, too.
+  await expect(page.getByTestId('winner')).toBeVisible({ timeout: 130_000 });
   await expect(page.getByTestId('result-player')).toHaveCount(4);
   await expect(page.getByText('Bot', { exact: true })).toHaveCount(3);
   await expect(page.getByText(/\d+ points/)).toHaveCount(4);
