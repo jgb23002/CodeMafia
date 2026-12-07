@@ -212,9 +212,9 @@ describe('Leave Game confirmation', () => {
     leave.focus();
     fireEvent.click(leave);
     const dialog = screen.getByRole('dialog', { name: 'Leave Game?' });
-    expect(dialog).toHaveAccessibleDescription(/Leaving may affect your team and your ability to continue this match\./);
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(dialog).toHaveAccessibleDescription(/Your microphone and chat will disconnect.*you can rejoin from the homepage/);
+    expect(within(dialog).getByRole('button', { name: 'Stay in Game' })).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stay in Game' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(leave).toHaveFocus();
     expect(screen.getByTestId('location')).toHaveTextContent(PAGE);

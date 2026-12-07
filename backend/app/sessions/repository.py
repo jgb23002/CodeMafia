@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, Protocol
 
+AvatarId = Literal["orbit", "circuit", "pulse", "signal", "beacon", "wave"]
+DEFAULT_AVATAR: AvatarId = "orbit"
+
 
 class Role(str, Enum):
     MAFIA = "MAFIA"
@@ -46,6 +49,7 @@ class Player:
     token_hash: str
     is_active: bool = True
     is_bot: bool = False
+    avatar_id: AvatarId = DEFAULT_AVATAR
 
 
 class RepositoryError(Exception):

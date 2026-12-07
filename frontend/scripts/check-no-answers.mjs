@@ -21,7 +21,7 @@ if (env.VITE_USE_MOCK_API === 'true') {
 
 // Answers that appear only in the mock's answer data, never in prompts or UI text.
 // Matched as quoted string literals so minified library code can't cause a false hit.
-const ANSWER_ONLY = ['2K7A', 'HELLO', '1,2,4'];
+const ANSWER_ONLY = ['2K7A', 'HELLO', '1,2,4', 'ENTRY,NETWORK,OVERRIDE,CORE,EXIT'];
 const asLiteral = (answer) => new RegExp(`["'\`]${answer}["'\`]`);
 
 function jsFiles(dir) {

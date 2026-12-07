@@ -89,25 +89,26 @@ class PostgresTransaction:
             row["token_hash"],
             row["is_active"],
             row["is_bot"],
+            row["avatar_id"],
         )
 
     def find_player_by_token_hash(self, digest: str) -> Player | None:
         row = self.connection.execute(
-            "SELECT id, session_id, display_name, token_hash, is_active, is_bot FROM players WHERE token_hash = %s AND NOT is_bot",
+            "SELECT id, session_id, display_name, token_hash, is_active, is_bot, avatar_id FROM players WHERE token_hash = %s AND NOT is_bot",
             (digest,),
         ).fetchone()
         return self._player(row) if row else None
 
     def list_players(self, session_id: str) -> list[Player]:
         rows = self.connection.execute(
-            "SELECT id, session_id, display_name, token_hash, is_active, is_bot FROM players WHERE session_id = %s ORDER BY created_at, id",
+            "SELECT id, session_id, display_name, token_hash, is_active, is_bot, avatar_id FROM players WHERE session_id = %s ORDER BY created_at, id",
             (session_id,),
         )
         return [self._player(row) for row in rows]
 
     def _insert_player(self, player: Player) -> None:
         self.connection.execute(
-            "INSERT INTO players (id, session_id, display_name, token_hash, is_active, is_bot) VALUES (%s, %s, %s, %s, %s, %s)",
+            "INSERT INTO players (id, session_id, display_name, token_hash, is_active, is_bot, avatar_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
             (
                 player.player_id,
                 player.session_id,
@@ -115,6 +116,7 @@ class PostgresTransaction:
                 player.token_hash,
                 player.is_active,
                 player.is_bot,
+                player.avatar_id,
             ),
         )
 

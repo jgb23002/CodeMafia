@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "challenges": [
+    {"id":"CM01","round":1,"kind":"CODING","prompt":"The entry terminal checks a register. What does this print? Enter one decimal integer.\n\n```python\nregister = 5\nregister = register * 3 + 2\nprint(register)\n```","answer_key":{"accepted":["17"]}},
+    {"id":"CM02","round":1,"kind":"ESCAPE","prompt":"Recover the entry pass. The shelf labels are KEY-ASH, KEY-MOSS, and KEY-TIDE. Choose the label that names a soft green ground cover with neither flowers nor seeds. Enter the whole label.","answer_key":{"accepted":["KEY-MOSS"]}},
+    {"id":"CM03","round":2,"kind":"CODING","prompt":"Repair the network checksum by tracing this XOR. Enter the decimal output.\n\n```python\nprint(0b10110 ^ 0b01101)\n```","answer_key":{"accepted":["27"]}},
+    {"id":"CM04","round":2,"kind":"ESCAPE","prompt":"Read the first letter of each relay name in signal order: Lake, Iris, Nova, Kite. Enter the four-letter channel name.","answer_key":{"accepted":["LINK"]}},
+    {"id":"CM05","round":3,"kind":"CODING","prompt":"The lock must allow exactly level 4 and all higher levels. What comparison operator belongs in the blank? Enter only the operator.\n\n```python\nreturn level ___ 4\n```","answer_key":{"accepted":[">="]}},
+    {"id":"CM06","round":3,"kind":"ESCAPE","prompt":"Choose the override plate with an even number of triangles and one circle. GATE-ASH has three triangles and one circle. GATE-HARBOR has two triangles and one circle. GATE-PINE has four triangles and two circles. Enter the complete plate label.","answer_key":{"accepted":["GATE-HARBOR"]}},
+    {"id":"CM07","round":4,"kind":"CODING","prompt":"Compute the core integrity check. Enter one decimal integer.\n\n```python\nblocks = [7, 0, 5, 4]\nprint(sum(block * block for block in blocks if block % 2))\n```","answer_key":{"accepted":["74"]}},
+    {"id":"CM08","round":4,"kind":"ESCAPE","prompt":"Select the only core whose number is prime and greater than 10: CORE-09, CORE-11, CORE-12, CORE-15. Enter the whole label.","answer_key":{"accepted":["CORE-11"]}},
+    {"id":"CM09","round":5,"kind":"CODING","prompt":"Trace the first-in, first-out traversal. Enter the printed count as a decimal integer.\n\n```python\nedges = {'A': ['B', 'C'], 'B': ['D'], 'C': ['D', 'E'], 'D': ['A'], 'E': []}\nqueue = ['A']\nseen = set()\nwhile queue:\n    node = queue.pop(0)\n    if node not in seen:\n        seen.add(node)\n        queue.extend(edges[node])\nprint(len(seen))\n```","answer_key":{"accepted":["5"]}},
+    {"id":"CM10","round":5,"kind":"ESCAPE","prompt":"Assemble the exit sequence. Restore NETWORK after ENTRY. Put CORE immediately before EXIT, and insert OVERRIDE between NETWORK and CORE. Enter the five names separated by commas.","answer_key":{"accepted":["ENTRY,NETWORK,OVERRIDE,CORE,EXIT"]}}
+  ]
+}

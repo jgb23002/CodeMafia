@@ -1,3 +1,5 @@
+import { ChallengePrompt } from '../components/game/ChallengePrompt';
+import { challengeObjective, missionName } from '../lib/missions';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -160,13 +162,8 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
         <span className="challenge-card__status">{statusLabel}</span>
       </header>
 
-      {challenge.type === 'CODING' ? (
-        <pre className="challenge-card__prompt challenge-card__prompt--code">
-          <code>{challenge.prompt}</code>
-        </pre>
-      ) : (
-        <p className="challenge-card__prompt">{challenge.prompt}</p>
-      )}
+      <p className="challenge-card__objective">{challengeObjective(round, challenge.type)}</p>
+      <ChallengePrompt text={challenge.prompt} coding={challenge.type === 'CODING'} />
 
       <form className="challenge-card__form" onSubmit={handleSubmit} noValidate>
         <label htmlFor={inputId} className="visually-hidden">
@@ -189,7 +186,7 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
       </form>
 
       <p className="challenge-card__attempts">
-        {solved ? 'Your team solved this one.' : `${challenge.attemptsLeft} of 3 tries left`}
+        {solved ? 'Component recovered. Your team solved this one.' : `${challenge.attemptsLeft} of 3 tries left`}
       </p>
 
       <div className="challenge-card__feedback" aria-live="polite">
@@ -352,6 +349,7 @@ export function ChallengePage({ embedded = false, onChange, solvedCount }: Chall
       <header className="challenge-page__header">
         <div>
           <p className="challenge-page__round">Round {board.round} of 5</p>
+          <p className="field__hint">{missionName(board.round)}</p>
           <h1>Challenges</h1>
         </div>
         {board.phase === 'CHALLENGE' && <Timer seconds={secondsLeft} />}

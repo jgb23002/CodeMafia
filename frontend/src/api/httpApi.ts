@@ -1,4 +1,6 @@
 import { ApiError, toApiError, toErrorCode } from './errors';
+import { isAvatarId } from '../lib/avatars';
+import type { AvatarId } from '../lib/avatars';
 import { MAX_PLAYERS, PHASES, ROLES } from './types';
 import type {
   AnswerResult,
@@ -43,11 +45,23 @@ interface RegistrationWire {
   player_count: number;
 }
 
+interface AvatarWire {
+  avatar_id?: unknown;
+}
+
+function avatar(wire: AvatarWire): { avatarId?: AvatarId } {
+  return isAvatarId(wire.avatar_id) ? { avatarId: wire.avatar_id } : {};
+}
+
+function playerInput(name: string, avatarId?: AvatarId) {
+  return { display_name: name, ...(avatarId ? { avatar_id: avatarId } : {}) };
+}
+
 interface LobbyWire {
   room_code: string;
   phase: string;
   host_player_id: string;
-  players: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; is_bot?: boolean }[];
+  players: (AvatarWire & { player_id: string; display_name: string; is_host: boolean; is_active: boolean; is_bot?: boolean })[];
   player_count: number;
   capacity: number;
 }
@@ -55,7 +69,7 @@ interface LobbyWire {
 interface MatchStatusWire {
   room_code: string;
   phase: Phase;
-  players: { player_id: string; display_name: string; ready: boolean; connected: boolean; is_bot?: boolean }[];
+  players: (AvatarWire & { player_id: string; display_name: string; ready: boolean; connected: boolean; is_bot?: boolean })[];
   countdown_ends_at: string | null;
   server_time: string;
 }
@@ -133,7 +147,7 @@ interface GameSnapshotWire {
   solves?: { challenge_id: string; player_id: string; points: number }[];
   chat_last_id?: number;
   me: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; role: Role };
-  players: { player_id: string; display_name: string; is_host: boolean; is_active: boolean; connected: boolean; is_bot?: boolean }[];
+  players: (AvatarWire & { player_id: string; display_name: string; is_host: boolean; is_active: boolean; connected: boolean; is_bot?: boolean })[];
   discussion?: { ready_count: number; eligible_players: number; is_ready: boolean } | null;
   voting: {
     votes_cast: number;
@@ -168,7 +182,7 @@ interface ResultsWire {
   solved_count: number;
   final_round: number;
   completed_at: string;
-  players: { player_id: string; role: Role; score: number; is_bot?: boolean }[];
+  players: (AvatarWire & { player_id: string; role: Role; score: number; is_bot?: boolean })[];
 }
 
 /** Reject anything that doesn't look like this room's snapshot, rather than render it. */
@@ -198,6 +212,7 @@ function toGameSnapshot(w: GameSnapshotWire, code: string): GameSnapshot {
       isHost: p.is_host,
       isActive: p.is_active,
       connected: p.connected,
+      ...avatar(p),
       ...(p.is_bot ? { isBot: true } : {}),
     })),
     discussion: w.discussion && {
@@ -238,6 +253,7 @@ function toResults(w: ResultsWire): MatchResults {
     finalRound: w.final_round,
     completedAt: w.completed_at,
     players: w.players.map((p) => ({ id: p.player_id, role: p.role, score: p.score,
+      ...avatar(p),
       ...(p.is_bot ? { isBot: true } : {}),
     })),
   };
@@ -272,6 +288,7 @@ function toRoom(w: LobbyWire): Room {
       name: p.display_name,
       isHost: p.is_host,
       isActive: p.is_active,
+      ...avatar(p),
       ...(p.is_bot ? { isBot: true } : {}),
     })),
     maxPlayers: MAX_PLAYERS,
@@ -355,9 +372,9 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
   const seg = (code: string) => `/${encodeURIComponent(code)}`;
 
   return {
-    async findMatch(name, token) {
+    async findMatch(name, token, avatarId) {
       return toJoinResult(await request<RegistrationWire>('/matchmaking', {
-        method: 'POST', body: { display_name: name }, token,
+        method: 'POST', body: playerInput(name, avatarId), token,
       }));
     },
     async getMatch(code, token) {
@@ -370,6 +387,7 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
         players: wire.players.map((player) => ({
           id: player.player_id, name: player.display_name, isHost: false, isActive: true,
           ready: player.ready, connected: player.connected,
+          ...avatar(player),
           ...(player.is_bot ? { isBot: true } : {}),
         })),
       };
@@ -390,12 +408,12 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
         method: 'POST', body: { player_id: playerId, category }, token,
       });
     },
-    async createRoom(name) {
-      return toJoinResult(await request<RegistrationWire>('', { method: 'POST', body: { display_name: name } }));
+    async createRoom(name, avatarId) {
+      return toJoinResult(await request<RegistrationWire>('', { method: 'POST', body: playerInput(name, avatarId) }));
     },
-    async joinRoom(code, name, token) {
+    async joinRoom(code, name, token, avatarId) {
       return toJoinResult(
-        await request<RegistrationWire>(`${seg(code)}/join`, { method: 'POST', body: { display_name: name }, token }),
+        await request<RegistrationWire>(`${seg(code)}/join`, { method: 'POST', body: playerInput(name, avatarId), token }),
       );
     },
     async getRoom(code, token) {

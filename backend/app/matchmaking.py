@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict
 
 from backend.app.sessions.postgres import PostgresRepository, PostgresTransaction
 from backend.app.sessions.repository import (
+    DEFAULT_AVATAR,
+    AvatarId,
     IdentityCollision,
     Phase,
     Player,
@@ -94,6 +96,7 @@ class WaitingPlayer(BaseModel):
     connected: bool
     ready: bool
     is_bot: bool = False
+    avatar_id: AvatarId = DEFAULT_AVATAR
 
 
 class MatchStatus(BaseModel):
@@ -176,19 +179,25 @@ class Matchmaking(SessionService):
             cls._remove(tx, room, expired)
         return expired
 
-    def find(self, display_name: str, authorization: str | None) -> Registration:
+    def find(
+        self,
+        display_name: str,
+        authorization: str | None,
+        *,
+        avatar_id: AvatarId = DEFAULT_AVATAR,
+    ) -> Registration:
         if not self.enabled:
             raise SessionError(
                 503, "MATCHMAKING_DISABLED", "Public matchmaking is unavailable."
             )
         digest = bearer_hash(authorization)
         token = authorization.split()[1]
-        name = PlayerInput(display_name=display_name).display_name
+        profile = PlayerInput(display_name=display_name, avatar_id=avatar_id)
         for _ in range(MAX_REGISTRATION_ATTEMPTS):
             try:
                 with self._transaction() as tx:
                     now = self._lock(tx)
-                    result = self._allocate(tx, name, token, digest, now)
+                    result = self._allocate(tx, profile, token, digest, now)
                 if result is None:
                     raise SessionError(
                         410, "QUEUE_ENDED", "This search has ended. Start a new search."
@@ -201,9 +210,15 @@ class Matchmaking(SessionService):
         )
 
     def _allocate(
-        self, tx: PostgresTransaction, name: str, token: str, digest: str, now: datetime
+        self,
+        tx: PostgresTransaction,
+        profile: PlayerInput,
+        token: str,
+        digest: str,
+        now: datetime,
     ):
         connection = tx.connection
+        name = profile.display_name
         stale_rooms = connection.execute(
             """SELECT room_code FROM sessions s WHERE mode = 'PUBLIC' AND phase = 'WAITING'
                AND EXISTS (SELECT 1 FROM players p WHERE p.session_id = s.id AND NOT p.is_bot AND p.waiting_seen_at <= %s)
@@ -238,7 +253,9 @@ class Matchmaking(SessionService):
         player_id = str(uuid4())
         if candidate is None:
             room = Room(str(uuid4()), new_room_code(), player_id, mode="PUBLIC")
-            player = Player(player_id, room.session_id, name, digest)
+            player = Player(
+                player_id, room.session_id, name, digest, avatar_id=profile.avatar_id
+            )
             tx.create_room(room, player)
         else:
             room = self._room(tx, candidate["room_code"])
@@ -253,7 +270,9 @@ class Matchmaking(SessionService):
                 connection.execute(
                     "DELETE FROM players WHERE id = %s", (replacement.player_id,)
                 )
-            player = Player(player_id, room.session_id, name, digest)
+            player = Player(
+                player_id, room.session_id, name, digest, avatar_id=profile.avatar_id
+            )
             tx.add_player(player)
             self._reset(tx, room.session_id)
         connection.execute(
@@ -283,8 +302,19 @@ class Matchmaking(SessionService):
         count = min(due - sum(p.is_bot for p in members), CAPACITY - len(members))
         names = {p.display_name.casefold() for p in members}
         available = [name for name in BOT_NAMES if name.casefold() not in names]
+        bot_avatars: tuple[AvatarId, ...] = (
+            "circuit",
+            "pulse",
+            "signal",
+            "beacon",
+            "wave",
+        )
         for name in available[: max(0, count)]:
-            player, _ = new_player(room.session_id, name)
+            player, _ = new_player(
+                room.session_id,
+                name,
+                bot_avatars[BOT_NAMES.index(name) % len(bot_avatars)],
+            )
             tx.add_player(replace(player, is_bot=True))
             tx.connection.execute(
                 "UPDATE players SET ready = true WHERE id = %s", (player.player_id,)
@@ -337,7 +367,7 @@ class Matchmaking(SessionService):
             )
             self._fill_bots(tx, room, now)
         seats = connection.execute(
-            "SELECT id, display_name, waiting_seen_at, ready, is_bot FROM players WHERE session_id = %s ORDER BY created_at, id",
+            "SELECT id, display_name, waiting_seen_at, ready, is_bot, avatar_id FROM players WHERE session_id = %s ORDER BY created_at, id",
             (sid,),
         ).fetchall()
         if room.phase == Phase.WAITING and ready is not None:
@@ -359,6 +389,7 @@ class Matchmaking(SessionService):
                 display_name=row["display_name"],
                 ready=row["ready"],
                 is_bot=row["is_bot"],
+                avatar_id=row["avatar_id"],
                 connected=row["is_bot"]
                 or (
                     row["waiting_seen_at"] is not None
@@ -416,7 +447,7 @@ def create_matchmaking_router(service: Matchmaking, limit: AdmissionLimit) -> AP
         body: PlayerInput, request: Request, authorization: Authorization = None
     ) -> Registration:
         limit(request)
-        return service.find(body.display_name, authorization)
+        return service.find(body.display_name, authorization, avatar_id=body.avatar_id)
 
     @router.get("/{code}/matchmaking")
     def waiting_status(code: str, authorization: Authorization = None) -> MatchStatus:

@@ -1,3 +1,4 @@
+import { Avatar } from '../components/Avatar';
 import { Navigate } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
 import { ApiError } from '../api/errors';
@@ -60,7 +61,7 @@ export function PublicLobby({ seat, onLeave }: { seat: Seat; onLeave: () => void
             const player = players[index];
             return player ? (
               <li key={player.id} className="slot slot--filled">
-                <span className="slot__name">{player.name}</span>
+                <span className="player-label"><Avatar id={player.avatarId} /><span className="slot__name">{player.name}</span></span>
                 <span className="slot__tags">
                   {player.id === playerId && <span className="tag tag--you">You</span>}
                   {player.isBot && <span className="tag">Bot</span>}

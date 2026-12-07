@@ -34,7 +34,7 @@ test('the complete homepage title fits through the cursor blink and after reload
       .toEqual(motion === 'reduce' ? ['1'] : ['0', '1']);
   };
 
-  for (const width of [320, 360, 390, 768, 1024, 1440, 1920]) {
+  for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await checkHeading(width, 'no-preference');
@@ -51,7 +51,7 @@ test('private game controls fit and stay vertically ordered at all supported wid
   await page.goto('/');
   const card = page.getByRole('region', { name: 'Private Game' });
   await expect(card).toBeVisible();
-  for (const width of [320, 360, 390, 768, 1024, 1440, 1920]) {
+  for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     const dimensions = await card.evaluate((element) => {
       const modes = element.parentElement!;
