@@ -262,6 +262,7 @@ describe('mock API mirrors the server rules', () => {
 
     const sent = await api.sendChat(code, host.playerToken, 'id-1', ' hi  all ');
     expect(await api.sendChat(code, host.playerToken, 'id-1', 'hi all')).toEqual(sent);
+    expect((await snap()).chatLastId).toBe(sent.id);
     expect((await api.getChat(code, seats[2]!.playerToken, 0)).messages).toEqual([expect.objectContaining({ text: 'hi all', playerName: 'Host' })]);
     for (let i = 2; i <= 5; i++) await api.sendChat(code, host.playerToken, `id-${i}`, 'x');
     await expect(api.sendChat(code, host.playerToken, 'id-6', 'x')).rejects.toMatchObject({ code: 'CHAT_RATE_LIMITED' });
