@@ -1,4 +1,5 @@
 import { ApiError } from './errors';
+import type { AvatarId } from '../lib/avatars';
 import { MAX_PLAYERS, ROLES } from './types';
 import type {
   ApiErrorCode,
@@ -315,8 +316,8 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
     return { room, player: room.players.find((p) => p.token === token)! };
   }
 
-  function addPlayer(room: MockRoom, name: string): MockPlayer {
-    const player: MockPlayer = { id: newId(), name, isHost: room.players.length === 0, isActive: true, token: newId() };
+  function addPlayer(room: MockRoom, name: string, avatarId?: AvatarId): MockPlayer {
+    const player: MockPlayer = { id: newId(), name, isHost: room.players.length === 0, isActive: true, token: newId(), ...(avatarId ? { avatarId } : {}) };
     room.players.push(player);
     return player;
   }
@@ -337,7 +338,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       code: room.code,
       status: room.status,
       hostId: room.hostId,
-      players: room.players.map(({ id, name, isHost, isActive }) => ({ id, name, isHost, isActive })),
+      players: room.players.map(({ id, name, isHost, isActive, avatarId }) => ({ id, name, isHost, isActive, ...(avatarId ? { avatarId } : {}) })),
       maxPlayers: MAX_PLAYERS,
       expiresAt: room.expiresAt,
     };
@@ -561,6 +562,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         isHost: p.id === room.hostId,
         isActive: p.isActive,
         connected: t - (game.lastSeen[p.id] ?? -Infinity) <= CONNECTED_WINDOW_MS,
+        ...(p.avatarId ? { avatarId: p.avatarId } : {}),
       })),
       discussion:
         game.phase === 'DISCUSSION'
@@ -615,7 +617,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
   }
 
   return {
-    async createRoom(name) {
+    async createRoom(name, avatarId) {
       await delay();
       const result = transact((state) => {
         const displayName = checkName(name);
@@ -627,7 +629,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
           players: [],
           expiresAt: new Date(now() + roomTtlMs).toISOString(),
         };
-        const host = addPlayer(room, displayName);
+        const host = addPlayer(room, displayName, avatarId);
         room.hostId = host.id;
         state[code] = room;
         return toJoinResult(room, host);
@@ -636,7 +638,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       return result;
     },
 
-    async joinRoom(code, name, token) {
+    async joinRoom(code, name, token, avatarId) {
       await delay();
       return transact((state) => {
         const displayName = checkName(name);
@@ -651,7 +653,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
         if (room.status === 'expired') fail('ROOM_EXPIRED');
         if (room.status !== 'waiting') fail('GAME_ALREADY_STARTED');
         if (room.players.length >= MAX_PLAYERS) fail('ROOM_FULL');
-        return toJoinResult(room, addPlayer(room, displayName));
+        return toJoinResult(room, addPlayer(room, displayName, avatarId));
       });
     },
 
@@ -891,7 +893,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
             const role = roleOf(room, p.id);
             const won = (role === 'MAFIA') === (game.winner === 'MAFIA');
             const solves = Object.values(game.solvedBy ?? {}).filter((id) => id === p.id).length;
-            return { id: p.id, role, score: (won ? 100 : 0) + 10 * solves };
+            return { id: p.id, role, score: (won ? 100 : 0) + 10 * solves, ...(p.avatarId ? { avatarId: p.avatarId } : {}) };
           }),
         };
       });

@@ -1,4 +1,4 @@
-"""Guard the one-time upgrade of the hosted database from 007 to 008."""
+"""Verified additive upgrades of the hosted database from 007 or 008."""
 
 import hashlib
 import os
@@ -45,14 +45,17 @@ def verify_neon_target(database_url: str, expected_host: str) -> None:
         )
 
 
-def _fingerprints(connection) -> dict[str, tuple[int, str]]:
+def _fingerprints(connection, tables: tuple[str, ...]) -> dict[str, tuple[int, str]]:
     fingerprints = {}
-    for table in PRESERVED:
+    for table in tables:
         digest = hashlib.sha256()
         count = 0
         query = sql.SQL(
-            "SELECT to_jsonb(source)::text AS record FROM {} source ORDER BY 1"
-        ).format(sql.Identifier(table))
+            "SELECT (to_jsonb(source) {})::text AS record FROM {} source ORDER BY 1"
+        ).format(
+            sql.SQL("- 'avatar_id'") if table == "players" else sql.SQL(""),
+            sql.Identifier(table),
+        )
         with connection.cursor(name=f"verify_{table}") as cursor:
             cursor.execute(query)
             for row in cursor:
@@ -64,6 +67,16 @@ def _fingerprints(connection) -> dict[str, tuple[int, str]]:
 
 
 def upgrade_to_008(database: Database, puzzle_file: Path, *, expected_database: str):
+    return _guarded_upgrade(database, puzzle_file, expected_database, 8)
+
+
+def upgrade_to_009(database: Database, puzzle_file: Path, *, expected_database: str):
+    return _guarded_upgrade(database, puzzle_file, expected_database, 9)
+
+
+def _guarded_upgrade(
+    database: Database, puzzle_file: Path, expected_database: str, target: int
+):
     expected_puzzles = {row["id"]: row for row in load_release_challenges(puzzle_file)}
     with database.connect() as connection:
         if connection.info.dbname != expected_database:
@@ -98,8 +111,16 @@ def upgrade_to_008(database: Database, puzzle_file: Path, *, expected_database: 
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
         ]
-        if versions != list(range(1, 8)):
-            raise UpgradeRefused("Expected exactly migrations 001 through 007.")
+        start = max(versions, default=0)
+        if start not in range(7, target) or versions != list(range(1, start + 1)):
+            expected = "007 or 008" if target == 9 else "007"
+            raise UpgradeRefused(f"Expected exactly migrations 001 through {expected}.")
+        tables = PRESERVED
+        if start >= 8:
+            connection.execute(
+                "LOCK TABLE chat_messages, discussion_ready IN ACCESS EXCLUSIVE MODE"
+            )
+            tables += ("chat_messages", "discussion_ready")
         puzzles = connection.execute(
             "SELECT id, kind, round, prompt, answer_key FROM challenges"
         ).fetchall()
@@ -108,15 +129,24 @@ def upgrade_to_008(database: Database, puzzle_file: Path, *, expected_database: 
                 "Stored challenges differ from the approved private file."
             )
 
-        before = _fingerprints(connection)
-        if migrate_in_transaction(connection) != [8]:
-            raise UpgradeRefused("Expected to apply only migration 008.")
-        after = _fingerprints(connection)
+        before = _fingerprints(connection, tables)
+        if migrate_in_transaction(connection, target=target) != list(
+            range(start + 1, target + 1)
+        ):
+            raise UpgradeRefused("Unexpected migration sequence.")
+        after = _fingerprints(connection, tables)
         if before != after:
             raise UpgradeRefused("Existing records changed during the migration.")
+        if (
+            target == 9
+            and connection.execute(
+                "SELECT 1 FROM players WHERE avatar_id IS DISTINCT FROM 'orbit' LIMIT 1"
+            ).fetchone()
+        ):
+            raise UpgradeRefused("Existing players did not receive the default avatar.")
 
     return {
-        "schema_version": 8,
+        "schema_version": target,
         "before": {table: count for table, (count, _) in before.items()},
         "after": {table: count for table, (count, _) in after.items()},
         "private_challenges_unchanged": True,

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { GameSnapshot } from '../api/types';
 import { useNotify } from '../components/Toasts';
+import { DEFAULT_AVATAR } from '../lib/avatars';
+import { solveObjective } from '../lib/missions';
 
 /**
  * Announces each newly solved challenge once. The server lists a challenge only
@@ -20,11 +22,15 @@ export function useSolveNotifications(game: GameSnapshot | null): void {
       ids: new Set([...(known ?? []), ...game.solves.map((s) => s.challengeId)]),
     };
     for (const solve of fresh) {
-      const name = game.players.find((p) => p.id === solve.playerId)?.name ?? 'A player';
+      const player = game.players.find((p) => p.id === solve.playerId);
+      const name = player?.name ?? 'A player';
+      const objective = solveObjective(solve.challengeId);
       notify({
         title: 'Challenge Solved!',
+        avatarId: player?.avatarId ?? DEFAULT_AVATAR,
         lines: [
           `${name} successfully solved Challenge ${solve.challengeId}.`,
+          ...(objective ? [`Objective complete · ${objective}`] : []),
           `+${solve.points} points earned by ${name}.`,
         ],
       });

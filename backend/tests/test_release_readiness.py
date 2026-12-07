@@ -13,6 +13,7 @@ from backend.app.db.migrations import current_version, migrate
 from backend.app.db.production import (
     UpgradeRefused,
     upgrade_to_008,
+    upgrade_to_009,
     verify_neon_target,
 )
 from backend.app.db.seeds import (
@@ -118,6 +119,7 @@ def test_guarded_upgrade_008_preserves_results_and_rejects_unsafe_state(
     def run():
         return upgrade_to_008(pg_database, seed, expected_database=database_name)
 
+    assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     with pytest.raises(RuntimeError, match="active games"):
         run()
@@ -174,6 +176,7 @@ def test_guarded_upgrade_008_preserves_an_abandoned_match(
     seed_challenges(pg_database, release_file=seed)
     host, _ = pg_full_room
     pg_service.start(host.room_code, f"Bearer {host.player_token}")
+    assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     with pg_database.connect() as connection:
         database_name = connection.info.dbname
@@ -204,6 +207,51 @@ def test_upgrade_command_names_the_safeguard_without_credentials(
     assert stopped.value.code == 1
     message = capsys.readouterr().err
     assert "direct TLS connection" in message and "hidden-password" not in message
+
+
+@pytest.mark.parametrize("previous_version", [7, 8])
+def test_guarded_avatar_upgrade_preserves_saved_results_and_existing_chat(
+    pg_database, pg_service, pg_full_room, tmp_path, previous_version
+):
+    seed, _ = synthetic_release_file(tmp_path)
+    seed_challenges(pg_database, release_file=seed)
+    host, _ = pg_full_room
+    pg_service.start(host.room_code, f"Bearer {host.player_token}")
+    repository = MatchRepository(pg_database)
+    repository.record_result(
+        MatchResult(host.session_id, Winner.MAFIA, WinReason.ROUND_LIMIT, 0, 1)
+    )
+    original = repository.read_result(host.session_id)
+    assert migrate(pg_database, down=True) == [9]
+    if previous_version == 7:
+        assert migrate(pg_database, down=True) == [8]
+    with pg_database.connect() as connection:
+        database_name = connection.info.dbname
+        if previous_version == 8:
+            connection.execute(
+                "INSERT INTO chat_messages (session_id, player_id, client_id, body) VALUES (%s, %s, %s, %s)",
+                (host.session_id, host.player_id, uuid4(), "Stored before upgrade"),
+            )
+            connection.execute(
+                "INSERT INTO discussion_ready (session_id, round, player_id) VALUES (%s, 1, %s)",
+                (host.session_id, host.player_id),
+            )
+
+    report = upgrade_to_009(pg_database, seed, expected_database=database_name)
+    assert report["schema_version"] == current_version(pg_database) == 9
+    assert report["before"] == report["after"]
+    if previous_version == 8:
+        assert (
+            report["after"]["chat_messages"] == report["after"]["discussion_ready"] == 1
+        )
+    assert repository.read_result(host.session_id) == original
+    assert all(
+        player.avatar_id == "orbit"
+        for player in pg_service.lobby(
+            host.room_code, f"Bearer {host.player_token}"
+        ).players
+    )
+    check_release_challenges(pg_database, seed)
 
 
 def test_cleanup_previews_and_removes_only_old_finished_rooms(
@@ -285,11 +333,12 @@ def test_final_score_migration_backfills_legacy_results(
     expected = MatchRepository(pg_database).read_result(host.session_id)
     assert expected is not None
     assert sorted(expected.scores.values()) == [0, 0, 0, 100]
+    assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert migrate(pg_database, down=True) == [5]
     assert migrate(pg_database, down=True) == [4]
-    assert migrate(pg_database) == [4, 5, 6, 7, 8]
+    assert migrate(pg_database) == [4, 5, 6, 7, 8, 9]
     reopened = replace(pg_database)
     assert MatchRepository(reopened).read_result(host.session_id) == expected

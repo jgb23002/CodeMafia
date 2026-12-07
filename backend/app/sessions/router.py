@@ -89,7 +89,7 @@ def create_session_router(
     ):
         if admission_limit is not None:
             admission_limit(request)
-        return service.create(body.display_name)
+        return service.create(body.display_name, body.avatar_id)
 
     @router.post("/{code}/join", status_code=201, response_model=Registration)
     def join_room(
@@ -98,7 +98,9 @@ def create_session_router(
         service: Annotated[SessionService, Depends(service_dependency)],
         authorization: Annotated[str | None, Header()] = None,
     ):
-        return service.join(code, body.display_name, authorization)
+        return service.join(
+            code, body.display_name, authorization, avatar_id=body.avatar_id
+        )
 
     @router.get("/{code}", response_model=Lobby)
     def get_room(

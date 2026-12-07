@@ -255,19 +255,20 @@ def test_upgrade_preserves_preexisting_match_and_scores(
                 connection.execute(statement).fetchall()
                 for statement in (
                     "SELECT * FROM sessions ORDER BY id",
-                    "SELECT to_jsonb(p) - 'is_bot' AS player FROM players p ORDER BY id",
+                    "SELECT to_jsonb(p) - 'is_bot' - 'avatar_id' AS player FROM players p ORDER BY id",
                     "SELECT * FROM results ORDER BY session_id",
                     "SELECT * FROM final_scores ORDER BY session_id, player_id",
                     "SELECT * FROM challenges ORDER BY id",
                 )
             ]
 
+    assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     previous_data = snapshot()
     assert all(previous_data)
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [7, 8]
+    assert migrate(pg_database) == [7, 8, 9]
     assert snapshot() == previous_data
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
@@ -275,11 +276,12 @@ def test_upgrade_preserves_preexisting_match_and_scores(
             "SELECT is_bot FROM players WHERE session_id = %s", (host.session_id,)
         ).fetchall()
         assert members == [{"is_bot": False}] * 4
+    assert migrate(pg_database, down=True) == [9]
     assert migrate(pg_database, down=True) == [8]
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [6, 7, 8]
+    assert migrate(pg_database) == [6, 7, 8, 9]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
         assert (

@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { AvatarId } from '../lib/avatars';
+import { Avatar } from './Avatar';
 
 interface Toast {
   id: number;
   title: string;
   lines: string[];
+  avatarId?: AvatarId;
 }
 
 type Notify = (toast: Omit<Toast, 'id'>) => void;
@@ -40,7 +43,7 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
   return (
     <div className="toast" data-testid="toast">
       <div>
-        <p className="toast__title">{toast.title}</p>
+        <p className="toast__title player-label">{toast.avatarId && <Avatar id={toast.avatarId} />}{toast.title}</p>
         {toast.lines.map((line) => <p key={line}>{line}</p>)}
       </div>
       <button type="button" className="toast__close" aria-label="Dismiss notification" onClick={() => onDismiss(toast.id)}>

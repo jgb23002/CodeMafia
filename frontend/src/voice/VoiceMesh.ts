@@ -205,7 +205,7 @@ export class VoiceMesh {
     if (!link) return;
     const connection = link.connection;
     if (message.type === 'ice') {
-      if (connection.remoteDescription) await connection.addIceCandidate(message.candidate);
+      if (connection.remoteDescription) await this.addCandidate(connection, message.candidate);
       else if (link.queuedIce.length < 64) link.queuedIce.push(message.candidate);
       return;
     }
@@ -213,11 +213,20 @@ export class VoiceMesh {
     if (message.type === 'offer' && (this.id < message.from || connection.signalingState !== 'stable')) return;
     if (message.type === 'answer' && connection.signalingState !== 'have-local-offer') return;
     await connection.setRemoteDescription({ type: message.type, sdp: message.sdp });
-    for (const candidate of link.queuedIce.splice(0)) await connection.addIceCandidate(candidate);
+    for (const candidate of link.queuedIce.splice(0)) await this.addCandidate(connection, candidate);
     if (message.type === 'offer') {
       const answer = await connection.createAnswer();
       await connection.setLocalDescription(answer);
       if (this.links.get(message.from) === link) this.send({ type: 'answer', to: message.from, sdp: answer.sdp });
+    }
+  }
+
+  private async addCandidate(connection: RTCPeerConnection, candidate: RTCIceCandidateInit) {
+    try {
+      await connection.addIceCandidate(candidate);
+    } catch (error) {
+      // Late trickle from the previous negotiation is normal after an ICE restart.
+      if (!(error instanceof DOMException) || error.name !== 'OperationError') throw error;
     }
   }
 

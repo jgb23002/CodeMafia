@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from backend.app.matches import Winner, WinReason
 from backend.app.sabotage import SabotageAction
-from backend.app.sessions.repository import Phase, Role
+from backend.app.sessions.repository import DEFAULT_AVATAR, AvatarId, Phase, Role
 
 
 class VoteInput(BaseModel):
@@ -55,6 +55,7 @@ class GamePlayer(BaseModel):
     is_active: bool
     connected: bool
     is_bot: bool = False
+    avatar_id: AvatarId = DEFAULT_AVATAR
 
 
 class MyPlayer(BaseModel):

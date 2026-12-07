@@ -1,13 +1,13 @@
 # PostgreSQL database and challenge content
 
-CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 8.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 9.
 
 ## Schema
 
 | Table | Purpose and key constraints |
 |---|---|
 | sessions | UUID PK, unique six-character room code, same-room host, valid phase/round/lifecycle, UTC timestamps |
-| players | UUID PK, session FK, display name, globally unique private SHA-256 token digest, active flag, computer-controlled seat flag |
+| players | UUID PK, session FK, display name, constrained avatar ID, globally unique private SHA-256 token digest, active flag, computer-controlled seat flag |
 | role_assignments | Session/player composite PK, same-room player FK, one of each role per session |
 | challenges | Stable CM01–CM10 IDs, coding/escape type, round 1–5, unique round/type, private JSON answer key |
 | attempts | UUID PK, same-room author, challenge FK, private answer, correctness, timestamp |
@@ -48,6 +48,9 @@ and existing sessions, scores and challenge records are preserved.
 Migration 008 adds the chat and discussion tables and allows a null vote target. It
 rewrites no existing rows. Chat is deleted with its match by the retention command.
 Rolling 008 back deletes chat, readiness and abstentions.
+Migration 009 adds `players.avatar_id`. Existing players default to `orbit`.
+The avatar ID is independent of role assignment and authentication. Rolling
+back 009 would discard avatar choices.
 
 `backend/data/challenges.json` is the public development fixture containing ten
 deterministic questions: five coding and five escape, one pair per round. Keys
@@ -57,6 +60,12 @@ rows on the second run; changed existing definitions require a reviewed migratio
 `public_challenges()` selects only id/kind/round/prompt, excluding the answer key.
 The frontend does not import the seed file and public OpenAPI does not expose it.
 Production uses a private challenge file of the same shape. Startup verifies that the database matches it. [Private seed setup](docs/DEPLOYMENT.md)
+
+To try the escape-themed deck, run `python -m backend.app.db seed --development-deck escape`
+against a fresh, migrated local database ending in `_test`. This development option
+uses `backend/data/challenges-escape.json` and the same fixed IDs and answer checker.
+Keep each deck in its own database so an existing history always refers to the
+original questions. Production continues to use the approved private file.
 
 ## Transactions and persistence
 

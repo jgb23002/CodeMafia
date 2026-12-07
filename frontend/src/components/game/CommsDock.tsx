@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GameSnapshot } from '../../api/types';
 import { useChat } from '../../hooks/useChat';
 import { VoicePanel } from '../../voice/VoicePanel';
@@ -19,6 +19,7 @@ const VOICE_LABEL = {
  */
 export function CommsDock({ game, code, token }: { game: GameSnapshot; code: string; token: string }) {
   const [open, setOpen] = useState<Panel | null>(null);
+  const dock = useRef<HTMLElement>(null);
   const chat = useChat(code, token, game.chatLastId ?? 0);
   const voice = useVoice(game, code, token);
   const toggles = { chat: useRef<HTMLButtonElement>(null), voice: useRef<HTMLButtonElement>(null) };
@@ -26,7 +27,27 @@ export function CommsDock({ game, code, token }: { game: GameSnapshot; code: str
   // Messages from before this screen opened are history, not news.
   const [read, setRead] = useState(game.chatLastId ?? 0);
   const newest = chat.messages[chat.messages.length - 1]?.id ?? 0;
-  if (open === 'chat' && newest > read) setRead(newest);
+  useEffect(() => {
+    if (open === 'chat') setRead((previous) => Math.max(previous, newest));
+  }, [open, newest]);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const element = dock.current;
+    if (!open || !viewport || !element) return;
+    const position = () => {
+      element.style.setProperty('--comms-visible-height', `${viewport.height}px`);
+      element.style.setProperty('--comms-keyboard-inset', `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
+    };
+    position();
+    viewport.addEventListener('resize', position);
+    viewport.addEventListener('scroll', position);
+    return () => {
+      viewport.removeEventListener('resize', position);
+      viewport.removeEventListener('scroll', position);
+      element.style.removeProperty('--comms-visible-height');
+      element.style.removeProperty('--comms-keyboard-inset');
+    };
+  }, [open]);
   const unread = chat.messages.filter((m) => m.id > read && m.playerId !== game.me.id).length;
 
   const toggle = (panel: Panel) => setOpen((current) => (current === panel ? null : panel));
@@ -37,7 +58,7 @@ export function CommsDock({ game, code, token }: { game: GameSnapshot; code: str
   const closeButton = <button type="button" className="toast__close" aria-label={`Close ${open ?? ''}`} onClick={close}>×</button>;
 
   return (
-    <aside className="comms" aria-label="Chat and voice" onKeyDown={(event) => {
+    <aside ref={dock} className="comms" aria-label="Chat and voice" onKeyDown={(event) => {
       if (event.key === 'Escape' && open) close();
     }}>
       <section id="comms-chat" className="comms__panel comms__panel--chat" hidden={open !== 'chat'} aria-labelledby="chat-heading">

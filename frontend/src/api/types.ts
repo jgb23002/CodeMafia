@@ -5,6 +5,8 @@
  * Anything marked PROPOSED is not in the backend yet and only exists in the mock.
  */
 
+import type { AvatarId } from '../lib/avatars';
+
 export const MAX_PLAYERS = 4;
 export const ROLES = ['MAFIA', 'DETECTIVE', 'HACKER', 'CIVILIAN'] as const;
 export type Role = (typeof ROLES)[number];
@@ -29,6 +31,7 @@ export type RoomStatus = 'waiting' | 'in_progress' | 'finished' | 'expired';
 
 export interface Player {
   isBot?: boolean;
+  avatarId?: AvatarId;
   id: string;
   name: string;
   isHost: boolean;
@@ -176,6 +179,7 @@ export type WinReason = 'ESCAPED' | 'MAFIA_ELIMINATED' | 'MAFIA_PARITY' | 'ROUND
 
 export interface GamePlayer {
   isBot?: boolean;
+  avatarId?: AvatarId;
   id: string;
   name: string;
   isHost: boolean;
@@ -262,7 +266,7 @@ export interface MatchResults {
   finalRound: number;
   completedAt: string;
   /** Roles are revealed to room members only after GAME_OVER. */
-  players: { id: string; role: Role; score: number; isBot?: boolean }[];
+  players: { id: string; role: Role; score: number; isBot?: boolean; avatarId?: AvatarId }[];
 }
 
 /** Wire error envelope: { "error": { "code", "message", "details" } } */
@@ -277,14 +281,14 @@ export interface ApiErrorBody {
 export type VoiceReportCategory = 'HARASSMENT' | 'HATE' | 'THREATS' | 'OTHER';
 
 export interface GameApi {
-  findMatch?(name: string, searchToken: string): Promise<JoinResult>;
+  findMatch?(name: string, searchToken: string, avatarId?: AvatarId): Promise<JoinResult>;
   getMatch?(code: string, token: string): Promise<Room>;
   setMatchReady?(code: string, token: string, ready: boolean): Promise<void>;
   leaveWaitingRoom?(code: string, token: string): Promise<void>;
   voiceUrl?(code: string): string;
   reportVoice?(code: string, token: string, playerId: string, category: VoiceReportCategory): Promise<void>;
-  createRoom(name: string): Promise<JoinResult>;
-  joinRoom(code: string, name: string, token?: string): Promise<JoinResult>;
+  createRoom(name: string, avatarId?: AvatarId): Promise<JoinResult>;
+  joinRoom(code: string, name: string, token?: string, avatarId?: AvatarId): Promise<JoinResult>;
   getRoom(code: string, token: string): Promise<Room>;
   getPrivateState(code: string, token: string): Promise<PrivateState>;
   /** No backend endpoint yet: the HTTP client resolves without a request and the caller clears the local seat. */

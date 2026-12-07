@@ -49,46 +49,52 @@ export function useGame(code: string | undefined, token: string | undefined, int
     let cancelled = false;
     let inFlight = false;
     let again = false;
+    let failures = 0;
+    let terminal = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setError(null);
 
     const poll = async () => {
-      if (cancelled) return;
+      if (cancelled || terminal) return;
       if (inFlight) {
         again = true;
         return;
       }
       inFlight = true;
       clearTimeout(timer);
-      let keepPolling = true;
       try {
         const next = await api.getGame(code, token);
         if (cancelled) return;
         if (next.roomCode === code) accept(next);
+        failures = 0;
         setError(null);
-        if (next.phase === 'GAME_OVER') keepPolling = false;
+        if (next.phase === 'GAME_OVER') terminal = true;
       } catch (err) {
         if (cancelled) return;
         const apiError = toApiError(err);
         setError(apiError);
-        if (apiError.isTerminal) keepPolling = false;
+        failures = Math.min(3, failures + 1);
+        if (apiError.isTerminal) terminal = true;
       } finally {
         inFlight = false;
       }
-      if (cancelled) return;
+      if (cancelled || terminal) return;
       if (again) {
         again = false;
         void poll();
-      } else if (keepPolling) {
-        timer = setTimeout(() => void poll(), intervalMs);
+      } else {
+        timer = setTimeout(() => void poll(), intervalMs * 2 ** failures);
       }
     };
 
     kick.current = () => void poll();
+    const reconnect = () => { failures = 0; void poll(); };
+    window.addEventListener('online', reconnect);
     void poll();
     return () => {
       cancelled = true;
       kick.current = () => undefined;
+      window.removeEventListener('online', reconnect);
       clearTimeout(timer);
     };
   }, [api, code, token, intervalMs, attempt, accept]);

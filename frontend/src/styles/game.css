@@ -387,6 +387,66 @@
   color: var(--color-coral);
 }
 
+.hero__pitch > p { margin: 0 0 var(--space-3); }
+.hero__pitch .button { align-items: center; text-decoration: none; }
+
+.player-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.player-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.8rem;
+  aspect-ratio: 1;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-cyan);
+  font: 700 1rem/1 var(--font-mono);
+}
+
+.player-avatar::before { content: attr(data-glyph); }
+
+.player-avatar[data-avatar='circuit'], .player-avatar[data-avatar='wave'] { color: #adc2ff; }
+.player-avatar[data-avatar='pulse'], .player-avatar[data-avatar='beacon'] { color: #f6c58a; }
+.player-avatar[data-avatar='signal'] { color: #e7b7f9; }
+
+.avatar-picker { border: 0; margin: 0; min-width: 0; padding: 0; }
+.avatar-picker legend { margin-bottom: var(--space-2); font-weight: var(--weight-bold); }
+.avatar-picker__options { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.avatar-picker__option {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.avatar-picker__option:has(:checked) { border-color: var(--color-cyan); background: var(--color-surface-raised); }
+.avatar-picker__option:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+.tutorial { display: grid; gap: var(--space-4); max-width: 48rem; margin: 0 auto; }
+.tutorial h1 { margin: 0; }
+.tutorial__progress { width: 100%; accent-color: var(--color-cyan); }
+.tutorial__practice select { max-width: 18rem; }
+.tutorial__practice > button { justify-self: start; }
+.tutorial__crew { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; padding: 0; }
+.tutorial__crew li { background: var(--color-surface-raised); border-radius: var(--radius-md); padding: var(--space-2); }
+.tutorial__answers { border: 0; margin: var(--space-3) 0; padding: 0; }
+.tutorial .button { text-decoration: none; }
+
+.challenge-card__objective { margin: 0; font-weight: var(--weight-bold); }
+.challenge-prompt { display: grid; gap: var(--space-2); min-width: 0; max-width: 100%; }
+.challenge-snippet { max-width: 100%; overflow-x: auto; white-space: pre; }
+.code-token { color: var(--color-cyan); }
+.code-comment { color: var(--color-text-muted); }
+
 /* ---- Console (create / join) ---- */
 
 .console {
@@ -1050,7 +1110,8 @@
 
 .comms {
   position: fixed;
-  inset: auto max(var(--space-3), env(safe-area-inset-right)) max(var(--space-3), env(safe-area-inset-bottom)) auto;
+  inset: auto max(var(--space-3), env(safe-area-inset-right))
+    max(var(--space-3), env(safe-area-inset-bottom), var(--comms-keyboard-inset, 0px)) auto;
   z-index: 20;
   display: grid;
   justify-items: end;
@@ -1096,7 +1157,7 @@
   gap: var(--space-3);
   box-sizing: border-box;
   width: min(24rem, calc(100vw - 2 * var(--space-3)));
-  max-height: min(34rem, 65dvh);
+  max-height: min(34rem, calc(var(--comms-visible-height, 100dvh) * 0.65));
   overflow-y: auto;
   padding: var(--space-4);
   background: var(--color-surface);
@@ -1111,9 +1172,8 @@
 .comms__panel .slot__tags { flex-wrap: wrap; }
 
 .comms__panel--chat {
-  grid-template-rows: auto minmax(6rem, 1fr);
-  height: min(30rem, 55dvh);
-  overflow: hidden;
+  grid-template-rows: auto minmax(3rem, 1fr);
+  height: min(30rem, calc(var(--comms-visible-height, 100dvh) * 0.65));
 }
 
 .comms__header {
@@ -1123,6 +1183,7 @@
 }
 
 .comms__header h2 { margin: 0; font-size: var(--text-lg); }
+.comms__header .toast__close { min-width: 44px; min-height: 44px; }
 
 .chat__log {
   display: grid;
@@ -1141,7 +1202,8 @@
 
 .chat__message--own { border-left-color: var(--color-cyan); }
 .chat__message p { margin: 0; overflow-wrap: anywhere; }
-.chat__meta { color: var(--color-text-muted); font-size: var(--text-sm); }
+.chat__meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--color-text-muted); font-size: var(--text-sm); }
+.chat__meta .player-avatar { width: 1.5rem; }
 .chat__meta strong { color: var(--color-text); }
 
 .chat__form {
