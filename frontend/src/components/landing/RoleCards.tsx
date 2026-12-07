@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ROLE_GUIDES } from '../../lib/roleGuides';
 
 interface Role {
   id: 'mafia' | 'detective' | 'hacker' | 'civilian';
@@ -8,20 +9,17 @@ interface Role {
   mission: string;
 }
 
-// SPECIFICATION.md §3: Detective, Hacker and Civilian share the same abilities in the MVP.
-const TEAM_MISSION = 'Same mission as the rest of the team: solve challenges, spot the saboteur, vote them out.';
-
 const ROLES: Role[] = [
   {
     id: 'mafia',
     name: 'Mafia',
     tag: 'MAF',
     tagline: 'One of you is not who they seem.',
-    mission: 'Secretly sabotage the escape (up to 3 times), blend in, and survive the vote.',
+    mission: ROLE_GUIDES.MAFIA.ability,
   },
-  { id: 'detective', name: 'Detective', tag: 'DET', tagline: 'Reads the room.', mission: TEAM_MISSION },
-  { id: 'hacker', name: 'Hacker', tag: 'HCK', tagline: 'Cracks the code.', mission: TEAM_MISSION },
-  { id: 'civilian', name: 'Civilian', tag: 'CIV', tagline: 'Trusts no one.', mission: TEAM_MISSION },
+  { id: 'detective', name: 'Detective', tag: 'DET', tagline: 'Reads the room.', mission: 'Investigate one active player from Round 3.' },
+  { id: 'hacker', name: 'Hacker', tag: 'HCK', tagline: 'Cracks the code.', mission: 'Reverse one active sabotage to recover time or a hidden clue.' },
+  { id: 'civilian', name: 'Civilian', tag: 'CIV', tagline: 'Keeps the clock running.', mission: ROLE_GUIDES.CIVILIAN.ability },
 ];
 
 /**

@@ -37,7 +37,10 @@ describe('GamePage', () => {
       sabotage: async () => ({ round: 1, action: 'REDUCE_TIME', remainingSabotages: 2, stateVersion: 2 }),
     });
     renderApp(PAGE, api, SEAT);
+    fireEvent.click(await screen.findByText('Private role abilities'));
     fireEvent.click(await screen.findByRole('button', { name: 'Cut 30s from the timer' }));
+    expect(api.sabotage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Activate ability' }));
     await waitFor(() => expect(api.sabotage).toHaveBeenCalledWith('ABC234', 'token-p1', 1, 'REDUCE_TIME'));
     // Refreshes right away instead of waiting for the next poll.
     await waitFor(() => expect(vi.mocked(api.getGame).mock.calls.length).toBeGreaterThan(1));

@@ -20,11 +20,13 @@ const viewport = viewportWidth && viewportHeight ? { width: viewportWidth, heigh
 const realMedia = process.env.PW_REAL_MEDIA === 'true';
 const nativeMic = process.env.PW_NATIVE_MIC === 'true';
 const publicBots = process.env.PW_PUBLIC_BOTS === 'true';
+const roleAbilities = process.env.PW_ROLE_ABILITIES === 'true';
 
 export default defineConfig({
   testDir: './e2e',
   ...(realMedia ? { testMatch: '**/online.spec.ts' } : publicBots ? { testMatch: '**/public-bots.spec.ts' }
-    : { testIgnore: ['**/online.spec.ts', '**/public-bots.spec.ts'] }),
+    : roleAbilities ? { testMatch: '**/role-abilities.spec.ts' }
+    : { testIgnore: ['**/online.spec.ts', '**/public-bots.spec.ts', '**/role-abilities.spec.ts'] }),
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: 0,
@@ -52,7 +54,8 @@ export default defineConfig({
       // CHALLENGE is 45 s so the challenge QA spec can absorb a 15 s wrong-answer penalty and a reload.
       env: {
         CODEMAFIA_CORS_ORIGINS: 'http://127.0.0.1:15173',
-        CODEMAFIA_PHASE_SECONDS: realMedia ? '4,45,35,20,3' : publicBots ? '3,9,4,6,2' : '4,45,3,20,3',
+        CODEMAFIA_PHASE_SECONDS: realMedia ? '4,45,35,20,3' : publicBots ? '3,9,4,6,2'
+          : roleAbilities ? '10,55,16,16,2' : '4,45,3,20,3',
         CODEMAFIA_PUBLIC_BOTS_ENABLED: publicBots ? 'true' : 'false',
         CODEMAFIA_PUBLIC_BOT_DELAYS: publicBots ? '1,2,3' : '3,5,7',
         CODEMAFIA_BOT_SOLVE_PROBABILITY: publicBots ? '1' : '0.55',

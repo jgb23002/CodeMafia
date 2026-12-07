@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
-import type { GamePhase, GameSnapshot, Role, SabotageAction } from '../api/types';
+import type { GamePhase, GameSnapshot } from '../api/types';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -12,19 +12,14 @@ import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
 import { CommsDock } from '../components/game/CommsDock';
 import { PhaseTrack } from '../components/game/PhaseTrack';
+import { RoleAbilityPanel } from '../components/game/RoleAbilityPanel';
 import { useGame } from '../hooks/useGame';
 import { useMutation } from '../hooks/useMutation';
-import { useSolveNotifications } from '../hooks/useSolveNotifications';
+import { useAbilityNotifications, useSolveNotifications } from '../hooks/useSolveNotifications';
+import { ROLE_NAMES } from '../lib/roleGuides';
 import { normalizeCode } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
 import { ChallengePage, formatClock, useCountdown } from './ChallengePage';
-
-export const ROLE_NAMES: Record<Role, string> = {
-  MAFIA: 'Mafia',
-  DETECTIVE: 'Detective',
-  HACKER: 'Hacker',
-  CIVILIAN: 'Civilian',
-};
 
 const PHASE_NAMES: Record<GamePhase, string> = {
   WAITING: 'Waiting',
@@ -51,6 +46,7 @@ export function GamePage() {
 
   const [confirmLeave, setConfirmLeave] = useState(false);
   useSolveNotifications(game);
+  useAbilityNotifications(game);
 
   const over = game?.phase === 'GAME_OVER';
   useEffect(() => {
@@ -87,9 +83,10 @@ export function GamePage() {
       <GameHeader game={game} />
       <PhaseTrack phase={game.phase} />
       {!game.me.isActive && (
-        <Banner>You were voted out. You can keep watching, but you can’t answer, vote or sabotage.</Banner>
+        <Banner>You were voted out. You can keep watching. Answering, voting and role abilities are unavailable.</Banner>
       )}
       <PhasePanel key={`${game.phase}-${game.round}`} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
+      <RoleAbilityPanel key={mySeat.playerId} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
       <Roster game={game} />
       <Button variant="ghost" onClick={() => setConfirmLeave(true)}>Leave game</Button>
       {confirmLeave && (
@@ -174,12 +171,18 @@ interface PanelProps {
 function PhasePanel(props: PanelProps) {
   switch (props.game.phase) {
     case 'SABOTAGE':
-      return <SabotagePanel {...props} />;
+      return (
+        <section className="phase-panel" aria-labelledby="sabotage-heading">
+          <h2 id="sabotage-heading">Sabotage window</h2>
+          <p>The Mafia may be sabotaging this round. Challenges open when the timer ends.</p>
+        </section>
+      );
     case 'CHALLENGE':
       return (
         <section className="phase-panel" aria-label="Challenges">
-          {props.game.effects.timeReduced && <Banner>Sabotage! The Mafia cut 30 seconds from this round’s timer.</Banner>}
-          <ChallengePage embedded onChange={props.onChange} solvedCount={props.game.solvedCount} />
+          {props.game.effects.timeReduced && <Banner>Sabotage shortened this round’s timer.</Banner>}
+          <ChallengePage embedded onChange={props.onChange} solvedCount={props.game.solvedCount}
+            clockChange={`${props.game.phaseDeadline}:${props.game.effects.clueHiddenUntil}`} />
         </section>
       );
     case 'DISCUSSION':
@@ -191,52 +194,6 @@ function PhasePanel(props: PanelProps) {
     default:
       return null;
   }
-}
-
-function SabotagePanel({ game, code, token, onChange }: PanelProps) {
-  const api = useApi();
-  const act = useMutation((action: SabotageAction) => api.sabotage(code, token, game.round, action));
-  const sabotage = game.sabotage;
-
-  async function choose(action: SabotageAction) {
-    const result = await act.run(action);
-    // Success or a stale/phase error: either way, pull the newest server state.
-    if (result.ok || !result.error.isTerminal) onChange();
-  }
-
-  return (
-    <section className="phase-panel" aria-labelledby="sabotage-heading">
-      <h2 id="sabotage-heading">Sabotage window</h2>
-      {sabotage && game.me.isActive ? (
-        <>
-          <p>
-            Choose one sabotage for this round, or do nothing to pass. You have {sabotage.remaining} left this game.
-          </p>
-          {sabotage.usedThisRound ? (
-            <p role="status" className="challenge-feedback challenge-feedback--correct">
-              Sabotage set: {sabotage.usedThisRound === 'HIDE_CLUE' ? 'escape clue hidden for 30s' : '30s removed from the timer'}.
-            </p>
-          ) : (
-            <div className="sabotage-actions">
-              <Button disabled={!sabotage.canAct || act.pending} onClick={() => void choose('REDUCE_TIME')}>
-                Cut 30s from the timer
-              </Button>
-              <Button variant="secondary" disabled={!sabotage.canAct || act.pending} onClick={() => void choose('HIDE_CLUE')}>
-                Hide the escape clue
-              </Button>
-            </div>
-          )}
-        </>
-      ) : (
-        <p>The Mafia may be sabotaging this round. Challenges open when the timer ends.</p>
-      )}
-      {act.error && (
-        <p className="form-error" role="alert">
-          {act.error.message}
-        </p>
-      )}
-    </section>
-  );
 }
 
 function DiscussionPanel({ game, code, token, onChange }: PanelProps) {

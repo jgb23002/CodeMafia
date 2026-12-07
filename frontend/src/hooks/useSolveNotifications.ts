@@ -3,6 +3,7 @@ import type { GameSnapshot } from '../api/types';
 import { useNotify } from '../components/Toasts';
 import { DEFAULT_AVATAR } from '../lib/avatars';
 import { solveObjective } from '../lib/missions';
+import { SYSTEM_ABILITY_MESSAGES } from '../lib/roleGuides';
 
 /**
  * Announces each newly solved challenge once. The server lists a challenge only
@@ -35,5 +36,23 @@ export function useSolveNotifications(game: GameSnapshot | null): void {
         ],
       });
     }
+  }, [game, notify]);
+}
+
+export function useAbilityNotifications(game: GameSnapshot | null): void {
+  const notify = useNotify();
+  const seen = useRef<{ room: string; events: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!game?.systemEvents) return;
+    const known = seen.current?.room === game.roomCode ? seen.current.events : null;
+    const events = new Set(known);
+    for (const event of game.systemEvents) {
+      const key = `${event.round}:${event.action}`;
+      if (known && !events.has(key)) {
+        notify({ title: 'System update', lines: [SYSTEM_ABILITY_MESSAGES[event.action]] });
+      }
+      events.add(key);
+    }
+    seen.current = { room: game.roomCode, events };
   }, [game, notify]);
 }

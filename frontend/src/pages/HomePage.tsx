@@ -314,8 +314,7 @@ export function HomePage() {
         <p className="eyebrow">Roles</p>
         <h2 id="roles-title">Who’s in the room?</h2>
         <p className="landing-section__lede">
-          Roles are dealt in secret when the game starts. Detective, Hacker and Civilian share the same mission. Only
-          the Mafia is different.
+          Roles are dealt in secret. The Detective, Hacker and Civilian each bring a different ability to the escape team.
         </p>
         <RoleCards />
       </section>
