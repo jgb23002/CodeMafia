@@ -73,8 +73,10 @@ test('four browsers play a synchronized first round with reload, reconnect and s
     await expect(town[0]!.getByText(/The Mafia may be sabotaging/)).toBeVisible();
     const notMafia = await privateRequest(town[0]!, '/sabotage', 'POST', { round: 1, action: 'HIDE_CLUE' });
     expect([notMafia.status, notMafia.body.error.code]).toEqual([403, 'MAFIA_ONLY']);
+    await mafia.getByText('Private role abilities').click();
     await mafia.getByRole('button', { name: 'Hide the escape clue' }).click();
-    await expect(mafia.getByText(/Sabotage set: escape clue hidden/)).toBeVisible();
+    await mafia.getByRole('button', { name: 'Activate ability' }).click();
+    await expect(mafia.getByText(/Sabotage set.*escape clue will be hidden/)).toBeVisible();
 
     // ---- CHALLENGE: every browser moves together; the escape clue is hidden ----
     for (const page of pages) await expect(phaseOf(page)).toHaveText('Challenges', { timeout: 15_000 });

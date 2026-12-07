@@ -74,9 +74,12 @@ Clients render only snapshots with a non-decreasing version and send their visib
 round with every action, so the server rejects stale actions (409 STALE_STATE).
 Presence is a throttled `last_seen_at` heartbeat written on `/game` polls. The frontend
 polls `/game` every second in `useGame` and renders `GamePage` by phase. The snapshot
-also carries validated solves (for notifications) and the newest chat message ID.
-`useChat` fetches messages only when that ID grows. Chat writers hold the same room lock,
-so message IDs become visible in order and a cursor never skips one.
+also carries validated solves for notifications. The shared room layout retains its
+communication panel across the lobby, role reveal, gameplay, and results routes.
+`useChat` polls for messages after its last cursor and receives a roster without
+roles and the caller's permissions. A message writer takes the room’s exclusive
+lock, so committed message IDs are visible in order. The chat response provides
+none of the private gameplay snapshot.
 
 ## Public allocation and voice signaling
 
@@ -85,7 +88,7 @@ game initializer. Public waiting-room polling renews a seat's lease and advances
 the ready countdown. The queue, countdown and credentials survive an API restart.
 
 When a player joins voice, the browser opens a separate authenticated WebSocket that
-lasts for the match. FastAPI checks the persisted phase, room and active status before forwarding
+lasts across room screens. FastAPI checks persisted room membership and active status before forwarding
 any signaling. The room registry is local to one API process. Four peers
 use a full WebRTC audio mesh with up to three peer connections per browser and
 six links per room. The lower player UUID initiates each link to avoid competing

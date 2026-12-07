@@ -1,5 +1,5 @@
 import { Avatar } from '../components/Avatar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
 import { toApiError } from '../api/errors';
@@ -10,7 +10,7 @@ import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
 import { normalizeCode } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
-import { ROLE_NAMES } from './GamePage';
+import { ROLE_NAMES } from '../lib/roleGuides';
 
 const REASONS: Record<WinReason, string> = {
   ESCAPED: 'The team solved 8 challenges and escaped the system.',
@@ -33,6 +33,7 @@ export function ResultPage() {
   const { seat, clearSeat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
   const mySeat = seat?.roomCode === code ? seat : null;
+  const leaving = useRef(false);
   const [data, setData] = useState<{ forSeat: typeof mySeat; results: MatchResults; game: GameSnapshot } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -54,7 +55,7 @@ export function ResultPage() {
     };
   }, [api, code, mySeat, attempt]);
 
-  if (!mySeat) return <Navigate to={`/?code=${encodeURIComponent(code)}`} replace />;
+  if (!mySeat) return leaving.current ? null : <Navigate to={`/?code=${encodeURIComponent(code)}`} replace />;
   if (error?.code === 'GAME_NOT_OVER') return <Navigate to={`/room/${code}/play`} replace />;
   if (error) {
     return (
@@ -118,6 +119,7 @@ export function ResultPage() {
       <Button
         variant="ghost"
         onClick={() => {
+          leaving.current = true;
           clearSeat({ keepRecent: true });
           navigate('/');
         }}

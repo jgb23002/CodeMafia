@@ -118,6 +118,21 @@ class PostgresChallengeTransaction(PostgresTransaction):
         ).fetchone()
         if row is None:
             raise StateConflict()
+        player = self.connection.execute(
+            "SELECT display_name FROM players WHERE session_id = %s AND id = %s",
+            (session_id, player_id),
+        ).fetchone()
+        self.add_system_chat(
+            session_id, f"{player['display_name']} successfully completed a challenge."
+        )
+
+    def add_system_chat(self, session_id: str, text: str) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO chat_messages (session_id, client_id, body)
+               VALUES (%s, gen_random_uuid(), %s)""",
+            (session_id, text),
+        )
 
     def bump_version(self, session_id: str) -> None:
         """Advance the monotonic state version so clients can discard older snapshots."""
@@ -127,14 +142,21 @@ class PostgresChallengeTransaction(PostgresTransaction):
             (session_id,),
         )
 
-    def clue_hidden_until(self, session_id: str, round_number: int) -> datetime | None:
+    def clue_hidden_until(
+        self, session_id: str, round_number: int, at: datetime | None = None
+    ) -> datetime | None:
         """End of this round's HIDE_CLUE sabotage window during CHALLENGE, if any."""
         row = self.connection.execute(
             """SELECT s.phase_started_at FROM sessions s
                JOIN sabotage_actions a
                  ON a.session_id = s.id AND a.round = s.round AND a.action = 'HIDE_CLUE'
-               WHERE s.id = %s AND s.round = %s AND s.phase = 'CHALLENGE'""",
-            (session_id, round_number),
+               WHERE s.id = %s AND s.round = %s AND s.phase = 'CHALLENGE'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM role_ability_uses u
+                     WHERE u.session_id = s.id AND u.round = s.round AND u.action = 'RECOVER_CLUE'
+                       AND (%s::timestamptz IS NULL OR u.used_at <= %s)
+                 )""",
+            (session_id, round_number, at, at),
         ).fetchone()
         if row is None or row["phase_started_at"] is None:
             return None

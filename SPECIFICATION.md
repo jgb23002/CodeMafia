@@ -35,8 +35,8 @@ remain separate identities.
 The host starts only once, with exactly four active players. The server randomly
 assigns exactly one MAFIA, DETECTIVE, HACKER and CIVILIAN. It atomically commits the
 four assignments plus SABOTAGE/round 1. The host is independent of role and can be
-Mafia. The three non-Mafia roles have identical MVP powers. Lobby and game responses
-never contain other players' roles, tokens or answers. Each member retrieves only
+Mafia. The three non-Mafia roles have distinct once-per-match abilities. Lobby and game responses
+never contain other players' full role assignments, tokens or answers. Each member retrieves only
 their own role (`/state`, `/game`). Every role is revealed to room members only at
 GAME_OVER (`/results`).
 
@@ -64,8 +64,10 @@ Reloading the page is never treated as leaving. The original seat can still reco
 again** returns players home to choose either mode.
 
 Bots appear in the roster and saved match results. The server schedules their
-actions using stored phase times and applies the existing challenge, voting,
-sabotage and scoring rules. Each bot uses its own role and the active roster.
+actions using stored phase times and applies the same challenge, voting,
+sabotage, role ability and scoring rules as for humans. Each bot uses its own
+role and the active roster. A Detective bot can favour a confirmed Mafia suspect
+only after spending its investigation and receiving that result.
 Bot timing and selected actions are stable across API restarts. Private rooms
 require four human players.
 
@@ -109,28 +111,38 @@ challenge window (never below 15 s). HIDE_CLUE masks the escape prompt for the f
 30 s of that round's CHALLENGE. Effects never carry over. While SABOTAGE is open, nobody
 else can tell whether the Mafia acted.
 
+**Private role abilities.** The Detective has one investigation per match during
+Discussion from Round 3. The result states whether the selected active member
+is the Mafia and never casts a vote. The Hacker can restore either an active
+hidden clue or only the seconds a time sabotage removed, once per match in
+Challenge. A successful override still counts as a Mafia sabotage. The Civilian
+can add 15 seconds to an active Challenge clock once per match, including in an
+unsabotaged round. Completed or expired rounds cannot be extended. Room members
+see neutral recovery and support announcements without a player ID. See the
+[role abilities guide](docs/ROLE_ABILITIES.md).
+
 **Discussion.** Each active human can press **Skip Discussion** and can change their mind.
 Voting opens when all of them are ready or the timer ends, never because of one player.
 Readiness is stored per round, so every discussion starts with nobody ready. Bots do not
 hold up the humans.
 
-**Text chat.** Members of a started room can read its chat in every phase and round.
-Active players can post plain text of 1–300 characters, at most five messages per ten
-seconds. Eliminated players can read but not post. Messages are stored with the match,
-appear with the next one-second poll and are never visible to another room. There are
-no system-generated messages.
+**Text chat.** Public and private rooms share one chat from the lobby to final results,
+including the private role reveal. Active players can post 1–300 plain-text characters
+up to five times per ten seconds. Eliminated players can read. Updates normally appear
+within one second, and only authenticated room members can read them. A player can
+block another seat's text and incoming audio in this tab or submit a report for review.
+Public bots post at most one neutral reminder in each of the first two Discussions.
+System messages announce successful solves and neutral sabotage, recovery, and time
+effects. The Detective’s investigation stays private.
 
-**Voice chat.** From the first round until the match ends, active human players can opt
-into audio-only WebRTC and grant microphone permission. One session continues through
-phases and rounds. A microphone check stays local and releases the microphone
-immediately. Voice starts muted. Players can mute themselves
-or individual peers, deafen all audio, report another player, and continue
-playing with voice disabled. Dropped
-connections retry automatically for a short time, and one unreachable player does not
-affect the others. Browsers release their tracks and close connections when the player
-leaves voice or the game, is eliminated, or the match ends. The signaling server admits
-active humans in the current room. With a single
-active human, the game shows that there is nobody available for voice chat.
+**Voice chat.** Active humans can opt into audio-only WebRTC while they are in either
+room, including during final results. One session carries across room screens.
+Microphone capture requires permission and starts muted. A local microphone check
+releases the microphone immediately. Players can mute individuals, deafen, block and
+report. Connection failures retry and text chat remains available. Leaving the
+room or voice closes the browser’s peer connections and releases capture.
+Elimination revokes signaling and closes audio in the app. A room needs at
+least two active humans for voice. Bots appear in text with a Bot label.
 Direct connections can disclose network addresses to peers. Relay-only TURN
 reduces this exposure. A modified peer can ignore browser-side media teardown.
 Strict server-enforced media revocation would require a media server.
@@ -143,7 +155,7 @@ Abstentions never lower the majority, which is always based on all active player
 Rounds 1–2 record suspicion votes without elimination. Rounds 3–5 eliminate one player
 only with floor(active/2)+1 votes (3 of 4, 2 of 3, 2 of 2). Ties or insufficient votes
 eliminate nobody. Individual votes are never published, only counts. Eliminated players
-stay in the room as spectators and cannot answer, vote or sabotage.
+stay in the room as spectators and cannot answer, vote or activate abilities.
 
 ## Wins and completed results
 

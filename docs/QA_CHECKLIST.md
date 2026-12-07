@@ -127,6 +127,7 @@ match from `frontend/`.
 npm run test:e2e
 PW_REAL_MEDIA=true npm run test:e2e
 PW_PUBLIC_BOTS=true npm run test:e2e
+PW_ROOM_COMMUNICATION=true npm run test:e2e
 ```
 
 The media scenario opens four independent Chromium contexts. It feeds a Web Audio
@@ -146,7 +147,8 @@ such as two home connections and cellular. Use headphones and agree to test voic
    four public searches and verify they share four seats. Confirm ready, have
    one player leave during countdown, then refill and confirm all four again.
 2. Start a private match by code separately and confirm it still requires the host.
-3. Open **Voice off** in the game and use **Test microphone**. Verify that the
+3. Open **Text Chat** and **Voice Chat** before starting public and private
+   games. Verify a message is delivered and use **Test microphone**. Verify that the
    browser releases the microphone immediately. Let one player decline permission and verify voting remains
    accessible. Use **Join voice** for the others, confirm microphones start muted,
    then have each player unmute and speak in turn. Check every other player hears
@@ -164,6 +166,8 @@ such as two home connections and cellular. Use headphones and agree to test voic
 6. Start a solo public search. Check timed bot arrivals, confirm readiness, and
    finish the game. Verify that bots are labeled in saved results. Repeat with
    four humans joining together and confirm all seats belong to humans.
-6. Verify results and same-browser history still open. Confirm that a team-approved
+7. Continue chatting on the final results screen while an active seat remains in
+   the room. Select **Play again** and verify the microphone stops. Verify results
+   and same-browser history still open. Confirm that a team-approved
    test report, if submitted, appears for the operator. Local or loopback media
    tests do not establish connectivity on hosted networks.

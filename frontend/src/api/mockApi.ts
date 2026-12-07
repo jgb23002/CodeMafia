@@ -142,6 +142,7 @@ interface MockRoom {
   players: MockPlayer[];
   expiresAt: string | null;
   game?: MockGame;
+  chat?: MockGame['chat'];
   /** Demo data only. This client-side mock is not a security boundary. */
   demoRoles?: Record<string, Role>;
 }
@@ -554,7 +555,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       solvedCount: solvedCount(game),
       escapeTarget: ESCAPE_TARGET,
       solves: game.solved.map((id) => ({ challengeId: id, playerId: game.solvedBy?.[id] ?? '', points: SOLVE_POINTS })),
-      chatLastId: game.chat?.slice(-1)[0]?.id ?? 0,
+      chatLastId: (room.chat ?? game.chat)?.slice(-1)[0]?.id ?? 0,
       me: { id: player.id, name: player.name, isHost: player.id === room.hostId, isActive: player.isActive, role },
       players: room.players.map((p) => ({
         id: p.id,
@@ -827,8 +828,17 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
     async getChat(code, token, after) {
       await delay();
       return transact((state) => {
-        const { room } = authorize(state, code, token);
-        return (gameFor(room).chat ?? []).filter((m) => m.id > after).map(({ clientId: _, ...message }) => message);
+        const { room, player } = authorize(state, code, token);
+        const chat = room.chat ?? room.game?.chat ?? [];
+        return {
+          messages: (after ? chat.filter((m) => m.id > after).slice(0, 200) : chat.slice(-200))
+            .map(({ clientId: _, ...message }) => message),
+          players: room.players.map(({ id, name, avatarId, isActive, isBot }) => ({
+            id, name, avatarId, isActive, isBot: Boolean(isBot),
+          })),
+          canSend: player.isActive,
+          voiceEnabled: false,
+        };
       });
     },
 
@@ -836,20 +846,18 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       await delay();
       return transact((state) => {
         const { room, player } = authorize(state, code, token);
-        const game = gameFor(room);
         const body = text.trim().split(/\s+/).join(' ');
         if (!body || [...body].length > MAX_MESSAGE_LENGTH) fail('INVALID_MESSAGE');
-        const chat = (game.chat ??= []);
+        const chat = (room.chat ??= room.game?.chat ?? []);
         let sent = chat.find((m) => m.playerId === player.id && m.clientId === clientId);
         if (!sent) {
-          advance(room, game);
-          if (game.phase === 'GAME_OVER') fail('WRONG_PHASE');
+          if (room.game) advance(room, room.game);
           if (!player.isActive) fail('PLAYER_ELIMINATED');
           const recent = chat.filter((m) => m.playerId === player.id && Date.parse(m.sentAt) > now() - CHAT_WINDOW_MS);
           if (recent.length >= CHAT_LIMIT) fail('CHAT_RATE_LIMITED');
           sent = {
             id: (chat[chat.length - 1]?.id ?? 0) + 1, playerId: player.id, playerName: player.name,
-            text: body, sentAt: new Date(now()).toISOString(), clientId,
+            avatarId: player.avatarId, isBot: false, text: body, sentAt: new Date(now()).toISOString(), clientId,
           };
           chat.push(sent);
         }

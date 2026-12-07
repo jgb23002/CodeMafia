@@ -253,9 +253,10 @@ interface ChallengePageProps {
   onChange?: () => void;
   /** The game screen's newer solve count: when it grows, fetch the board without waiting for its next poll. */
   solvedCount?: number;
+  clockChange?: string;
 }
 
-export function ChallengePage({ embedded = false, onChange, solvedCount }: ChallengePageProps = {}) {
+export function ChallengePage({ embedded = false, onChange, solvedCount, clockChange }: ChallengePageProps = {}) {
   const navigate = useNavigate();
   const { seat, clearSeat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
@@ -263,10 +264,13 @@ export function ChallengePage({ embedded = false, onChange, solvedCount }: Chall
 
   const { board, error, loading, stale, replace, retry } = useChallengeBoard(code, mySeat?.playerToken);
   const boardSolved = useRef(0);
+  const lastClockChange = useRef(clockChange);
   boardSolved.current = board?.solvedCount ?? solvedCount ?? 0;
   useEffect(() => {
-    if (solvedCount !== undefined && solvedCount > boardSolved.current) retry();
-  }, [solvedCount, retry]);
+    const clockChanged = lastClockChange.current !== clockChange;
+    lastClockChange.current = clockChange;
+    if (clockChanged || (solvedCount !== undefined && solvedCount > boardSolved.current)) retry();
+  }, [clockChange, solvedCount, retry]);
   const secondsLeft = useCountdown(board?.secondsRemaining, board);
   const penaltyLost = usePenaltyNotice(board);
 

@@ -1,6 +1,6 @@
 # PostgreSQL database and challenge content
 
-CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 9.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 10.
 
 ## Schema
 
@@ -13,14 +13,15 @@ CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 9.
 | attempts | UUID PK, same-room author, challenge FK, private answer, correctness, timestamp |
 | challenge_completions | Unique session/challenge pair prevents double-counted progress; same-room solver |
 | votes | Unique session/round/voter, same-room voter and target, no self-votes; a null target is an abstention (migration 008) |
-| chat_messages | Migration 008: room text chat, same-room author, 1–300 characters, unique client ID per author so retries post once |
+| chat_messages | Room-scoped plain text, 1–300 characters, unique client ID per human or bot sender, immutable saved sender details, and system messages with no sender |
 | discussion_ready | Migration 008: one Skip Discussion confirmation per session, round and player |
 | results | One result/session, winner, reason, solved count, rounds played, completion timestamp |
 | final_scores | One persisted score per completed match and player, same-room foreign key and legacy backfill (migration 004) |
-| sabotage_actions, round_outcomes | Persist one action or resolution per round (migration 003) |
+| sabotage_actions, round_outcomes | Persist one action or resolution per round. Migration 010 records the actual number of seconds taken when a time sabotage applies. |
+| role_ability_uses | Migration 010. One support or investigation ability per seat and match. Same-room author and target foreign keys, a retry key and a private investigation result. |
 | challenge_timers | Migration 002: one shared challenge deadline per session/round, shortened by wrong answers |
 | matchmaking_requests | Consumed public-search token hashes, optional seat FK, prevents duplicate allocation even after a seat is removed |
-| voice_reports | Same-room reporter and target, one category per reporter and target per match, saved timestamp |
+| voice_reports | Room-scoped voice and text moderation reports, with channel, saved names and timestamp |
 | schema_migrations | Applied migration versions, SHA-256 checksums and timestamps |
 
 `backend/migrations/001_initial.up.sql` is the executable schema. Its down file
@@ -51,6 +52,19 @@ Rolling 008 back deletes chat, readiness and abstentions.
 Migration 009 adds `players.avatar_id`. Existing players default to `orbit`.
 The avatar ID is independent of role assignment and authentication. Rolling
 back 009 would discard avatar choices.
+
+Migration 010 adds the role-ability ledger and the sabotage amount. Historical
+sabotage rows keep their existing values, and the new amount is null until a
+time sabotage takes effect under schema 010. Historical roles, scores, and
+saved matches retain their original state. A steady-state ability request
+updates the deadline and ledger in the same transaction that locks the room.
+Migration 011 snapshots existing chat authors and report participants, then
+allows chat and reports to survive individual waiting-seat departures. System
+messages have no player ID. Reports remain private and follow room retention.
+Rollback to 010 stops if it would lose system messages, text reports, or
+records about a departed seat.
+Use the [guarded upgrade](docs/DEPLOYMENT.md#upgrade-the-existing-render-services)
+for hosted databases.
 
 `backend/data/challenges.json` is the public development fixture containing ten
 deterministic questions: five coding and five escape, one pair per round. Keys

@@ -4,15 +4,9 @@ import { Button } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
 import { usePrivateState } from '../hooks/usePrivateState';
+import { ROLE_GUIDES } from '../lib/roleGuides';
 import { normalizeCode } from '../lib/validation';
 import { useSession } from '../session/SessionProvider';
-
-const NAMES = {
-  MAFIA: 'Mafia',
-  DETECTIVE: 'Detective',
-  HACKER: 'Hacker',
-  CIVILIAN: 'Civilian',
-} as const;
 
 export function RolePage() {
   const { seat, clearSeat } = useSession();
@@ -49,6 +43,7 @@ export function RolePage() {
   if (state.phase === 'WAITING') return <Navigate to={`/room/${code}`} replace />;
   if (!state.myRole) return null;
   const revealed = revealedFor === identity;
+  const info = ROLE_GUIDES[state.myRole];
 
   return (
     <section className="role-reveal" aria-labelledby="role-heading">
@@ -57,19 +52,20 @@ export function RolePage() {
       <p className="role-reveal__privacy">Keep your role private. Reveal it when only you can see this screen.</p>
       <div id="private-role-card" className="role-reveal__card">
         {revealed ? (
-          <div role="status">
+          <div role="status" className="role-reveal__ability" data-role={state.myRole.toLowerCase()}>
+            <span className="role-ability__icon" aria-hidden="true">{info.icon}</span>
             <p className="role-reveal__label">You are the</p>
             <h2
               data-testid="private-role"
               className={`role-reveal__name${state.myRole === 'MAFIA' ? ' role-reveal__name--mafia' : ''}`}
             >
-              {NAMES[state.myRole]}
+              {info.name}
             </h2>
-            <p>
-              {state.myRole === 'MAFIA'
-                ? 'Keep the team from escaping. Protect your secret identity.'
-                : 'Help the team escape. Solve challenges and identify the Mafia.'}
-            </p>
+            <p><strong>{info.team}</strong></p>
+            <p>{info.objective}</p>
+            <p><strong>{info.heading}.</strong> {info.ability}</p>
+            <p>{info.limits}</p>
+            <p className="field__hint">{info.tip}</p>
           </div>
         ) : <p>Your role is hidden.</p>}
       </div>

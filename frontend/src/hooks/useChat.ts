@@ -2,118 +2,116 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../api/ApiProvider';
 import { toApiError } from '../api/errors';
 import type { ApiError } from '../api/errors';
-import type { ChatMessage } from '../api/types';
+import type { ChatHistory, ChatMessage } from '../api/types';
 
-const RETRY_MS = 2000;
-const MAX_RETRY_MS = 8000;
+const POLL_MS = 1000;
+const PAGE_SIZE = 200;
+const VISIBLE_HISTORY = 500;
 
 export interface ChatState {
   messages: ChatMessage[];
-  /** The latest fetch failed; it is being retried. */
+  room: Omit<ChatHistory, 'messages'> | null;
+  initialLastId: number | null;
   offline: boolean;
   ended: boolean;
   sending: boolean;
   sendError: ApiError | null;
-  /** Resolves true once the server stored the message. */
   send: (text: string) => Promise<boolean>;
 }
 
-/**
- * Room chat. `lastId` comes from the game snapshot every client already polls, so
- * an idle chat costs no extra requests and new messages arrive with the next poll.
- * Mount one per room and seat.
- */
-export function useChat(code: string, token: string, lastId: number): ChatState {
+/** One cursor per seat, independent of the game clock and the current screen. */
+export function useChat(code: string, token: string): ChatState {
   const api = useApi();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [room, setRoom] = useState<ChatState['room']>(null);
+  const [initialLastId, setInitialLastId] = useState<number | null>(null);
   const [offline, setOffline] = useState(false);
   const [ended, setEnded] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<ApiError | null>(null);
-  const target = useRef(lastId);
-  // Only fetches move the cursor. A sent message can be newer than others not fetched yet.
-  const cursor = useRef(0);
-  const loading = useRef(false);
   const stopped = useRef(false);
-  const failures = useRef(0);
   const submitting = useRef(false);
   const alive = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const refresh = useRef<() => void>(() => undefined);
   const draft = useRef<{ text: string; clientId: string } | null>(null);
 
   const merge = useCallback((incoming: ChatMessage[]) => {
+    if (!incoming.length) return;
     setMessages((current) => {
       const known = new Set(current.map((m) => m.id));
       const added = incoming.filter((m) => !known.has(m.id));
-      return added.length ? [...current, ...added].sort((a, b) => a.id - b.id) : current;
+      return added.length ? [...current, ...added].sort((a, b) => a.id - b.id).slice(-VISIBLE_HISTORY) : current;
     });
   }, []);
 
-  const pull = useCallback(async () => {
-    if (loading.current || stopped.current) return;
-    loading.current = true;
-    clearTimeout(timer.current);
-    timer.current = undefined;
-    try {
-      while (alive.current && cursor.current < target.current) {
-        const page = await api.getChat(code, token, cursor.current);
-        if (!alive.current || stopped.current) return;
-        const newest = page[page.length - 1];
-        if (!newest) break;
-        cursor.current = newest.id;
-        merge(page);
-      }
-      failures.current = 0;
-      setOffline(false);
-    } catch (err) {
-      if (!alive.current) return;
-      if (toApiError(err).isTerminal) {
-        stopped.current = true;
-        setEnded(true);
-      } else {
-        setOffline(true);
-        const delay = Math.min(RETRY_MS * 2 ** failures.current, MAX_RETRY_MS);
-        failures.current = Math.min(2, failures.current + 1);
-        timer.current = setTimeout(() => void pull(), delay);
-      }
-    } finally {
-      loading.current = false;
-    }
-  }, [api, code, token, merge]);
-
   useEffect(() => {
     alive.current = true;
+    let cancelled = false;
+    let cursor = 0;
+    let failures = 0;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function pull() {
+      if (cancelled || stopped.current || inFlight) return;
+      inFlight = true;
+      clearTimeout(timer);
+      try {
+        let after: number;
+        let batch: ChatMessage[];
+        do {
+          after = cursor;
+          const { messages: page, ...permissions } = await api.getChat(code, token, after);
+          if (cancelled || stopped.current) return;
+          batch = page;
+          cursor = page[page.length - 1]?.id ?? cursor;
+          const newest = cursor;
+          setInitialLastId((previous) => previous ?? newest);
+          setRoom(permissions);
+          merge(batch);
+        } while (after > 0 && batch.length === PAGE_SIZE && cursor > after);
+        setOffline(false);
+        failures = 0;
+      } catch (err) {
+        if (cancelled) return;
+        if (toApiError(err).isTerminal) {
+          stopped.current = true;
+          setEnded(true);
+        } else {
+          setOffline(true);
+          failures = Math.min(3, failures + 1);
+        }
+      } finally {
+        inFlight = false;
+      }
+      if (!stopped.current && !cancelled) timer = setTimeout(() => void pull(), POLL_MS * 2 ** failures);
+    }
+
+    const resume = () => { void pull(); };
+    refresh.current = resume;
+    window.addEventListener('online', resume);
+    void pull();
     return () => {
       alive.current = false;
-      clearTimeout(timer.current);
-      timer.current = undefined;
+      cancelled = true;
+      clearTimeout(timer);
+      window.removeEventListener('online', resume);
     };
-  }, []);
-
-  useEffect(() => {
-    target.current = Math.max(target.current, lastId);
-    if (cursor.current < target.current && timer.current === undefined) void pull();
-  }, [lastId, pull]);
-
-  useEffect(() => {
-    const reconnect = () => {
-      if (cursor.current < target.current) void pull();
-    };
-    window.addEventListener('online', reconnect);
-    return () => window.removeEventListener('online', reconnect);
-  }, [pull]);
+  }, [api, code, token, merge]);
 
   const send = useCallback(async (text: string) => {
     if (submitting.current || stopped.current) return false;
     submitting.current = true;
-    // Retrying the same text after a lost response reuses its ID, so it posts once.
     if (draft.current?.text !== text) draft.current = { text, clientId: crypto.randomUUID() };
     setSending(true);
     setSendError(null);
     try {
       const sent = await api.sendChat(code, token, draft.current.clientId, text);
       draft.current = null;
-      if (alive.current) merge([sent]);
+      if (alive.current) {
+        merge([sent]);
+        refresh.current();
+      }
       return true;
     } catch (err) {
       if (alive.current) {
@@ -128,5 +126,5 @@ export function useChat(code: string, token: string, lastId: number): ChatState 
     }
   }, [api, code, token, merge]);
 
-  return { messages, offline, ended, sending, sendError, send };
+  return { messages, room, initialLastId, offline, ended, sending, sendError, send };
 }

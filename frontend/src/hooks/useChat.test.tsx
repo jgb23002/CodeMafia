@@ -4,14 +4,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../api/ApiProvider';
 import { ApiError } from '../api/errors';
 import type { ChatMessage, GameApi } from '../api/types';
-import { deferred, fakeApi } from '../test/renderApp';
+import { deferred, fakeApi, makeChat } from '../test/renderApp';
 import { useChat } from './useChat';
 
 const entry: ChatMessage = { id: 2, playerId: 'p1', playerName: 'Harper', text: 'Ready', sentAt: '2026-12-03T00:00:00Z' };
 
-function renderChat(api: GameApi, lastId = 0) {
+function renderChat(api: GameApi) {
   const wrapper = ({ children }: { children: ReactNode }) => <ApiProvider api={api}>{children}</ApiProvider>;
-  return renderHook(({ newest }) => useChat('ABC234', 'seat', newest), { wrapper, initialProps: { newest: lastId } });
+  return renderHook(() => useChat('ABC234', 'seat'), { wrapper });
 }
 
 afterEach(() => vi.useRealTimers());
@@ -21,11 +21,10 @@ it('backs off when the server is unreachable and retries promptly when online', 
   const getChat = vi.fn<GameApi['getChat']>()
     .mockRejectedValueOnce(new TypeError('Offline'))
     .mockRejectedValueOnce(new TypeError('Offline'))
-    .mockResolvedValue([entry]);
-  const { result, rerender } = renderChat(fakeApi({ getChat }), 1);
+    .mockResolvedValue(makeChat({ messages: [entry] }));
+  const { result } = renderChat(fakeApi({ getChat }));
   await act(async () => {});
   expect(result.current.offline).toBe(true);
-  rerender({ newest: 2 });
   await act(() => vi.advanceTimersByTimeAsync(1999));
   expect(getChat).toHaveBeenCalledTimes(1);
   await act(() => vi.advanceTimersByTimeAsync(1));
@@ -42,10 +41,9 @@ it('ends after a terminal authorization error and stops retrying', async () => {
   vi.useFakeTimers();
   const getChat = vi.fn<GameApi['getChat']>().mockRejectedValue(new ApiError('NOT_ROOM_MEMBER', 403));
   const sendChat = vi.fn<GameApi['sendChat']>();
-  const { result, rerender } = renderChat(fakeApi({ getChat, sendChat }), 1);
+  const { result } = renderChat(fakeApi({ getChat, sendChat }));
   await act(async () => {});
   expect(result.current.ended).toBe(true);
-  rerender({ newest: 2 });
   await act(async () => {
     window.dispatchEvent(new Event('online'));
     expect(await result.current.send('Ready')).toBe(false);

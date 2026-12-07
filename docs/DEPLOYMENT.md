@@ -24,7 +24,7 @@ frontend, API and hosted database.
 
 5. Start `python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port 8000`.
    Use the platform’s assigned port when applicable. Set the readiness path to
-   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 9`.
+   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 11`.
 
 Startup checks the schema version and matches the database puzzle records to the
 private file. The release loader requires that file and rejects reused
@@ -51,7 +51,7 @@ out of Git, frontend builds and demo material.
 4. Verify the final HTTPS URL, CORS, deep links and a full four-player hosted
    match. Restart the API and reopen the match from a saved seat.
 
-## Upgrade the existing Render services from schema 007 or 008 to 009
+## Upgrade the existing Render services
 
 1. In the existing `codemafia-api` and `codemafia-web` services, turn **Auto-Deploy**
    off. Record the currently deployed commits and confirm the Neon restore window
@@ -75,14 +75,17 @@ out of Git, frontend builds and demo material.
      export CODEMAFIA_DATABASE_URL CODEMAFIA_ENV=production
      export CODEMAFIA_RELEASE_CHALLENGES_FILE="$HOME/.local/share/codemafia/production/codemafia-release-challenges.json"
      test -r "$CODEMAFIA_RELEASE_CHALLENGES_FILE"
-     .venv/bin/python -m backend.app.db upgrade-production-009 --neon-host "$production_host"
+     .venv/bin/python -m backend.app.db upgrade-production-011 --neon-host "$production_host"
    )
    ```
 
    The upgrader validates the endpoint, schema history, existing private puzzles
-   and tracked rows in one transaction. It applies 008 and 009 from schema 007,
-   or 009 alone from schema 008. Existing seats receive the default avatar. Matches
-   without activity for 15 minutes are preserved and can remain in the database.
+   and tracked rows in one transaction. It applies the pending migrations through
+   011 from schema 007, 008, 009, or 010. Seats upgraded from before 009 receive
+   the default avatar. Migration 010 adds a private ability ledger and sabotage
+   amount. Migration 011 preserves chat and report sender details and adds
+   system messages. The guard preserves inactive matches. An old in-progress time
+   sabotage with no recorded amount cannot be restored if that match is resumed.
    If the guard reports a different starting schema, confirm the deployed release
    and review the prerequisite upgrade before continuing. Existing production puzzles
    remain in place and this procedure requires no seeding.
@@ -90,14 +93,15 @@ out of Git, frontend builds and demo material.
    database, private puzzle, Python, CORS, matchmaking, voice and build settings.
    Resume `codemafia-api`, deploy the approved commit and check
    `https://codemafia-api.onrender.com/health` for HTTP 200 and
-   `{"status":"ok","database":"ok","schema_version":9}`. Then deploy the
+   `{"status":"ok","database":"ok","schema_version":11}`. Then deploy the
    same commit to `codemafia-web` and test `https://codemafia-web.onrender.com`.
    Verify existing history and do a four-player private match and a public bot
-   match. Check avatar synchronization, chat, reconnect and final scores.
+   match. Check role abilities, anonymous recovery notices, private investigation,
+   chat, reconnect and final scores.
    [Render deploy controls](https://render.com/docs/deploys)
-4. If the API fails after the migration, keep the database at schema 009 and
+4. If the API fails after the migration, keep the database at schema 011 and
    diagnose the startup failure. Prefer repairing the configuration or deploying a
-   reviewed build compatible with 009. Previous API builds may reject the new
+   reviewed build compatible with 011. Previous API builds may reject the new
    schema at startup. A Render rollback changes only the service
    build. For database recovery, first verify the pre-upgrade restore point on a
    separate Neon branch and account for any writes made after it.
@@ -152,17 +156,18 @@ out of Git, frontend builds and demo material.
    and repeat the public smoke test. Production rejects direct public voice.
 5. The browser derives the secure signaling URL from the existing HTTPS
    `VITE_API_URL`. Voice changes require only backend settings. Confirm `/health`
-   returns HTTP 200 and schema 9 after redeploying the API.
+   returns HTTP 200 and schema 11 after redeploying the API.
 
-### Reviewing voice reports
+### Reviewing room reports
 
 The project operator reviews reports through a read-only Neon console query.
-Check reported categories and room participation before contacting the relevant
-players through the team's agreed channel. A report records an allegation.
-Audio is never available for review. Keep report records private.
+Check channel, category and participant names before taking action. Text reports
+can be reviewed alongside the room's saved chat. Audio is never recorded. A report
+records an allegation and stays with the room even if an individual waiting seat
+leaves. Room deletion removes its chat and reports. Keep the records private.
 
 ```sql
-SELECT session_id, reporter_id, reported_id, category, created_at
+SELECT session_id, channel, reporter_name, reported_name, category, created_at
 FROM voice_reports
 ORDER BY created_at DESC;
 ```

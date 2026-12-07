@@ -108,6 +108,14 @@ export type ApiErrorCode =
   | 'INELIGIBLE_CANDIDATE'
   | 'CANDIDATE_NOT_FOUND'
   | 'MAFIA_ONLY'
+  | 'ABILITY_ROLE'
+  | 'ABILITY_USED'
+  | 'ABILITY_LOCKED'
+  | 'ABILITY_TARGET'
+  | 'ABILITY_NO_SABOTAGE'
+  | 'ABILITY_CHALLENGE_CLOSED'
+  | 'ABILITY_GAME_OVER'
+  | 'ABILITY_REQUEST_CONFLICT'
   | 'SABOTAGE_LIMIT'
   | 'INVALID_SABOTAGE'
   | 'GAME_NOT_OVER'
@@ -175,6 +183,24 @@ export interface AnswerResult {
 }
 
 export type SabotageAction = 'HIDE_CLUE' | 'REDUCE_TIME';
+export type RoleAbilityAction = 'INVESTIGATE' | 'RECOVER_CLUE' | 'RESTORE_TIME' | 'EXTEND_TIME';
+export type AbilityAvailability = 'AVAILABLE' | 'ELIMINATED' | 'FINISHED' | 'USED' | 'LOCKED_ROUND' |
+  'WRONG_PHASE' | 'NO_TARGET' | 'NO_SABOTAGE' | 'CHALLENGE_CLOSED';
+export type SystemAbilityEvent = { round: number; action: Exclude<RoleAbilityAction, 'INVESTIGATE'> };
+
+export interface AbilityReceipt {
+  action: RoleAbilityAction;
+  round: number;
+  investigation: { playerId: string; displayName: string; isMafia: boolean } | null;
+  secondsAdded: number | null;
+}
+
+export interface RoleAbilityRequest {
+  action: RoleAbilityAction;
+  round: number;
+  requestId: string;
+  targetId?: string;
+}
 export type WinReason = 'ESCAPED' | 'MAFIA_ELIMINATED' | 'MAFIA_PARITY' | 'ROUND_LIMIT';
 
 export interface GamePlayer {
@@ -199,16 +225,33 @@ export interface Solve {
 export interface ChatMessage {
   /** Increases within a room; also the cursor for fetching newer messages. */
   id: number;
-  playerId: string;
-  playerName: string;
+  playerId: string | null;
+  playerName: string | null;
+  avatarId?: AvatarId;
+  isBot?: boolean;
   text: string;
   sentAt: string;
+}
+
+export interface ChatPlayer {
+  id: string;
+  name: string;
+  avatarId?: AvatarId;
+  isBot: boolean;
+  isActive: boolean;
+}
+
+export interface ChatHistory {
+  messages: ChatMessage[];
+  players: ChatPlayer[];
+  canSend: boolean;
+  voiceEnabled: boolean;
 }
 
 /**
  * The synchronized game state, as this caller may see it (GET /game).
  * Every browser in the room gets the same phase/round/deadline/version;
- * only `me.role` and `sabotage` are private to the caller.
+ * `me.role`, private action state and the caller's ballot are seat-scoped.
  */
 export interface GameSnapshot {
   voiceEnabled?: boolean;
@@ -241,6 +284,13 @@ export interface GameSnapshot {
   } | null;
   /** Only in the Mafia player's own snapshot. */
   sabotage: { remaining: number; usedThisRound: SabotageAction | null; canAct: boolean } | null;
+  roleAbility?: {
+    remaining: number;
+    options: Partial<Record<RoleAbilityAction, AbilityAvailability>>;
+    eligibleTargetIds: string[];
+    lastUse: AbilityReceipt | null;
+  } | null;
+  systemEvents?: SystemAbilityEvent[];
   effects: { timeReduced: boolean; clueHiddenUntil: string | null };
   lastRound: { round: number; votesCast: number; abstentions?: number; eliminatedPlayerId: string | null; eliminationRound: boolean } | null;
   result: { winner: Winner; reason: WinReason } | null;
@@ -286,7 +336,7 @@ export interface GameApi {
   setMatchReady?(code: string, token: string, ready: boolean): Promise<void>;
   leaveWaitingRoom?(code: string, token: string): Promise<void>;
   voiceUrl?(code: string): string;
-  reportVoice?(code: string, token: string, playerId: string, category: VoiceReportCategory): Promise<void>;
+  reportVoice?(code: string, token: string, playerId: string, category: VoiceReportCategory, channel?: 'TEXT' | 'VOICE'): Promise<void>;
   createRoom(name: string, avatarId?: AvatarId): Promise<JoinResult>;
   joinRoom(code: string, name: string, token?: string, avatarId?: AvatarId): Promise<JoinResult>;
   getRoom(code: string, token: string): Promise<Room>;
@@ -308,10 +358,11 @@ export interface GameApi {
   /** Agree (or stop agreeing) to end this round's discussion early. */
   setDiscussionReady(code: string, token: string, round: number, ready: boolean): Promise<void>;
   /** Messages after a cursor, oldest first. `after` 0 returns the newest page. */
-  getChat(code: string, token: string, after: number): Promise<ChatMessage[]>;
+  getChat(code: string, token: string, after: number): Promise<ChatHistory>;
   /** `clientId` identifies one message, so retrying a failed send can't post it twice. */
   sendChat(code: string, token: string, clientId: string, text: string): Promise<ChatMessage>;
   sabotage(code: string, token: string, round: number, action: SabotageAction): Promise<SabotageResult>;
+  useRoleAbility?(code: string, token: string, request: RoleAbilityRequest): Promise<AbilityReceipt>;
   /** Final results with every role. Only after GAME_OVER (409 GAME_NOT_OVER before). */
   getResults(code: string, token: string): Promise<MatchResults>;
 }
