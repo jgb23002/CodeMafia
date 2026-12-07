@@ -33,8 +33,9 @@ test('a human completes a public match with three labeled bots and reopens its s
   await expectNoOverflow();
   // If the Civilian saves the extension for a later round, budget it here, too.
   await expect(page.getByTestId('winner')).toBeVisible({ timeout: 130_000 });
-  await expect(page.getByTestId('result-player')).toHaveCount(4);
-  await expect(page.getByText('Bot', { exact: true })).toHaveCount(3);
+  const resultPlayers = page.getByTestId('result-player');
+  await expect(resultPlayers).toHaveCount(4);
+  await expect(resultPlayers.getByText('Bot', { exact: true })).toHaveCount(3);
   await expect(page.getByText(/\d+ points/)).toHaveCount(4);
   await expectNoOverflow();
   const resultPath = new URL(page.url()).pathname;
@@ -46,5 +47,5 @@ test('a human completes a public match with three labeled bots and reopens its s
   await expectNoOverflow();
   await savedResult.click();
   await expect(page).toHaveURL(resultPath);
-  await expect(page.getByText('Bot', { exact: true })).toHaveCount(3);
+  await expect(resultPlayers.getByText('Bot', { exact: true })).toHaveCount(3);
 });
