@@ -35,8 +35,8 @@ remain separate identities.
 The host starts only once, with exactly four active players. The server randomly
 assigns exactly one MAFIA, DETECTIVE, HACKER and CIVILIAN. It atomically commits the
 four assignments plus SABOTAGE/round 1. The host is independent of role and can be
-Mafia. The three non-Mafia roles have identical MVP powers. Lobby and game responses
-never contain other players' roles, tokens or answers. Each member retrieves only
+Mafia. The three non-Mafia roles have distinct once-per-match abilities. Lobby and game responses
+never contain other players' full role assignments, tokens or answers. Each member retrieves only
 their own role (`/state`, `/game`). Every role is revealed to room members only at
 GAME_OVER (`/results`).
 
@@ -64,8 +64,10 @@ Reloading the page is never treated as leaving. The original seat can still reco
 again** returns players home to choose either mode.
 
 Bots appear in the roster and saved match results. The server schedules their
-actions using stored phase times and applies the existing challenge, voting,
-sabotage and scoring rules. Each bot uses its own role and the active roster.
+actions using stored phase times and applies the same challenge, voting,
+sabotage, role ability and scoring rules as for humans. Each bot uses its own
+role and the active roster. A Detective bot can favour a confirmed Mafia suspect
+only after spending its investigation and receiving that result.
 Bot timing and selected actions are stable across API restarts. Private rooms
 require four human players.
 
@@ -109,6 +111,16 @@ challenge window (never below 15 s). HIDE_CLUE masks the escape prompt for the f
 30 s of that round's CHALLENGE. Effects never carry over. While SABOTAGE is open, nobody
 else can tell whether the Mafia acted.
 
+**Private role abilities.** The Detective has one investigation per match during
+Discussion from Round 3. The result states whether the selected active member
+is the Mafia and never casts a vote. The Hacker can restore either an active
+hidden clue or only the seconds a time sabotage removed, once per match in
+Challenge. A successful override still counts as a Mafia sabotage. The Civilian
+can add 15 seconds to an active Challenge clock once per match, including in an
+unsabotaged round. Completed or expired rounds cannot be extended. Room members
+see neutral recovery and support announcements without a player ID. See the
+[role abilities guide](docs/ROLE_ABILITIES.md).
+
 **Discussion.** Each active human can press **Skip Discussion** and can change their mind.
 Voting opens when all of them are ready or the timer ends, never because of one player.
 Readiness is stored per round, so every discussion starts with nobody ready. Bots do not
@@ -143,7 +155,7 @@ Abstentions never lower the majority, which is always based on all active player
 Rounds 1–2 record suspicion votes without elimination. Rounds 3–5 eliminate one player
 only with floor(active/2)+1 votes (3 of 4, 2 of 3, 2 of 2). Ties or insufficient votes
 eliminate nobody. Individual votes are never published, only counts. Eliminated players
-stay in the room as spectators and cannot answer, vote or sabotage.
+stay in the room as spectators and cannot answer, vote or activate abilities.
 
 ## Wins and completed results
 
