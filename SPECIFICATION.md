@@ -126,23 +126,23 @@ Voting opens when all of them are ready or the timer ends, never because of one 
 Readiness is stored per round, so every discussion starts with nobody ready. Bots do not
 hold up the humans.
 
-**Text chat.** Members of a started room can read its chat in every phase and round.
-Active players can post plain text of 1–300 characters, at most five messages per ten
-seconds. Eliminated players can read but not post. Messages are stored with the match,
-appear with the next one-second poll and are never visible to another room. There are
-no system-generated messages.
+**Text chat.** Public and private rooms share one chat from the lobby to final results,
+including the private role reveal. Active players can post 1–300 plain-text characters
+up to five times per ten seconds. Eliminated players can read. Updates normally appear
+within one second, and only authenticated room members can read them. A player can
+block another seat's text and incoming audio in this tab or submit a report for review.
+Public bots post at most one neutral reminder in each of the first two Discussions.
+System messages announce successful solves and neutral sabotage, recovery, and time
+effects. The Detective’s investigation stays private.
 
-**Voice chat.** From the first round until the match ends, active human players can opt
-into audio-only WebRTC and grant microphone permission. One session continues through
-phases and rounds. A microphone check stays local and releases the microphone
-immediately. Voice starts muted. Players can mute themselves
-or individual peers, deafen all audio, report another player, and continue
-playing with voice disabled. Dropped
-connections retry automatically for a short time, and one unreachable player does not
-affect the others. Browsers release their tracks and close connections when the player
-leaves voice or the game, is eliminated, or the match ends. The signaling server admits
-active humans in the current room. With a single
-active human, the game shows that there is nobody available for voice chat.
+**Voice chat.** Active humans can opt into audio-only WebRTC while they are in either
+room, including during final results. One session carries across room screens.
+Microphone capture requires permission and starts muted. A local microphone check
+releases the microphone immediately. Players can mute individuals, deafen, block and
+report. Connection failures retry and text chat remains available. Leaving the
+room or voice closes the browser’s peer connections and releases capture.
+Elimination revokes signaling and closes audio in the app. A room needs at
+least two active humans for voice. Bots appear in text with a Bot label.
 Direct connections can disclose network addresses to peers. Relay-only TURN
 reduces this exposure. A modified peer can ignore browser-side media teardown.
 Strict server-enforced media revocation would require a media server.
