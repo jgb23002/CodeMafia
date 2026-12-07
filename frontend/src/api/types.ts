@@ -225,10 +225,27 @@ export interface Solve {
 export interface ChatMessage {
   /** Increases within a room; also the cursor for fetching newer messages. */
   id: number;
-  playerId: string;
-  playerName: string;
+  playerId: string | null;
+  playerName: string | null;
+  avatarId?: AvatarId;
+  isBot?: boolean;
   text: string;
   sentAt: string;
+}
+
+export interface ChatPlayer {
+  id: string;
+  name: string;
+  avatarId?: AvatarId;
+  isBot: boolean;
+  isActive: boolean;
+}
+
+export interface ChatHistory {
+  messages: ChatMessage[];
+  players: ChatPlayer[];
+  canSend: boolean;
+  voiceEnabled: boolean;
 }
 
 /**
@@ -319,7 +336,7 @@ export interface GameApi {
   setMatchReady?(code: string, token: string, ready: boolean): Promise<void>;
   leaveWaitingRoom?(code: string, token: string): Promise<void>;
   voiceUrl?(code: string): string;
-  reportVoice?(code: string, token: string, playerId: string, category: VoiceReportCategory): Promise<void>;
+  reportVoice?(code: string, token: string, playerId: string, category: VoiceReportCategory, channel?: 'TEXT' | 'VOICE'): Promise<void>;
   createRoom(name: string, avatarId?: AvatarId): Promise<JoinResult>;
   joinRoom(code: string, name: string, token?: string, avatarId?: AvatarId): Promise<JoinResult>;
   getRoom(code: string, token: string): Promise<Room>;
@@ -341,7 +358,7 @@ export interface GameApi {
   /** Agree (or stop agreeing) to end this round's discussion early. */
   setDiscussionReady(code: string, token: string, round: number, ready: boolean): Promise<void>;
   /** Messages after a cursor, oldest first. `after` 0 returns the newest page. */
-  getChat(code: string, token: string, after: number): Promise<ChatMessage[]>;
+  getChat(code: string, token: string, after: number): Promise<ChatHistory>;
   /** `clientId` identifies one message, so retrying a failed send can't post it twice. */
   sendChat(code: string, token: string, clientId: string, text: string): Promise<ChatMessage>;
   sabotage(code: string, token: string, round: number, action: SabotageAction): Promise<SabotageResult>;

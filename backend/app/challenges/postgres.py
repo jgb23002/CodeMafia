@@ -118,6 +118,21 @@ class PostgresChallengeTransaction(PostgresTransaction):
         ).fetchone()
         if row is None:
             raise StateConflict()
+        player = self.connection.execute(
+            "SELECT display_name FROM players WHERE session_id = %s AND id = %s",
+            (session_id, player_id),
+        ).fetchone()
+        self.add_system_chat(
+            session_id, f"{player['display_name']} successfully completed a challenge."
+        )
+
+    def add_system_chat(self, session_id: str, text: str) -> None:
+        self._require_exclusive(session_id)
+        self.connection.execute(
+            """INSERT INTO chat_messages (session_id, client_id, body)
+               VALUES (%s, gen_random_uuid(), %s)""",
+            (session_id, text),
+        )
 
     def bump_version(self, session_id: str) -> None:
         """Advance the monotonic state version so clients can discard older snapshots."""

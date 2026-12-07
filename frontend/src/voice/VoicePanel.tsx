@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useApi } from '../api/ApiProvider';
-import type { VoiceReportCategory, GameSnapshot } from '../api/types';
+import type { ChatPlayer } from '../api/types';
 import { Button } from '../components/Button';
-import { useMutation } from '../hooks/useMutation';
 import { UNSUPPORTED, captureMicrophone, permissionMessage, voiceSupported } from './useVoice';
 import type { Voice } from './useVoice';
 import type { VoicePeer } from './VoiceMesh';
@@ -92,10 +90,11 @@ function RemoteAudio({ name, stream, muted }: { name: string; stream: MediaStrea
 }
 
 function Participant({
-  name, peer, context, stream, own, muted, deafened, onMute, onReport,
+  name, peer, context, stream, own, muted, deafened, blocked, onMute, onReport, onBlock,
 }: {
   name: string; peer?: VoicePeer; context?: AudioContext; stream?: MediaStream;
-  own: boolean; muted: boolean; deafened: boolean; onMute?: () => void; onReport?: () => void;
+  own: boolean; muted: boolean; deafened: boolean; blocked: boolean;
+  onMute?: () => void; onReport?: () => void; onBlock?: () => void;
 }) {
   const input = stream ?? peer?.stream;
   const level = useAudioLevel(context, input);
@@ -117,6 +116,7 @@ function Participant({
           {muted ? `Unmute ${name}` : `Mute ${name}`}
         </Button>}
         {onReport && <Button variant="ghost" onClick={onReport}>Report {name}</Button>}
+        {onBlock && <Button variant="ghost" onClick={onBlock}>{blocked ? 'Unblock' : 'Block'} {name}</Button>}
       </span>
       {!own && peer?.stream && <RemoteAudio name={name} stream={peer.stream} muted={muted || deafened} />}
     </li>
@@ -124,21 +124,23 @@ function Participant({
 }
 
 /** Voice controls and participants. The session itself lives in useVoice, so hiding this never drops audio. */
-export function VoicePanel({ game, code, token, voice }: { game: GameSnapshot; code: string; token: string; voice: Voice }) {
-  const api = useApi();
+export function VoicePanel({ players, playerId, voice, blocked, onReport, onBlock }: {
+  players: ChatPlayer[];
+  playerId: string;
+  voice: Voice;
+  blocked: ReadonlySet<string>;
+  onBlock: (playerId: string) => void;
+  onReport?: (player: ChatPlayer) => void;
+}) {
   const { status, message, peers, muted } = voice;
   const [deafened, setDeafened] = useState(false);
   const [localMutes, setLocalMutes] = useState<string[]>([]);
-  const [reported, setReported] = useState<string | null>(null);
-  const [reportSent, setReportSent] = useState(false);
-  const [category, setCategory] = useState<VoiceReportCategory>('HARASSMENT');
-  const humans = game.players.filter((player) => player.isActive && !player.isBot);
-  const report = useMutation((id: string, reason: VoiceReportCategory) => api.reportVoice!(code, token, id, reason));
+  const humans = players.filter((player) => player.isActive && !player.isBot);
   const connectionLost = Object.values(peers).some((peer) => peer.link === 'lost');
 
   return (
     <>
-      <p className="field__hint">Optional, never recorded, and open for the whole match. Keep personal information private. Direct connections can expose network addresses to peers.</p>
+      <p className="field__hint">Voice is optional and audio is never recorded. Direct connections can expose network addresses to peers.</p>
       <p role="status">{{
         off: 'Not in voice', permission: 'Waiting for microphone permission…', connecting: 'Connecting voice…',
         reconnecting: 'Connection lost. Reconnecting voice…', connected: 'Voice connected',
@@ -174,34 +176,17 @@ export function VoicePanel({ game, code, token, voice }: { game: GameSnapshot; c
       )}
       <ul className="slots" aria-label="Voice participants">
         {humans.map((player) => {
-          const own = player.id === game.me.id;
+          const own = player.id === playerId;
+          const isBlocked = blocked.has(player.id);
           return <Participant key={player.id} name={player.name} own={own} context={voice.context}
             stream={own ? voice.microphone : undefined} peer={peers[player.id]}
-            muted={own ? muted : localMutes.includes(player.id)} deafened={deafened}
-            onMute={own ? undefined : () => setLocalMutes((previous) =>
+            muted={own ? muted : isBlocked || localMutes.includes(player.id)} deafened={deafened} blocked={isBlocked}
+            onBlock={own ? undefined : () => onBlock(player.id)}
+            onMute={own || isBlocked ? undefined : () => setLocalMutes((previous) =>
               previous.includes(player.id) ? previous.filter((id) => id !== player.id) : [...previous, player.id])}
-            onReport={own || !api.reportVoice ? undefined : () => {
-              report.reset();
-              setReportSent(false);
-              setReported(player.id);
-            }} />;
+            onReport={own || !onReport ? undefined : () => onReport(player)} />;
         })}
       </ul>
-      {reported && <form className="voice-report" onSubmit={async (event) => {
-        event.preventDefault();
-        const result = await report.run(reported, category);
-        if (result.ok) { setReported(null); setReportSent(true); }
-      }}>
-        <label htmlFor="voice-report-category">Reason for reporting {game.players.find((player) => player.id === reported)?.name}</label>
-        <select id="voice-report-category" value={category} onChange={(event) => setCategory(event.target.value as VoiceReportCategory)}>
-          <option value="HARASSMENT">Harassment</option><option value="HATE">Hate speech</option>
-          <option value="THREATS">Threats</option><option value="OTHER">Other inappropriate behavior</option>
-        </select>
-        <Button type="submit" loading={report.pending}>Send report</Button>
-        <Button variant="ghost" type="button" onClick={() => setReported(null)}>Cancel report</Button>
-        {report.error && <p role="alert" className="form-error">{report.error.message}</p>}
-      </form>}
-      {reportSent && <p role="status">Report saved for moderator review.</p>}
     </>
   );
 }

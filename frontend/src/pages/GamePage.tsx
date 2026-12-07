@@ -10,7 +10,6 @@ import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
-import { CommsDock } from '../components/game/CommsDock';
 import { PhaseTrack } from '../components/game/PhaseTrack';
 import { RoleAbilityPanel } from '../components/game/RoleAbilityPanel';
 import { useGame } from '../hooks/useGame';
@@ -103,9 +102,6 @@ export function GamePage() {
             navigate('/');
           }}
         />
-      )}
-      {game.players.some((p) => p.id !== game.me.id && !p.isBot) && (
-        <CommsDock key={`${code}-${mySeat.playerId}`} game={game} code={code} token={mySeat.playerToken} />
       )}
     </div>
   );

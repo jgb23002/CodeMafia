@@ -299,10 +299,12 @@ describe('httpApi challenges', () => {
       expect(ready.lastCall().url).toBe('http://api.test/api/sessions/AB7K9Q/discussion/ready');
       expect(JSON.parse(ready.lastCall().init.body as string)).toEqual({ round: 2, ready: true });
 
-      const wire = { message_id: 5, player_id: 'p2', display_name: 'Bob', text: 'hi', sent_at: '2026-12-03T18:00:00+00:00' };
-      const message = { id: 5, playerId: 'p2', playerName: 'Bob', text: 'hi', sentAt: wire.sent_at };
-      const history = setup(jsonResponse(200, { messages: [wire] }));
-      expect(await history.api.getChat('AB7K9Q', 't', 4)).toEqual([message]);
+      const wire = { message_id: 5, player_id: 'p2', display_name: 'Bob', text: 'hi', is_bot: false, sent_at: '2026-12-03T18:00:00+00:00' };
+      const message = { id: 5, playerId: 'p2', playerName: 'Bob', text: 'hi', isBot: false, sentAt: wire.sent_at };
+      const history = setup(jsonResponse(200, { messages: [wire], players: [], can_send: true, voice_enabled: false }));
+      expect(await history.api.getChat('AB7K9Q', 't', 4)).toEqual({
+        messages: [message], players: [], canSend: true, voiceEnabled: false,
+      });
       expect(history.lastCall().url).toBe('http://api.test/api/sessions/AB7K9Q/chat?after=4');
       const send = setup(jsonResponse(201, wire));
       expect(await send.api.sendChat('AB7K9Q', 't', 'id-1', 'hi')).toEqual(message);

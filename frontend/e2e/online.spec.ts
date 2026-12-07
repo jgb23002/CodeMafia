@@ -1,81 +1,15 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-declare global {
-  interface Window {
-    observedConnections: RTCPeerConnection[];
-    observedMicrophones: MediaStream[];
-  }
-}
-
-async function findMatch(page: Page, name: string) {
-  await page.goto('/');
-  await page.getByLabel('Your name').fill(name);
-  await page.getByRole('button', { name: 'Find a Match' }).click();
-  await expect(page.getByRole('heading', { name: 'Public matchmaking' })).toBeVisible();
-}
+import { makeVoicePages, findMatch, connectedPeers, inboundAudio } from './voice-fixture';
 
 const phase = (page: Page) => page.getByTestId('game-phase');
 
 test('public lobby replaces a canceled seat and four browsers keep real audio across phases', async ({ browser, viewport }) => {
   test.setTimeout(100_000);
-  const contexts = await Promise.all(Array.from({ length: 4 }, () => browser.newContext({
-    permissions: ['microphone'],
-    baseURL: 'http://127.0.0.1:15173',
-    viewport,
-  })));
+  const { contexts, pages: observed } = await makeVoicePages(browser, 4, viewport);
   try {
-    const [alice, bob, cara, dan] = await Promise.all(contexts.map(async (context) => {
-      await context.addInitScript(({ nativeMic }) => {
-        window.observedConnections = [];
-        window.observedMicrophones = [];
-        window.RTCPeerConnection = class extends RTCPeerConnection {
-          constructor(config?: RTCConfiguration) {
-            super(config);
-            window.observedConnections.push(this);
-          }
-        };
-        const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-        if (!nativeMic) {
-          navigator.mediaDevices.enumerateDevices = async () => [
-            { deviceId: 'main-mic', kind: 'audioinput', label: 'Main microphone', groupId: 'test', toJSON: () => ({}) },
-            { deviceId: 'backup-mic', kind: 'audioinput', label: 'Backup microphone', groupId: 'test', toJSON: () => ({}) },
-          ];
-        }
-        navigator.mediaDevices.getUserMedia = async (constraints) => {
-          if (!constraints?.audio || constraints.video !== false) throw new Error('Expected audio only');
-          if (nativeMic) {
-            const stream = await capture(constraints);
-            window.observedMicrophones.push(stream);
-            return stream;
-          }
-          // Supply a browser-generated microphone waveform. ICE, DTLS, RTP and playback remain real.
-          const tone = new AudioContext({ sinkId: { type: 'none' } } as AudioContextOptions);
-          const source = tone.createOscillator();
-          const volume = tone.createGain();
-          const destination = tone.createMediaStreamDestination();
-          volume.gain.value = 0.08;
-          source.connect(volume).connect(destination);
-          source.start();
-          await tone.resume();
-          const { stream } = destination;
-          const requested = typeof constraints.audio === 'object' && typeof constraints.audio.deviceId === 'object'
-            ? constraints.audio.deviceId.exact : undefined;
-          Object.defineProperty(stream.getAudioTracks()[0], 'getSettings', {
-            value: () => ({ deviceId: requested ?? 'main-mic' }),
-          });
-          const timer = setInterval(() => {
-            if (stream.active) return;
-            clearInterval(timer);
-            source.stop();
-            void tone.close();
-          }, 250);
-          window.observedMicrophones.push(stream);
-          return stream;
-        };
-      }, { nativeMic: process.env.PW_NATIVE_MIC === 'true' });
-      return context.newPage();
-    })) as [Page, Page, Page, Page];
+    const [alice, bob, cara, dan] = observed as [Page, Page, Page, Page];
     const pages = [alice, bob, cara, dan];
     await dan.goto('/');
     await dan.getByLabel('Your name').fill('Private host');
@@ -98,28 +32,12 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
     await expect(alice.getByText('Waiting for more players — 3/4.')).toBeVisible();
     await findMatch(dan, 'Dan returned');
     await expect(dan).toHaveURL(new RegExp(publicPath + '$'));
-    await Promise.all(pages.map((page) => page.getByRole('button', { name: ready }).click()));
-    await Promise.all(pages.map(async (page) => {
-      await expect(page.getByRole('heading', { name: 'Your role', exact: true })).toBeVisible({ timeout: 14_000 });
-      await page.getByRole('button', { name: 'Continue to game' }).click();
-      await expect(phase(page)).toHaveText('Challenges', { timeout: 15_000 });
-      await page.getByRole('button', { name: 'Voice off' }).click();
-    }));
+    await Promise.all(pages.map((page) => page.getByRole('button', { name: 'Voice Chat' }).click()));
     await alice.getByRole('button', { name: 'Test microphone' }).click();
     await expect(alice.getByText(/Microphone is available/)).toBeVisible();
     expect(await alice.evaluate(() => window.observedMicrophones.length === 1
       && !window.observedMicrophones[0]?.active && window.observedConnections.length === 0)).toBe(true);
 
-    // Both answers come from the documented development seed.
-    for (const [id, answer] of [['CM01', '12'], ['CM02', 'HELLO']]) {
-      const card = alice.locator('article', { hasText: id });
-      await card.getByRole('textbox').fill(answer!);
-      await card.getByRole('button', { name: 'Submit' }).click();
-    }
-    await Promise.all(pages.map((page) => expect(phase(page)).toHaveText('Discussion')));
-    if (viewport) {
-      expect(await alice.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width + 1);
-    }
     expect(await alice.evaluate((path) => new Promise<number>((resolve, reject) => {
       const seat = JSON.parse(sessionStorage.getItem('codemafia.seat')!);
       const wrongRoom = new WebSocket(`ws://127.0.0.1:18000/api/sessions/${path.split('/').at(-1)}/voice`);
@@ -142,26 +60,30 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
       await expect(page.getByText('Voice connected', { exact: true })).toBeVisible();
       await expect(page.getByTestId('voice-self-status')).toHaveText('Mic muted');
     }));
-    const connected = (page: Page) => page.evaluate(() =>
-      window.observedConnections.filter((pc) => pc.connectionState === 'connected').length);
-    await Promise.all(pages.map((page) => expect.poll(() => connected(page)).toBe(3)));
+    await Promise.all(pages.map((page) => expect.poll(() => connectedPeers(page)).toBe(3)));
 
     await Promise.all(pages.map((page) => page.getByRole('button', { name: 'Unmute microphone' }).click()));
-    const inboundAudio = (page: Page) => page.evaluate(async () => {
-      let audiblePeers = 0;
-      let energy = 0;
-      for (const connection of window.observedConnections) {
-        for (const stat of (await connection.getStats()).values()) {
-          if (stat.type === 'inbound-rtp' && stat.kind === 'audio' && stat.bytesReceived > 0
-              && stat.totalAudioEnergy > 0.001) {
-            audiblePeers += 1;
-            energy += stat.totalAudioEnergy;
-          }
-        }
-      }
-      return { audiblePeers, energy };
-    });
     await Promise.all(pages.map((page) => expect.poll(async () => (await inboundAudio(page)).audiblePeers).toBe(3)));
+    // Starting the game and revealing a role must preserve the lobby transport.
+    await Promise.all(pages.map((page) => page.getByRole('button', { name: ready }).click()));
+    await Promise.all(pages.map(async (page) => {
+      await expect(page.getByRole('heading', { name: 'Your role', exact: true })).toBeVisible({ timeout: 14_000 });
+      await expect(page.getByText('Voice connected', { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => window.observedMicrophones.filter((stream) => stream.active).length)).toBe(1);
+      await page.getByRole('button', { name: 'Continue to game' }).click();
+      await expect(phase(page)).toHaveText('Challenges', { timeout: 15_000 });
+      expect(await connectedPeers(page)).toBe(3);
+    }));
+    // Both answers come from the documented development seed.
+    for (const [id, answer] of [['CM01', '12'], ['CM02', 'HELLO']]) {
+      const card = alice.locator('article', { hasText: id });
+      await card.getByRole('textbox').fill(answer!);
+      await card.getByRole('button', { name: 'Submit' }).click();
+    }
+    await Promise.all(pages.map((page) => expect(phase(page)).toHaveText('Discussion')));
+    if (viewport) {
+      expect(await alice.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width + 1);
+    }
     const aliceAudio = bob.getByRole('listitem').filter({ has: bob.getByText('Alice', { exact: true }) });
     if (process.env.PW_NATIVE_MIC !== 'true') {
       await expect(alice.getByTestId('voice-self-status')).toHaveText('Speaking');
@@ -181,7 +103,7 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
     })));
     for (const [i, page] of pages.entries()) {
       await expect.poll(async () => (await iceUsers(page)).every((user, j) => user && user !== usersBefore[i]![j])).toBe(true);
-      await expect.poll(() => connected(page)).toBe(3);
+      await expect.poll(() => connectedPeers(page)).toBe(3);
       const energy = (await inboundAudio(page)).energy;
       await expect.poll(async () => (await inboundAudio(page)).energy).toBeGreaterThan(energy);
     }
@@ -199,7 +121,7 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
       await alice.getByText('Microphone settings', { exact: true }).click();
       await alice.getByLabel('Microphone input').selectOption('backup-mic');
       await expect(alice.getByLabel('Microphone input')).toHaveValue('backup-mic');
-      await expect.poll(() => connected(alice)).toBe(3);
+      await expect.poll(() => connectedPeers(alice)).toBe(3);
       await expect(alice.getByTestId('voice-self-status')).toHaveText('Mic muted');
       expect(await alice.evaluate(() => {
         const tracks = window.observedMicrophones.flatMap((stream) => stream.getAudioTracks());
@@ -217,9 +139,9 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
 
     await cara.reload();
     // A reload keeps the seat, but the microphone is never reopened without asking.
-    await cara.getByRole('button', { name: 'Voice off' }).click();
+    await cara.getByRole('button', { name: 'Voice Chat' }).click();
     await cara.getByRole('button', { name: 'Join voice' }).click();
-    await expect.poll(() => connected(cara)).toBe(3);
+    await expect.poll(() => connectedPeers(cara)).toBe(3);
     await cara.getByRole('button', { name: 'Report Alice' }).click();
     await cara.getByRole('button', { name: 'Send report' }).click();
     await expect(cara.getByText('Report saved for moderator review.')).toBeVisible();
@@ -239,7 +161,7 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
     // The same audio connections carry on into voting.
     for (const page of pages) {
       await expect(page.getByText('Voice connected', { exact: true })).toBeVisible();
-      expect(await connected(page)).toBe(3);
+      expect(await connectedPeers(page)).toBe(3);
     }
     await expect(bob.getByRole('heading', { name: 'Suspicion Voting' })).toBeVisible();
     await expect(bob.getByText(/Elimination voting begins in Round 3/)).toBeVisible();
@@ -255,7 +177,7 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
     // Leaving the game only counts once confirmed, and then releases the microphone.
     await dan.getByRole('button', { name: 'Leave game', exact: true }).click();
     await dan.keyboard.press('Escape');
-    expect(await connected(dan)).toBe(3);
+    expect(await connectedPeers(dan)).toBe(3);
     await dan.getByRole('button', { name: 'Leave game', exact: true }).click();
     await dan.getByRole('dialog').getByRole('button', { name: 'Leave Game' }).click();
     await expect(dan).toHaveURL('http://127.0.0.1:15173/');

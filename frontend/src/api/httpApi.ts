@@ -191,17 +191,26 @@ function toAbilityReceipt(w: AbilityReceiptWire): AbilityReceipt {
   };
 }
 
-interface ChatMessageWire {
-  message_id: number;
+interface ChatPlayerWire extends AvatarWire {
   player_id: string;
   display_name: string;
+  is_bot: boolean;
+  is_active: boolean;
+}
+
+interface ChatMessageWire extends AvatarWire {
+  message_id: number;
+  player_id: string | null;
+  display_name: string | null;
+  is_bot: boolean;
   text: string;
   sent_at: string;
 }
 
 function toChatMessage(w: ChatMessageWire): ChatMessage {
   if (!w || !Number.isInteger(w.message_id) || typeof w.text !== 'string') throw new ApiError('UNKNOWN');
-  return { id: w.message_id, playerId: w.player_id, playerName: w.display_name, text: w.text, sentAt: w.sent_at };
+  return { id: w.message_id, playerId: w.player_id, playerName: w.display_name,
+    ...avatar(w), isBot: w.is_bot, text: w.text, sentAt: w.sent_at };
 }
 
 interface ResultsWire {
@@ -438,9 +447,9 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       return url.href;
     },
-    async reportVoice(code, token, playerId, category) {
+    async reportVoice(code, token, playerId, category, channel = 'VOICE') {
       await request(`${seg(code)}/voice/reports`, {
-        method: 'POST', body: { player_id: playerId, category }, token,
+        method: 'POST', body: { player_id: playerId, category, channel }, token,
       });
     },
     async createRoom(name, avatarId) {
@@ -486,9 +495,18 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
       await request(`${seg(code)}/discussion/ready`, { method: 'POST', body: { round, ready }, token });
     },
     async getChat(code, token, after) {
-      const w = await request<{ messages: ChatMessageWire[] }>(`${seg(code)}/chat?after=${after}`, { method: 'GET', token });
-      if (!Array.isArray(w.messages)) throw new ApiError('UNKNOWN');
-      return w.messages.map(toChatMessage);
+      const w = await request<{ messages: ChatMessageWire[]; players: ChatPlayerWire[]; can_send: boolean; voice_enabled: boolean }>(
+        `${seg(code)}/chat?after=${after}`, { method: 'GET', token },
+      );
+      if (!Array.isArray(w.messages) || !Array.isArray(w.players)
+        || typeof w.can_send !== 'boolean' || typeof w.voice_enabled !== 'boolean') throw new ApiError('UNKNOWN');
+      return {
+        messages: w.messages.map(toChatMessage),
+        players: w.players.map((p) => ({ id: p.player_id, name: p.display_name, ...avatar(p),
+          isBot: p.is_bot, isActive: p.is_active })),
+        canSend: w.can_send,
+        voiceEnabled: w.voice_enabled,
+      };
     },
     async sendChat(code, token, clientId, text) {
       return toChatMessage(await request<ChatMessageWire>(`${seg(code)}/chat`, {

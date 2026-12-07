@@ -55,3 +55,7 @@ jobs:
         working-directory: frontend
         env:
           PW_ROLE_ABILITIES: 'true'
+      - run: npm run test:e2e
+        working-directory: frontend
+        env:
+          PW_ROOM_COMMUNICATION: 'true'

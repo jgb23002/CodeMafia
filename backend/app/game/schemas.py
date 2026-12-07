@@ -213,14 +213,27 @@ class ReadyAccepted(BaseModel):
 
 class ChatMessage(BaseModel):
     message_id: int
-    player_id: str
-    display_name: str
+    player_id: str | None
+    display_name: str | None
+    avatar_id: AvatarId | None
+    is_bot: bool
     text: str
     sent_at: str
 
 
+class ChatPlayer(BaseModel):
+    player_id: str
+    display_name: str
+    avatar_id: AvatarId
+    is_bot: bool
+    is_active: bool
+
+
 class ChatHistory(BaseModel):
     messages: list[ChatMessage]
+    players: list[ChatPlayer]
+    can_send: bool
+    voice_enabled: bool
 
 
 class SabotageAccepted(BaseModel):

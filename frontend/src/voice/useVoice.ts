@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../api/ApiProvider';
-import type { GameSnapshot } from '../api/types';
 import { VoiceMesh } from './VoiceMesh';
 import type { VoicePeer } from './VoiceMesh';
 
@@ -67,7 +66,7 @@ export interface Voice {
  * One voice session for the whole match. The microphone is requested only by `join`,
  * starts muted, and is released on leave, elimination, refusal, page exit and unmount.
  */
-export function useVoice(game: GameSnapshot, code: string, token: string): Voice {
+export function useVoice(allowed: boolean, code: string, token: string): Voice {
   const api = useApi();
   const [status, setStatus] = useState<VoiceStatus>('off');
   const [message, setMessage] = useState('');
@@ -77,9 +76,7 @@ export function useVoice(game: GameSnapshot, code: string, token: string): Voice
   const [inputId, setInputId] = useState('');
   const [switching, setSwitching] = useState(false);
   const current = useRef<VoiceSession | null>(null);
-  const offered = game.voiceEnabled !== false && Boolean(api.voiceUrl) && game.me.isActive
-    && game.phase !== 'WAITING' && game.phase !== 'GAME_OVER'
-    && game.players.some((p) => p.id !== game.me.id && p.isActive && !p.isBot);
+  const offered = allowed && Boolean(api.voiceUrl);
 
   const release = useCallback(() => {
     const session = current.current;
@@ -112,7 +109,7 @@ export function useVoice(game: GameSnapshot, code: string, token: string): Voice
   }, [stop, release]);
 
   useEffect(() => {
-    if (!offered && current.current) stop('Voice has ended for you in this match.');
+    if (!offered && current.current) stop('Voice has ended for this seat.');
   }, [offered, stop]);
 
   const refreshInputs = useCallback(async () => {

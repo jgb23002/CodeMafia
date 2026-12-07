@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 import { App } from '../App';
 import { ApiProvider } from '../api/ApiProvider';
 import { ApiError } from '../api/errors';
-import type { ChallengeBoard, GameApi, GameSnapshot, Room } from '../api/types';
+import type { ChallengeBoard, ChatHistory, GameApi, GameSnapshot, Room } from '../api/types';
 import { SessionProvider } from '../session/SessionProvider';
 import type { Seat } from '../session/SessionProvider';
 
@@ -47,7 +47,7 @@ export function fakeApi(overrides: Partial<GameApi> = {}): GameApi {
     getGame: vi.fn(overrides.getGame ?? unexpected),
     castVote: vi.fn(overrides.castVote ?? unexpected),
     setDiscussionReady: vi.fn(overrides.setDiscussionReady ?? unexpected),
-    getChat: vi.fn(overrides.getChat ?? unexpected),
+    getChat: vi.fn(overrides.getChat ?? (async () => makeChat())),
     sendChat: vi.fn(overrides.sendChat ?? unexpected),
     sabotage: vi.fn(overrides.sabotage ?? unexpected),
     getResults: vi.fn(overrides.getResults ?? unexpected),
@@ -66,6 +66,16 @@ export function deferred<T>() {
 }
 
 export const SEAT: Seat = { roomCode: 'ABC234', playerId: 'p1', playerName: 'Alice', playerToken: 'token-p1' };
+
+export function makeChat(overrides: Partial<ChatHistory> = {}): ChatHistory {
+  return {
+    messages: [],
+    players: makeRoom(4).players.map((p) => ({ ...p, isBot: Boolean(p.isBot) })),
+    canSend: true,
+    voiceEnabled: true,
+    ...overrides,
+  };
+}
 
 /** A waiting room with `count` players; p1 (Alice) is the host. */
 export function makeRoom(count: number, overrides: Partial<Room> = {}): Room {

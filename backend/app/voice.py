@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from backend.app.config import Settings
 from backend.app.database import Database
 from backend.app.sessions.postgres import PostgresRepository
-from backend.app.sessions.repository import Phase
 from backend.app.sessions.router import SessionRoute
 from backend.app.sessions.service import (
     SessionError,
@@ -83,32 +82,33 @@ Incoming = TypeAdapter(
 class Report(StrictMessage):
     player_id: PlayerId
     category: Literal["HARASSMENT", "HATE", "THREATS", "OTHER"]
+    channel: Literal["VOICE", "TEXT"] = "VOICE"
 
 
 def eligible(
     database: Database, code: str, digest: str
 ) -> tuple[str, str, set[str], str] | None:
-    """Active humans can talk from the first round until the match ends.
+    """Active humans can talk while their seat stays in the room.
 
     Reads the authoritative phase and membership without fetching any private gameplay data."""
     with database.connect() as connection:
         room = connection.execute(
-            """SELECT s.id, s.mode, caller.id AS caller_id FROM sessions s
-               JOIN players caller ON caller.session_id = s.id
-               WHERE s.room_code = %s AND caller.token_hash = %s AND caller.is_active
-               AND NOT caller.is_bot AND s.phase NOT IN ('WAITING', 'GAME_OVER')
-               FOR SHARE OF s""",
-            (code, digest),
+            "SELECT id, mode FROM sessions WHERE room_code = %s FOR SHARE",
+            (code,),
         ).fetchone()
         if room is None:
             return None
         peers = connection.execute(
-            "SELECT id FROM players WHERE session_id = %s AND is_active AND NOT is_bot",
-            (room["id"],),
+            """SELECT id, token_hash = %s AS is_caller
+               FROM players WHERE session_id = %s AND is_active AND NOT is_bot""",
+            (digest, room["id"]),
         ).fetchall()
+        caller = next((p["id"] for p in peers if p["is_caller"]), None)
+        if caller is None:
+            return None
         return (
             str(room["id"]),
-            str(room["caller_id"]),
+            str(caller),
             {str(p["id"]) for p in peers},
             room["mode"],
         )
@@ -457,20 +457,43 @@ def create_voice_router(database: Database, settings: Settings) -> APIRouter:
         digest = bearer_hash(authorization)
         validate_code(code)
         with sessions._transaction() as tx:
-            caller = sessions._authenticate(tx, digest)
             room = sessions._room(tx, code, lock="shared")
+            caller = sessions._authenticate(tx, digest)
             sessions._member(caller, room)
-            other_players = {
-                p.player_id for p in tx.list_players(room.session_id) if not p.is_bot
-            } - {caller.player_id}
-            if room.phase == Phase.WAITING or body.player_id not in other_players:
+            target_name = next(
+                (
+                    p.display_name
+                    for p in tx.list_players(room.session_id)
+                    if p.player_id == body.player_id and not p.is_bot
+                ),
+                None,
+            )
+            if target_name is None and body.channel == "TEXT":
+                author = tx.connection.execute(
+                    """SELECT sender_name FROM chat_messages
+                       WHERE session_id = %s AND player_id = %s AND NOT sender_is_bot
+                       ORDER BY id DESC LIMIT 1""",
+                    (room.session_id, body.player_id),
+                ).fetchone()
+                if author:
+                    target_name = author["sender_name"]
+            if caller.player_id == body.player_id or target_name is None:
                 raise SessionError(
                     422, "INVALID_REPORT_TARGET", "Choose another player in this match."
                 )
             tx.connection.execute(
-                """INSERT INTO voice_reports (session_id, reporter_id, reported_id, category)
-                   VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING""",
-                (room.session_id, caller.player_id, body.player_id, body.category),
+                """INSERT INTO voice_reports (session_id, reporter_id, reported_id, category,
+                                              channel, reporter_name, reported_name)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
+                (
+                    room.session_id,
+                    caller.player_id,
+                    body.player_id,
+                    body.category,
+                    body.channel,
+                    caller.display_name,
+                    target_name,
+                ),
             )
         return {"received": True}
 

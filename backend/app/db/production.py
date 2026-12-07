@@ -54,7 +54,7 @@ def verify_neon_target(database_url: str, expected_host: str) -> None:
 
 
 def _fingerprints(
-    connection, tables: tuple[str, ...], new_columns: dict[str, str]
+    connection, tables: tuple[str, ...], new_columns: dict[str, tuple[str, ...]]
 ) -> dict[str, tuple[int, str]]:
     fingerprints = {}
     for table in tables:
@@ -63,7 +63,7 @@ def _fingerprints(
         query = sql.SQL(
             "SELECT (to_jsonb(source) {})::text AS record FROM {} source ORDER BY 1"
         ).format(
-            sql.SQL("- {}").format(sql.Literal(new_columns[table]))
+            sql.SQL("- {}::text[]").format(sql.Literal(list(new_columns[table])))
             if table in new_columns
             else sql.SQL(""),
             sql.Identifier(table),
@@ -90,6 +90,10 @@ def upgrade_to_010(database: Database, puzzle_file: Path, *, expected_database: 
     return _guarded_upgrade(database, puzzle_file, expected_database, 10)
 
 
+def upgrade_to_011(database: Database, puzzle_file: Path, *, expected_database: str):
+    return _guarded_upgrade(database, puzzle_file, expected_database, 11)
+
+
 def _guarded_upgrade(
     database: Database, puzzle_file: Path, expected_database: str, target: int
 ):
@@ -99,7 +103,7 @@ def _guarded_upgrade(
             raise UpgradeRefused("Unexpected database.")
         connection.execute("SET LOCAL lock_timeout = '5s'")
         lock_migrations(connection, database.schema)
-        tables = PRESERVED + ROLE_UPGRADE_PRESERVED if target == 10 else PRESERVED
+        tables = PRESERVED + ROLE_UPGRADE_PRESERVED if target >= 10 else PRESERVED
         connection.execute(
             f"LOCK TABLE schema_migrations, {', '.join(tables)} IN ACCESS EXCLUSIVE MODE"
         )
@@ -130,13 +134,21 @@ def _guarded_upgrade(
         ]
         start = max(versions, default=0)
         if start not in range(7, target) or versions != list(range(1, start + 1)):
-            expected = {8: "007", 9: "007 or 008", 10: "007, 008 or 009"}[target]
+            expected = {
+                8: "007",
+                9: "007 or 008",
+                10: "007, 008 or 009",
+                11: "007, 008, 009 or 010",
+            }[target]
             raise UpgradeRefused(f"Expected exactly migrations 001 through {expected}.")
         if start >= 8:
             connection.execute(
                 "LOCK TABLE chat_messages, discussion_ready IN ACCESS EXCLUSIVE MODE"
             )
             tables += ("chat_messages", "discussion_ready")
+        if start >= 10:
+            connection.execute("LOCK TABLE role_ability_uses IN ACCESS EXCLUSIVE MODE")
+            tables += ("role_ability_uses",)
         puzzles = connection.execute(
             "SELECT id, kind, round, prompt, answer_key FROM challenges"
         ).fetchall()
@@ -147,9 +159,16 @@ def _guarded_upgrade(
 
         new_columns = {}
         if start < 9 <= target:
-            new_columns["players"] = "avatar_id"
-        if target == 10:
-            new_columns["sabotage_actions"] = "time_removed_seconds"
+            new_columns["players"] = ("avatar_id",)
+        if start < 10 <= target:
+            new_columns["sabotage_actions"] = ("time_removed_seconds",)
+        if target == 11:
+            new_columns["chat_messages"] = (
+                "sender_name",
+                "sender_avatar",
+                "sender_is_bot",
+            )
+            new_columns["voice_reports"] = ("channel", "reporter_name", "reported_name")
         before = _fingerprints(connection, tables, new_columns)
         if migrate_in_transaction(connection, target=target) != list(
             range(start + 1, target + 1)
