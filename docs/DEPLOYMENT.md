@@ -1,8 +1,9 @@
 # Deployment
 
-The integrated release is on `main`. Local PostgreSQL and browser verification
-are recorded in the [MVP verification guide](MVP_VERIFICATION.md). Repeat the
-required smoke tests on the public HTTPS frontend, API and hosted database.
+Deploy only a reviewed commit on `main`. See [MVP verification](MVP_VERIFICATION.md)
+for earlier local evidence and the [peer feedback report](PEER_FEEDBACK_IMPLEMENTATION.md)
+for the current release. Repeat the required smoke tests on the public HTTPS
+frontend, API and hosted database.
 
 ## Backend setup
 
@@ -23,7 +24,7 @@ required smoke tests on the public HTTPS frontend, API and hosted database.
 
 5. Start `python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port 8000`.
    Use the platform’s assigned port when applicable. Set the readiness path to
-   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 7`.
+   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 9`.
 
 Startup checks the schema version and matches the database puzzle records to the
 private file. The release loader requires that file and rejects reused
@@ -50,32 +51,54 @@ out of Git, frontend builds and demo material.
 4. Verify the final HTTPS URL, CORS, deep links and a full four-player hosted
    match. Restart the API and reopen the match from a saved seat.
 
-## Upgrade the existing Render services from schema 007 to 008
+## Upgrade the existing Render services from schema 007 or 008 to 009
 
 1. In the existing `codemafia-api` and `codemafia-web` services, turn **Auto-Deploy**
    off. Record the currently deployed commits and confirm the Neon restore window
    and a tested backup before the maintenance window. Let active games finish.
-2. Merge the reviewed release and verify the final `main` commit. Apply migration
-   008 from a clean checkout of that commit. Suspend the existing API service,
+2. After approval and merge, verify that the clean checkout matches the full `main`
+   SHA approved for deployment. Suspend the existing API service,
    confirm it is unavailable over HTTPS, and close other Neon clients to stop
    writes. In Neon's production branch **Connect** panel, record the host with
-   pooling disabled. Use the existing private file and direct TLS URI with
-   `python -m backend.app.db upgrade-production-008 --neon-host <production-direct-host>`.
-   The command checks the endpoint and migration history, requires an idle
-   database, and verifies rows and puzzle definitions before committing. It
-   names the safeguard if it refuses. Matches without activity for 15 minutes are
-   preserved and do not block it.
-   Reuse the existing private puzzle file and skip seeding for this upgrade.
-   Keep the previous API build available as a rollback reference. It expects schema
-   007 and can fail on restart once Neon reaches schema 008.
-3. No new environment variables are required. Preserve the existing database,
-   private puzzle, Python, CORS, matchmaking and voice settings. Resume `codemafia-api`, deploy the verified commit and check
-   `/health` for HTTP 200 and schema 8. Then
-   build and deploy the same commit to `codemafia-web` and test the existing URL.
+   pooling disabled. From the repository root, run this in Bash with the existing
+   private challenge file. Use the path to that file if it differs from the example.
+
+   ```bash
+   (
+     set -eu
+     read -r -p 'Approved full main SHA: ' release_sha
+     test "$(git rev-parse HEAD)" = "$release_sha"
+     test -z "$(git status --porcelain)"
+     read -r -p 'Direct Neon production hostname: ' production_host
+     read -r -s -p 'Direct Neon production URI: ' CODEMAFIA_DATABASE_URL
+     printf '\n'
+     export CODEMAFIA_DATABASE_URL CODEMAFIA_ENV=production
+     export CODEMAFIA_RELEASE_CHALLENGES_FILE="$HOME/.local/share/codemafia/production/codemafia-release-challenges.json"
+     test -r "$CODEMAFIA_RELEASE_CHALLENGES_FILE"
+     .venv/bin/python -m backend.app.db upgrade-production-009 --neon-host "$production_host"
+   )
+   ```
+
+   The upgrader validates the endpoint, schema history, existing private puzzles
+   and tracked rows in one transaction. It applies 008 and 009 from schema 007,
+   or 009 alone from schema 008. Existing seats receive the default avatar. Matches
+   without activity for 15 minutes are preserved and can remain in the database.
+   If the guard reports a different starting schema, confirm the deployed release
+   and review the prerequisite upgrade before continuing. Existing production puzzles
+   remain in place and this procedure requires no seeding.
+3. This release adds no environment variables or dependencies. Keep the existing
+   database, private puzzle, Python, CORS, matchmaking, voice and build settings.
+   Resume `codemafia-api`, deploy the approved commit and check
+   `https://codemafia-api.onrender.com/health` for HTTP 200 and
+   `{"status":"ok","database":"ok","schema_version":9}`. Then deploy the
+   same commit to `codemafia-web` and test `https://codemafia-web.onrender.com`.
+   Verify existing history and do a four-player private match and a public bot
+   match. Check avatar synchronization, chat, reconnect and final scores.
    [Render deploy controls](https://render.com/docs/deploys)
-4. If the API fails after the migration, keep the database at schema 008 and
+4. If the API fails after the migration, keep the database at schema 009 and
    diagnose the startup failure. Prefer repairing the configuration or deploying a
-   reviewed build compatible with 008. A Render rollback changes only the service
+   reviewed build compatible with 009. Previous API builds may reject the new
+   schema at startup. A Render rollback changes only the service
    build. For database recovery, first verify the pre-upgrade restore point on a
    separate Neon branch and account for any writes made after it.
    [Render rollbacks](https://render.com/docs/rollbacks)
@@ -129,7 +152,7 @@ out of Git, frontend builds and demo material.
    and repeat the public smoke test. Production rejects direct public voice.
 5. The browser derives the secure signaling URL from the existing HTTPS
    `VITE_API_URL`. Voice changes require only backend settings. Confirm `/health`
-   returns HTTP 200 and schema 8 after redeploying the API.
+   returns HTTP 200 and schema 9 after redeploying the API.
 
 ### Reviewing voice reports
 

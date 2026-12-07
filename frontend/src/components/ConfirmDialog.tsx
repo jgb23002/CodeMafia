@@ -5,6 +5,7 @@ interface ConfirmDialogProps {
   title: string;
   message: string;
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -13,7 +14,7 @@ interface ConfirmDialogProps {
  * A modal question. The native dialog keeps focus inside, makes the page behind it
  * inert, closes on Escape and gives focus back to the button that opened it.
  */
-export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Cancel', onConfirm, onCancel }: ConfirmDialogProps) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const answered = useRef(false);
@@ -54,7 +55,7 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
       <p id={`${id}-message`}>{message}</p>
       <div className="confirm-dialog__actions">
         <Button variant="ghost" onClick={() => answer(onCancel)}>
-          Cancel
+          {cancelLabel}
         </Button>
         <Button onClick={() => answer(onConfirm)}>{confirmLabel}</Button>
       </div>

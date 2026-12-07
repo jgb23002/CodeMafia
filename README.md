@@ -6,6 +6,8 @@ Create a private room and invite three players with its code, or find a public m
 
 The server controls the timeline, validates actions and persists results. Reloading keeps your seat. **Reconnect to a game** and **Match history** use the seats saved in the same browser. The results show final roles and scores. Public matchmaking, text chat and voice extend the original coursework scope.
 
+Open **How to Play** for a rules walkthrough and an optional offline practice round. The browser remembers your last-used display name, avatar and tutorial progress separately from your saved seats.
+
 ## Run locally
 
 Use Python 3.11+, Node.js 22+ and PostgreSQL 16. Run these commands from the repository root on macOS or Linux. See the [QA guide](docs/QA_CHECKLIST.md#windows-setup) for PowerShell setup.
@@ -21,7 +23,7 @@ createdb codemafia
 .venv/bin/python -m uvicorn backend.app.main:create_app --factory --reload
 ```
 
-The API listens at `http://localhost:8000`. Open `/health` to verify PostgreSQL and schema version 7, or `/docs` for OpenAPI.
+The API listens at `http://localhost:8000`. Open `/health` to verify PostgreSQL and schema version 9, or `/docs` for OpenAPI.
 
 In a second terminal, from the repository root:
 
@@ -56,6 +58,7 @@ See the [QA guide](docs/QA_CHECKLIST.md) for four-player browser and WebRTC chec
 - [Game specification](SPECIFICATION.md) and [team decisions](docs/DECISIONS.md)
 - [Architecture](docs/ARCHITECTURE.md), [API contract](API.md), and [database guide](DATABASE.md)
 - [Frontend development](frontend/README.md) and [deployment](docs/DEPLOYMENT.md)
+- [Peer feedback implementation and verification](docs/PEER_FEEDBACK_IMPLEMENTATION.md)
 - [Contributing](CONTRIBUTING.md) and [team contributions and AI use](docs/CONTRIBUTIONS_AND_AI_USE.md)
 
 **Team:** Jiya Gorasiya, Priyanshi Sitlani, Gabriella Luciani, and Michael Garcia.

@@ -59,6 +59,13 @@ test('chat, solve notifications, skipped votes and confirmed departure across fo
     expect(panel.x).toBeGreaterThanOrEqual(0);
     expect(panel.x + panel.width).toBeLessThanOrEqual(320);
     expect(panel.y).toBeGreaterThanOrEqual(0);
+    await phone.setViewportSize({ width: 568, height: 320 });
+    await expect.poll(async () => {
+      const input = await phone.getByLabel('Message the room').boundingBox();
+      return Boolean(input && input.y >= 0 && input.y + input.height <= 320);
+    }).toBe(true);
+    expect(await overflow(phone)).toBeLessThanOrEqual(1);
+    await phone.setViewportSize({ width: 320, height: 640 });
     await expect(other.pages[0]!.getByTestId('chat-message')).toHaveCount(0);
     const crossRoom = await other.pages[0]!.evaluate(async (code) => {
       const seat = JSON.parse(sessionStorage.getItem('codemafia.seat')!);
@@ -89,7 +96,7 @@ test('chat, solve notifications, skipped votes and confirmed departure across fo
       return page.getByTestId('toast').locator('p').allTextContents();
     }));
     expect(new Set(texts.map((t) => t.join('|'))).size).toBe(1);
-    expect(texts[0]!.join('\n')).toMatch(/^Challenge Solved!\n(Ben|Cleo) successfully solved Challenge CM01\.\n\+10 points earned by \1\.$/);
+    expect(texts[0]!.join('\n')).toMatch(/^Challenge Solved!\n(Ben|Cleo) successfully solved Challenge CM01\.\nObjective complete · Repair the entry terminal\n\+10 points earned by \1\.$/);
     expect(await overflow(phone)).toBeLessThanOrEqual(1);
     await ana.getByRole('button', { name: 'Dismiss notification' }).click();
     await expect(ana.getByTestId('toast')).toHaveCount(0);
@@ -134,7 +141,7 @@ test('chat, solve notifications, skipped votes and confirmed departure across fo
     await leave.focus();
     await phone.keyboard.press('Enter');
     const dialog = phone.getByRole('dialog', { name: 'Leave Game?' });
-    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Stay in Game' })).toBeFocused();
     const box = (await dialog.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(320);
@@ -145,6 +152,7 @@ test('chat, solve notifications, skipped votes and confirmed departure across fo
     await leave.click();
     await dialog.getByRole('button', { name: 'Leave Game' }).dblclick();
     await expect(phone).toHaveURL('http://127.0.0.1:15173/');
+    await expect(phone.getByLabel('Your name')).toHaveValue('Dev');
     await phone.getByRole('button', { name: 'Rejoin as Dev' }).click();
     await phone.getByRole('button', { name: 'Continue to game' }).click();
     await openChat(phone);

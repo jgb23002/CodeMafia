@@ -12,6 +12,7 @@ from backend.app.db.migrations import current_version, migrate
 from backend.app.db.production import (
     UpgradeRefused,
     upgrade_to_008,
+    upgrade_to_009,
     verify_neon_target,
 )
 from backend.app.db.seeds import seed_challenges
@@ -23,9 +24,14 @@ def main() -> int:
     migrations = commands.add_parser("migrate")
     migrations.add_argument("direction", choices=["up", "down", "status"])
     migrations.add_argument("--allow-data-loss", action="store_true")
-    upgrade = commands.add_parser("upgrade-production-008")
-    upgrade.add_argument("--neon-host", required=True)
-    commands.add_parser("seed")
+    upgrades = {
+        "upgrade-production-008": upgrade_to_008,
+        "upgrade-production-009": upgrade_to_009,
+    }
+    for command in upgrades:
+        commands.add_parser(command).add_argument("--neon-host", required=True)
+    seed = commands.add_parser("seed")
+    seed.add_argument("--development-deck", choices=["escape"])
     commands.add_parser("check")
     cleanup = commands.add_parser("cleanup")
     cleanup.add_argument("--older-than-days", type=int, required=True)
@@ -45,8 +51,16 @@ def main() -> int:
         settings = Settings.from_env()
         database = Database(settings.database_url)
         if args.command == "seed":
+            if args.development_deck:
+                with database.connect() as connection:
+                    if not connection.info.dbname.endswith("_test"):
+                        raise ValueError(
+                            "The alternate deck requires a disposable _test database."
+                        )
             count = seed_challenges(
-                database, release_file=settings.release_challenges_file
+                database,
+                release_file=settings.release_challenges_file,
+                alternate_development_deck=args.development_deck == "escape",
             )
             print(json.dumps({"inserted": count}))
         elif args.command == "check":
@@ -59,14 +73,14 @@ def main() -> int:
         elif args.command == "cleanup":
             count = cleanup_completed(database, args.older_than_days, apply=args.apply)
             print(json.dumps({"deleted" if args.apply else "eligible": count}))
-        elif args.command == "upgrade-production-008":
+        elif args.command in upgrades:
             if settings.release_challenges_file is None:
                 raise ValueError("Provide the approved private challenge file.")
             try:
                 verify_neon_target(database.url, args.neon_host)
             except ValueError as error:
                 raise UpgradeRefused(str(error)) from None
-            report = upgrade_to_008(
+            report = upgrades[args.command](
                 database,
                 settings.release_challenges_file,
                 expected_database="codemafia",

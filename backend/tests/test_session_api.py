@@ -1,5 +1,6 @@
 import hashlib
 from dataclasses import replace
+from secrets import token_urlsafe
 from uuid import UUID
 
 import pytest
@@ -15,6 +16,38 @@ def auth(player):
         else player["player_token"]
     )
     return {"Authorization": "Bearer " + token}
+
+
+def test_avatars_are_validated_and_shared_in_private_and_public_rooms(pg_client):
+    path = "/api/sessions"
+    host = pg_client.post(
+        path, json={"display_name": "Host", "avatar_id": "pulse"}
+    ).json()
+    room = f"{path}/{host['room_code']}"
+    wrong = pg_client.post(
+        f"{room}/join", json={"display_name": "Guest", "avatar_id": "MAFIA"}
+    )
+    assert wrong.status_code == 422
+    guest = pg_client.post(
+        f"{room}/join", json={"display_name": "Guest", "avatar_id": "wave"}
+    ).json()
+    lobby = pg_client.get(room, headers=auth(guest)).json()
+    assert {p["display_name"]: p["avatar_id"] for p in lobby["players"]} == {
+        "Host": "pulse",
+        "Guest": "wave",
+    }
+    assert all("role" not in p for p in lobby["players"])
+    search_token = {"Authorization": f"Bearer {token_urlsafe(32)}"}
+    result = pg_client.post(
+        f"{path}/matchmaking",
+        json={"display_name": "Searcher", "avatar_id": "beacon"},
+        headers=search_token,
+    )
+    assert result.status_code == 201
+    public = pg_client.get(
+        f"{path}/{result.json()['room_code']}/matchmaking", headers=search_token
+    ).json()
+    assert public["players"][0]["avatar_id"] == "beacon"
 
 
 def assert_error(response, status, code):
@@ -185,8 +218,10 @@ def test_lobby_allows_all_members_and_only_public_fields(client, full_room):
                 "is_host",
                 "is_active",
                 "is_bot",
+                "avatar_id",
             }
             assert participant["is_bot"] is False
+            assert participant["avatar_id"] == "orbit"
             assert participant["is_host"] == (
                 participant["player_id"] == host.player_id
             )

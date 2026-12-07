@@ -21,7 +21,9 @@ def lock_migrations(connection, schema: str) -> None:
     )
 
 
-def migrate_in_transaction(connection, *, down: bool = False) -> list[int]:
+def migrate_in_transaction(
+    connection, *, down: bool = False, target: int | None = None
+) -> list[int]:
     connection.execute(
         """CREATE TABLE IF NOT EXISTS schema_migrations (
             version integer PRIMARY KEY,
@@ -56,7 +58,7 @@ def migrate_in_transaction(connection, *, down: bool = False) -> list[int]:
             changed.append(version)
     else:
         for version, path in available.items():
-            if version not in applied:
+            if version not in applied and (target is None or version <= target):
                 connection.execute(path.read_text(), prepare=False)
                 connection.execute(
                     "INSERT INTO schema_migrations (version, checksum) VALUES (%s, %s)",

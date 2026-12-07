@@ -9,6 +9,8 @@ from typing import Literal
 from uuid import uuid4
 
 from .repository import (
+    DEFAULT_AVATAR,
+    AvatarId,
     IdentityCollision,
     Phase,
     Player,
@@ -70,9 +72,13 @@ def validate_code(code: str) -> None:
         )
 
 
-def new_player(session_id: str, name: str) -> tuple[Player, str]:
+def new_player(
+    session_id: str, name: str, avatar_id: AvatarId = DEFAULT_AVATAR
+) -> tuple[Player, str]:
     token = secrets.token_urlsafe(TOKEN_BYTES)
-    return Player(str(uuid4()), session_id, name, token_hash(token)), token
+    return Player(
+        str(uuid4()), session_id, name, token_hash(token), avatar_id=avatar_id
+    ), token
 
 
 class SessionService:
@@ -144,12 +150,16 @@ class SessionService:
             player_count=count,
         )
 
-    def create(self, display_name: str) -> Registration:
-        name = PlayerInput(display_name=display_name).display_name
+    def create(
+        self, display_name: str, avatar_id: AvatarId = DEFAULT_AVATAR
+    ) -> Registration:
+        profile = PlayerInput(display_name=display_name, avatar_id=avatar_id)
         failure_code = "ROOM_CREATION_FAILED"
         for _ in range(MAX_REGISTRATION_ATTEMPTS):
             session_id = str(uuid4())
-            host, token = new_player(session_id, name)
+            host, token = new_player(
+                session_id, profile.display_name, profile.avatar_id
+            )
             room = Room(session_id, new_room_code(), host.player_id)
             try:
                 with self._transaction() as tx:
@@ -163,11 +173,16 @@ class SessionService:
         raise SessionError(500, failure_code, "Unable to create a room. Please retry.")
 
     def join(
-        self, code: str, display_name: str, authorization: str | None = None
+        self,
+        code: str,
+        display_name: str,
+        authorization: str | None = None,
+        *,
+        avatar_id: AvatarId = DEFAULT_AVATAR,
     ) -> Registration:
         digest = bearer_hash(authorization) if authorization is not None else None
         validate_code(code)
-        name = PlayerInput(display_name=display_name).display_name
+        profile = PlayerInput(display_name=display_name, avatar_id=avatar_id)
         for _ in range(MAX_REGISTRATION_ATTEMPTS):
             try:
                 with self._transaction() as tx:
@@ -194,7 +209,9 @@ class SessionService:
                         raise SessionError(
                             409, "ROOM_FULL", "The room already has four players."
                         )
-                    player, token = new_player(room.session_id, name)
+                    player, token = new_player(
+                        room.session_id, profile.display_name, profile.avatar_id
+                    )
                     tx.add_player(player)
                     response = self._registration(room, player, token, count + 1)
                 return response
@@ -225,6 +242,7 @@ class SessionService:
                         is_host=p.player_id == room.host_player_id,
                         is_active=p.is_active,
                         is_bot=p.is_bot,
+                        avatar_id=p.avatar_id,
                     )
                     for p in players
                 ],
