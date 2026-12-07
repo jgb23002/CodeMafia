@@ -555,7 +555,7 @@ export function createMockApi(options: MockApiOptions = {}): GameApi {
       solvedCount: solvedCount(game),
       escapeTarget: ESCAPE_TARGET,
       solves: game.solved.map((id) => ({ challengeId: id, playerId: game.solvedBy?.[id] ?? '', points: SOLVE_POINTS })),
-      chatLastId: (room.chat ?? game.chat)?.at(-1)?.id ?? 0,
+      chatLastId: (room.chat ?? game.chat)?.slice(-1)[0]?.id ?? 0,
       me: { id: player.id, name: player.name, isHost: player.id === room.hostId, isActive: player.isActive, role },
       players: room.players.map((p) => ({
         id: p.id,
