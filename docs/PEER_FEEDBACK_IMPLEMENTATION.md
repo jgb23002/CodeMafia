@@ -144,4 +144,6 @@ automated browser tests, which expect the standard fixture.
 
 ## Deployment
 
-After review and merge, use the [guarded existing-service upgrade](DEPLOYMENT.md#upgrade-the-existing-render-services-from-schema-007-or-008-to-009). Migration 009 adds an avatar field with a default and checks preservation of existing data. An installation on schema 007 applies both 008 and 009. Deployment uses the existing Render services, CORS, WebSocket setup, environment variables and private puzzles. Verify the API health check before the frontend rollout and run the hosted smoke tests. Review the restore point before migration and use a schema-compatible build for any rollback.
+The peer feedback release introduced migration 009 and the avatar field. See the
+[current guarded existing-service upgrade](DEPLOYMENT.md#upgrade-the-existing-render-services)
+for pending migrations, health checks, and rollback.

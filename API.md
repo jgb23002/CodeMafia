@@ -6,7 +6,7 @@ All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
 public matchmaking and voice reports.
-`GET /health` returns `{"status":"ok","database":"ok","schema_version":9}` after an
+`GET /health` returns `{"status":"ok","database":"ok","schema_version":10}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable.
 See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
@@ -304,8 +304,8 @@ second is the intended client behaviour; the poll also records presence.
  "result":null}
 ```
 
-- `state_version` increases on every server change (phase, answer, vote, sabotage,
-  elimination, result). Clients must ignore a response older than one already shown.
+- `state_version` increases on gameplay changes. A private investigation leaves
+  the shared version alone. Clients ignore responses older than one already shown.
 - `me.role` is the caller's own role only. `players` never contains roles.
 - `voting` is present only in VOTING and contains counts plus the caller's own vote; who voted for
   whom is never returned. `votes_cast` counts completed ballots, including abstentions.
@@ -315,6 +315,11 @@ second is the intended client behaviour; the poll also records presence.
 - `chat_last_id` is the room's newest message ID. Clients fetch chat only when it grows.
 - `last_round.votes_cast` counts votes against a candidate; `abstentions` counts skipped votes.
 - `sabotage` (`remaining`, `used_this_round`, `can_act`) is present only for the Mafia.
+- `role_ability` is scoped to the caller. It carries `remaining`, action `options`
+  with eligibility codes, `eligible_target_ids` when an investigation can proceed,
+  and the caller's `last_use` receipt while active. For Mafia it is null.
+- `system_events` lists neutral public support and recovery events as
+  `{round, action}` without identities, private data, or client IDs.
 - `effects` are public once CHALLENGE starts. During SABOTAGE they are always false/null,
   so nobody can tell whether the Mafia acted.
 - `phase_deadline`/`seconds_remaining` are null at GAME_OVER; `result` holds
@@ -386,6 +391,27 @@ per round, three per match; no action is a pass. The actor is never broadcast.
 Errors: 401; 403 MAFIA_ONLY/PLAYER_ELIMINATED/NOT_ROOM_MEMBER; 404; 409 WRONG_PHASE/
 STALE_STATE/SABOTAGE_LIMIT/GAME_NOT_STARTED; 422 INVALID_REQUEST (unknown action);
 500.
+
+### Investigation, recovery, and emergency support
+
+`POST /api/sessions/{code}/role-abilities` authenticates one room seat. Supply
+`round`, `action`, and a unique UUID `request_id`. Supply a UUID
+`target_player_id` only for `INVESTIGATE`. Valid actions are `INVESTIGATE`,
+`RECOVER_CLUE`, `RESTORE_TIME`, and `EXTEND_TIME`. The game engine chooses the
+current phase, actor, active target, and amount.
+
+The private 200 receipt includes `action`, `round`, `seconds_added` for timer
+changes, and `investigation` for the Detective only. An investigation contains
+`player_id`, `display_name`, and `is_mafia`. Retries with the same UUID and
+payload return the original receipt while the actor remains active in an
+ongoing match. A changed payload with the same UUID returns
+`ABILITY_REQUEST_CONFLICT` when the requested action belongs to that role.
+
+Errors include 401 for credentials, 403 for membership, wrong role or
+elimination, 409 for stale rounds, used abilities, invalid phases, targets,
+sabotage or closed clocks, and 422 for input fields that do not match the
+contract. All responses use `Cache-Control: no-store`. No public payload
+reports an investigation.
 
 ## 10. Phase advancement — IMPLEMENTED INTERNALLY (no endpoint)
 

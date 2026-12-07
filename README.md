@@ -8,6 +8,8 @@ The server controls the timeline, validates actions and persists results. Reload
 
 Open **How to Play** for a rules walkthrough and an optional offline practice round. The browser remembers your last-used display name, avatar and tutorial progress separately from your saved seats.
 
+Each role has a private ability panel. Mafia sabotages, Detective checks one suspect, Hacker reverses one sabotage, and Civilian adds time. See the [role abilities guide](docs/ROLE_ABILITIES.md).
+
 ## Run locally
 
 Use Python 3.11+, Node.js 22+ and PostgreSQL 16. Run these commands from the repository root on macOS or Linux. See the [QA guide](docs/QA_CHECKLIST.md#windows-setup) for PowerShell setup.
@@ -23,7 +25,7 @@ createdb codemafia
 .venv/bin/python -m uvicorn backend.app.main:create_app --factory --reload
 ```
 
-The API listens at `http://localhost:8000`. Open `/health` to verify PostgreSQL and schema version 9, or `/docs` for OpenAPI.
+The API listens at `http://localhost:8000`. Open `/health` to verify PostgreSQL and schema version 10, or `/docs` for OpenAPI.
 
 In a second terminal, from the repository root:
 
