@@ -299,9 +299,10 @@ def test_migration_008_keeps_existing_votes_and_rolls_back(game):  # noqa: F811
     before = votes()
     vote(game, game.players[1], None, 1)
     say(game, game.players[0], "hello")
+    assert migrate(game.db, down=True) == [9]
     assert migrate(game.db, down=True) == [8]
     assert votes() == before
-    assert migrate(game.db) == [8]
+    assert migrate(game.db) == [8, 9]
     assert votes() == before
     assert game.snap().chat_last_id == 0
 

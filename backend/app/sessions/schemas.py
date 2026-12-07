@@ -5,12 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from .repository import Phase, Role
+from .repository import DEFAULT_AVATAR, AvatarId, Phase, Role
 
 
 class PlayerInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     display_name: str
+    avatar_id: AvatarId = DEFAULT_AVATAR
 
     @field_validator("display_name")
     @classmethod
@@ -45,6 +46,7 @@ class LobbyPlayer(BaseModel):
     is_host: bool
     is_active: bool
     is_bot: bool = False
+    avatar_id: AvatarId = DEFAULT_AVATAR
 
 
 class Lobby(BaseModel):

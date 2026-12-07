@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from backend.app.database import Database
 
 SEED_FILE = Path(__file__).resolve().parents[2] / "data" / "challenges.json"
+ESCAPE_DECK = SEED_FILE.with_name("challenges-escape.json")
 
 
 def load_challenges(path: Path = SEED_FILE) -> list[dict]:
@@ -85,10 +86,19 @@ def check_release_challenges(database: Database, path: Path) -> None:
             raise RuntimeError("Seed the approved private release set before starting.")
 
 
-def seed_challenges(database: Database, *, release_file: Path | None = None) -> int:
+def seed_challenges(
+    database: Database,
+    *,
+    release_file: Path | None = None,
+    alternate_development_deck: bool = False,
+) -> int:
+    if release_file and alternate_development_deck:
+        raise ValueError("A development deck cannot be used for a release database.")
     inserted = 0
     challenges = (
-        load_release_challenges(release_file) if release_file else load_challenges()
+        load_release_challenges(release_file)
+        if release_file
+        else load_challenges(ESCAPE_DECK if alternate_development_deck else SEED_FILE)
     )
     with database.connect() as connection:
         for challenge in challenges:

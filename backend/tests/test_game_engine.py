@@ -441,6 +441,7 @@ def test_snapshot_never_leaks_other_roles_votes_or_credentials(game):
                 "is_active",
                 "connected",
                 "is_bot",
+                "avatar_id",
             }
             and not p["is_bot"]
             for p in body["players"]

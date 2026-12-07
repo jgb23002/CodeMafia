@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import type { FormEvent, PointerEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
 import { ApiError } from '../api/errors';
 import type { JoinResult } from '../api/types';
 import { Button } from '../components/Button';
+import { Avatar } from '../components/Avatar';
 import { ExitDoor } from '../components/ExitDoor';
 import { PhaseLoop } from '../components/landing/PhaseLoop';
 import { RoleCards } from '../components/landing/RoleCards';
@@ -13,7 +14,12 @@ import { TextField } from '../components/TextField';
 import { useMutation } from '../hooks/useMutation';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { normalizeCode, normalizeName, validateCode, validateName } from '../lib/validation';
+import { AVATARS, DEFAULT_AVATAR } from '../lib/avatars';
+import type { AvatarId } from '../lib/avatars';
 import { useSession } from '../session/SessionProvider';
+import { readPreferences, savePreferences } from '../session/preferences';
+
+const AVATAR_IDS = Object.keys(AVATARS) as AvatarId[];
 
 const SEARCH_KEY = 'codemafia.matchmakingSearch';
 
@@ -34,13 +40,18 @@ export function HomePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const [name, setName] = useState('');
+  const [preferences] = useState(readPreferences);
+  const [name, setName] = useState(preferences.name);
+  const [avatarId, setAvatarId] = useState(preferences.avatarId);
+  const [tutorial, setTutorial] = useState(preferences.tutorial);
   const [code, setCode] = useState(() => normalizeCode(searchParams.get('code') ?? ''));
   const [nameError, setNameError] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
 
-  const create = useMutation((playerName: string) => api.createRoom(playerName));
-  const join = useMutation((roomCode: string, playerName: string) => api.joinRoom(roomCode, playerName));
+  const create = useMutation((playerName: string) => avatarId === DEFAULT_AVATAR
+    ? api.createRoom(playerName) : api.createRoom(playerName, avatarId));
+  const join = useMutation((roomCode: string, playerName: string) => avatarId === DEFAULT_AVATAR
+    ? api.joinRoom(roomCode, playerName) : api.joinRoom(roomCode, playerName, undefined, avatarId));
   const searchToken = useRef<string | null>(null);
   const find = useMutation((playerName: string) => {
     if (!api.findMatch) throw new ApiError('MATCHMAKING_DISABLED');
@@ -48,7 +59,7 @@ export function HomePage() {
       ?? btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     searchToken.current = token;
     saveSearchToken(token);
-    return api.findMatch(playerName, token);
+    return avatarId === DEFAULT_AVATAR ? api.findMatch(playerName, token) : api.findMatch(playerName, token, avatarId);
   });
   const pending = create.pending || join.pending || find.pending;
   const reducedMotion = usePrefersReducedMotion();
@@ -62,6 +73,7 @@ export function HomePage() {
   }
 
   function enterRoom(result: JoinResult, playerName: string, mode: 'PUBLIC' | 'PRIVATE' = 'PRIVATE') {
+    savePreferences({ name: playerName, avatarId });
     setSeat({
       roomCode: result.roomCode,
       playerId: result.playerId,
@@ -138,9 +150,17 @@ export function HomePage() {
             </h1>
           </div>
         </div>
-        <p className="hero__pitch">
-          Four players solve coding puzzles to escape, while one of them is secretly the <strong>Mafia</strong>.
-        </p>
+        <div className="hero__pitch">
+          <p>Four players solve coding puzzles to escape, while one of them is secretly the <strong>Mafia</strong>.</p>
+          <div className="sabotage-actions">
+            <Link className="button button--secondary" to="/how-to-play">How to Play</Link>
+            {tutorial === 'new' && <Button variant="ghost" onClick={() => {
+              savePreferences({ tutorial: 'skipped' });
+              setTutorial('skipped');
+            }}>Skip tutorial</Button>}
+            {tutorial === 'completed' && <span className="field__hint">Tutorial complete</span>}
+          </div>
+        </div>
 
         {/* Jiya's resume and reconnect (Week 13), unchanged. */}
         {seat && (
@@ -208,6 +228,19 @@ export function HomePage() {
               }}
               autoComplete="nickname"
             />
+
+            <fieldset className="avatar-picker">
+              <legend>Player avatar</legend>
+              <div className="avatar-picker__options">
+                {AVATAR_IDS.map((id) => (
+                  <label key={id} className="avatar-picker__option" title={AVATARS[id].label}>
+                    <input type="radio" name="avatar" className="visually-hidden" checked={avatarId === id}
+                      onChange={() => { setAvatarId(id); savePreferences({ avatarId: id }); }} />
+                    <Avatar id={id} /><span className="visually-hidden">{AVATARS[id].label}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
             <div className="entry-modes">
               <section className="entry-mode" aria-labelledby="public-game-heading">

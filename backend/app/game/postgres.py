@@ -13,7 +13,13 @@ from backend.app.challenges.postgres import PostgresChallengeTransaction
 from backend.app.database import Database
 from backend.app.matches import Winner, WinReason
 from backend.app.sabotage import SabotageAction
-from backend.app.sessions.repository import Phase, RepositoryError, StateConflict
+from backend.app.sessions.repository import (
+    DEFAULT_AVATAR,
+    AvatarId,
+    Phase,
+    RepositoryError,
+    StateConflict,
+)
 
 from .chat import HISTORY_PAGE, ChatRecord
 
@@ -36,6 +42,7 @@ class GamePlayerRecord:
     is_active: bool
     last_seen_at: datetime | None
     is_bot: bool = False
+    avatar_id: AvatarId = DEFAULT_AVATAR
 
 
 @dataclass(frozen=True)
@@ -170,7 +177,7 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
 
     def game_players(self, session_id: str) -> list[GamePlayerRecord]:
         rows = self.connection.execute(
-            """SELECT id, display_name, is_active, last_seen_at, is_bot FROM players
+            """SELECT id, display_name, is_active, last_seen_at, is_bot, avatar_id FROM players
                WHERE session_id = %s ORDER BY created_at, id""",
             (session_id,),
         )
@@ -181,6 +188,7 @@ class PostgresGameTransaction(PostgresChallengeTransaction):
                 row["is_active"],
                 _utc(row["last_seen_at"]),
                 row["is_bot"],
+                row["avatar_id"],
             )
             for row in rows
         ]

@@ -6,11 +6,29 @@ import pytest
 
 from backend.app.db.migrations import current_version, migrate
 from backend.app.db.seeds import (
+    ESCAPE_DECK,
     answer_matches,
     load_challenges,
     public_challenges,
     seed_challenges,
 )
+
+
+@pytest.mark.postgres
+def test_alternate_development_deck_keeps_private_answers_out_of_public_projection(
+    pg_database,
+):
+    expected = load_challenges(ESCAPE_DECK)
+    assert [row["id"] for row in expected] == [row["id"] for row in load_challenges()]
+    assert seed_challenges(pg_database, alternate_development_deck=True) == 10
+    assert seed_challenges(pg_database, alternate_development_deck=True) == 0
+    public = public_challenges(pg_database)
+    assert all("answer_key" not in row for row in public)
+    assert any("```python" in row["prompt"] for row in public)
+    with pytest.raises(ValueError, match="cannot be used for a release database"):
+        seed_challenges(
+            pg_database, release_file=ESCAPE_DECK, alternate_development_deck=True
+        )
 
 
 def test_ten_deterministic_challenges_have_known_answers():
@@ -26,9 +44,11 @@ def test_ten_deterministic_challenges_have_known_answers():
 
 @pytest.mark.postgres
 def test_migrations_upgrade_idempotently_and_rollback_cleanly(pg_database):
-    assert current_version(pg_database) == 8
+    assert current_version(pg_database) == 9
     assert migrate(pg_database) == []
     seed_challenges(pg_database)
+    assert migrate(pg_database, down=True) == [9]
+    assert current_version(pg_database) == 8
     assert migrate(pg_database, down=True) == [8]
     assert current_version(pg_database) == 7
     assert migrate(pg_database, down=True) == [7]
@@ -52,7 +72,7 @@ def test_migrations_upgrade_idempotently_and_rollback_cleanly(pg_database):
             ]
             is None
         )
-    assert migrate(pg_database) == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert migrate(pg_database) == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     assert seed_challenges(pg_database) == 10
 
 

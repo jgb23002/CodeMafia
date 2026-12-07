@@ -9,6 +9,8 @@ from pydantic import BaseModel
 
 from backend.app.matches import MatchRepository, Winner, WinReason
 from backend.app.sessions.repository import (
+    DEFAULT_AVATAR,
+    AvatarId,
     Phase,
     RepositoryError,
     Role,
@@ -28,6 +30,7 @@ class PlayerResult(BaseModel):
     role: Role
     score: int
     is_bot: bool = False
+    avatar_id: AvatarId = DEFAULT_AVATAR
 
 
 class ResultsResponse(BaseModel):
@@ -103,6 +106,7 @@ class ResultsService:
                     role=roles[player.player_id],
                     score=stored.scores[player.player_id],
                     is_bot=player.is_bot,
+                    avatar_id=player.avatar_id,
                 )
                 for player in players
             ],

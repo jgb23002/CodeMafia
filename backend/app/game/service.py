@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from backend.app.challenges.service import ChallengeService
 from backend.app.matches import ESCAPE_TARGET, evaluate_winner
@@ -119,12 +120,16 @@ class GameService:
 
     @staticmethod
     def _load(
-        tx: PostgresGameTransaction, code: str, digest: str
+        tx: PostgresGameTransaction,
+        code: str,
+        digest: str,
+        *,
+        lock: Literal["shared", "exclusive"] = "exclusive",
     ) -> tuple[Room, Player]:
         caller = tx.find_player_by_token_hash(digest)
         if caller is None:
             raise SessionError(401, "UNAUTHORIZED", "A valid player token is required.")
-        room = tx.get_room(code, lock="exclusive")
+        room = tx.get_room(code, lock=lock)
         if room is None:
             raise SessionError(404, "ROOM_NOT_FOUND", "Room not found.")
         if caller.session_id != room.session_id:
@@ -416,6 +421,7 @@ class GameService:
                     is_active=p.is_active,
                     connected=self._connected(p, now),
                     is_bot=p.is_bot,
+                    avatar_id=p.avatar_id,
                 )
                 for p in players
             ],
@@ -569,7 +575,7 @@ class GameService:
         digest = bearer_hash(authorization)
         validate_code(code)
         with self._transaction() as tx:
-            room, _ = self._load(tx, code, digest)
+            room, _ = self._load(tx, code, digest, lock="shared")
             messages = [
                 self._chat_message(m) for m in tx.chat_after(room.session_id, after)
             ]

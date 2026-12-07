@@ -127,6 +127,64 @@ def test_last_human_cancellation_removes_only_the_waiting_bot_room(pg_database):
         )
 
 
+@pytest.mark.parametrize("human_count", [2, 3, 4])
+def test_mixed_and_all_human_public_rooms_complete_and_store_results(
+    pg_database, human_count
+):
+    seed_challenges(pg_database)
+    waiting = public_service(pg_database)
+    humans = [find(waiting, f"Player {index}") for index in range(human_count)]
+    first = humans[0]
+    age_room(pg_database, first, 8)
+    for human in humans:
+        lobby = waiting.status(first.room_code, token(human), True)
+    assert lobby.countdown_ends_at is not None
+    with pg_database.connect() as connection:
+        connection.execute(
+            "UPDATE sessions SET matchmaking_starts_at = now() - interval '1 second' WHERE id = %s",
+            (first.session_id,),
+        )
+    assert waiting.status(first.room_code, token(first)).phase == Phase.SABOTAGE
+    now = datetime.now(UTC)
+
+    def clock():
+        return now
+
+    game = GameService(
+        PostgresGameRepository(pg_database),
+        timings=PhaseTimings(6, 20, 6, 8, 4),
+        bot_challenges=ChallengeService(
+            PostgresChallengeRepository(pg_database), clock=clock
+        ),
+        clock=clock,
+        bot_solve_probability=0.2,
+    )
+    for _ in range(150):
+        snapshot = game.snapshot(first.room_code, token(first))
+        if snapshot.phase == Phase.GAME_OVER:
+            break
+        if snapshot.phase == Phase.DISCUSSION:
+            assert snapshot.discussion.eligible_players == human_count
+            for human in humans:
+                game.discussion_ready(
+                    first.room_code, token(human), snapshot.round, True
+                )
+        if snapshot.phase == Phase.VOTING:
+            for human in humans:
+                current = game.snapshot(first.room_code, token(human))
+                if current.phase == Phase.VOTING and not current.voting.has_voted:
+                    game.vote(first.room_code, token(human), snapshot.round, None)
+        now += timedelta(seconds=2)
+
+    assert snapshot.phase == Phase.GAME_OVER
+    results = ResultsService(
+        PostgresRepository(pg_database), MatchRepository(pg_database)
+    ).results(first.room_code, token(first))
+    assert len(results.players) == 4
+    assert sum(p.is_bot for p in results.players) == 4 - human_count
+    assert results.reason in {WinReason.ROUND_LIMIT, WinReason.ESCAPED}
+
+
 def test_humans_cannot_replace_bots_after_countdown(pg_database):
     service, host = started_with_bots(pg_database)
     newcomer = find(service, "Late human")

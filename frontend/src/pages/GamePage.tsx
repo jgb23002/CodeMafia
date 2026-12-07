@@ -1,3 +1,5 @@
+import { Avatar } from '../components/Avatar';
+import { missionName } from '../lib/missions';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -93,8 +95,9 @@ export function GamePage() {
       {confirmLeave && (
         <ConfirmDialog
           title="Leave Game?"
-          message="Are you sure you want to leave the game? Leaving may affect your team and your ability to continue this match."
+          message="Your microphone and chat will disconnect. Your team can keep playing, and you can rejoin from the homepage."
           confirmLabel="Leave Game"
+          cancelLabel="Stay in Game"
           onCancel={() => setConfirmLeave(false)}
           onConfirm={() => {
             // Clearing the seat unmounts the dock, which ends voice and releases the microphone.
@@ -122,6 +125,7 @@ function GameHeader({ game }: { game: GameSnapshot }) {
           <p className="game-header__round">
             Round {game.round} of {game.finalRound}
           </p>
+          <p className="field__hint">{missionName(game.round)}</p>
           <h1 className="game-header__phase" data-testid="game-phase">
             {PHASE_NAMES[game.phase]}
           </h1>
@@ -368,7 +372,7 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
                   checked={choice === p.id}
                   onChange={() => setChoice(p.id)}
                 />
-                <span>{p.name}{p.isBot ? ' (Bot)' : ''}</span>
+                <span className="player-label"><Avatar id={p.avatarId} /><span>{p.name}{p.isBot ? ' (Bot)' : ''}</span></span>
               </label>
             ))}
           </fieldset>
@@ -437,7 +441,7 @@ function Roster({ game }: { game: GameSnapshot }) {
       <ul className="slots">
         {game.players.map((p) => (
           <li key={p.id} className={`slot slot--filled${p.isActive ? '' : ' slot--out'}`} data-testid="roster-player">
-            <span className="slot__name">{p.name}</span>
+            <span className="player-label"><Avatar id={p.avatarId} /><span className="slot__name">{p.name}</span></span>
             <span className="slot__tags">
               {p.isBot && <span className="tag">Bot</span>}
               {p.isHost && <span className="tag tag--host">Host</span>}
