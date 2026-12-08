@@ -176,8 +176,8 @@ describe('challenge-solved notification', () => {
     state.game = challenge(2, [solve('CM01', 'p3'), solve('CM02', 'p2')]);
     const toast = await screen.findByTestId('toast', {}, POLL);
     expect(toast).toHaveTextContent('Challenge Solved!');
-    expect(toast).toHaveTextContent('Bob successfully solved Challenge CM02.');
-    expect(toast).toHaveTextContent('+10 points earned by Bob.');
+    expect(toast).toHaveTextContent('Bob solved CM02 · +10 points');
+    expect(toast).toHaveTextContent('Recover the entry pass');
     expect(screen.getByText('2/10 solved · 8 to escape')).toBeVisible();
     expect(getChallenges.mock.calls.length).toBeGreaterThan(before);
 

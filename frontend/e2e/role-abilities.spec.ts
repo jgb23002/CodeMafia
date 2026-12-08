@@ -60,7 +60,7 @@ async function game(page: Page) {
 
 async function panel(page: Page) {
   const details = page.locator('.role-abilities');
-  const summary = details.locator('summary');
+  const summary = details.locator(':scope > summary');
   await expect(summary).toBeVisible();
   if (await details.getAttribute('open') === null) await summary.click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);

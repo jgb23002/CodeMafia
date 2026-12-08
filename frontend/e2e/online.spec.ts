@@ -142,6 +142,7 @@ test('public lobby replaces a canceled seat and four browsers keep real audio ac
     await cara.getByRole('button', { name: 'Voice Chat' }).click();
     await cara.getByRole('button', { name: 'Join voice' }).click();
     await expect.poll(() => connectedPeers(cara)).toBe(3);
+    await cara.locator('summary[aria-label="More options for Alice"]').click();
     await cara.getByRole('button', { name: 'Report Alice' }).click();
     await cara.getByRole('button', { name: 'Send report' }).click();
     await expect(cara.getByText('Report saved for moderator review.')).toBeVisible();

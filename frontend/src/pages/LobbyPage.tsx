@@ -1,4 +1,5 @@
 import { Avatar } from '../components/Avatar';
+import { PlayerName } from '../components/PlayerName';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -165,7 +166,7 @@ function PrivateLobby() {
           {slots.map((player, i) =>
             player ? (
               <li key={player.id} className="slot slot--filled" style={{ '--i': i } as CSSProperties}>
-                <span className="player-label"><Avatar id={player.avatarId} /><span className="slot__name">{player.name}</span></span>
+                <span className="player-label"><Avatar id={player.avatarId} /><PlayerName name={player.name} /></span>
                 <span className="slot__tags">
                   {player.id === room.hostId && <span className="tag tag--host">Host</span>}
                   {player.id === mySeat.playerId && <span className="tag tag--you">You</span>}

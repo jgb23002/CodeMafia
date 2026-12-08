@@ -30,7 +30,8 @@ export function Layout() {
           </p>
         )}
       </header>
-      <main id="main-content" ref={main} tabIndex={-1} className={isLanding ? 'app-main app-main--wide' : 'app-main'}>
+      <main id="main-content" ref={main} tabIndex={-1}
+        className={`app-main${isLanding ? ' app-main--wide' : roomMatch ? ' app-main--room' : ''}`}>
         <ToastProvider><Outlet /></ToastProvider>
       </main>
       <footer className="app-footer">CodeMafia: Escape the System · CSE 4095</footer>

@@ -7,10 +7,11 @@ import { useSession } from '../session/SessionProvider';
 export function RoomLayout() {
   const { seat } = useSession();
   const code = normalizeCode(useParams().code ?? '');
+  const roomSeat = seat?.roomCode === code ? seat : null;
 
   return (
-    <div className="room-layout">
-      {seat?.roomCode === code && <CommsDock key={seat.playerId} seat={seat} />}
+    <div className={`room-layout${roomSeat ? ' room-layout--comms' : ''}`}>
+      {roomSeat && <CommsDock key={roomSeat.playerId} seat={roomSeat} />}
       <div className="room-layout__content"><Outlet /></div>
     </div>
   );
