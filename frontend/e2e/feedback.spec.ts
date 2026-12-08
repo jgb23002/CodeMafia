@@ -96,7 +96,7 @@ test('chat, solve notifications, skipped votes and confirmed departure across fo
       return page.getByTestId('toast').locator('p').allTextContents();
     }));
     expect(new Set(texts.map((t) => t.join('|'))).size).toBe(1);
-    expect(texts[0]!.join('\n')).toMatch(/^Challenge Solved!\n(Ben|Cleo) successfully solved Challenge CM01\.\nObjective complete · Repair the entry terminal\n\+10 points earned by \1\.$/);
+    expect(texts[0]!.join('\n')).toMatch(/^Challenge Solved!\n(Ben|Cleo) solved CM01 · \+10 points\nRepair the entry terminal$/);
     expect(await overflow(phone)).toBeLessThanOrEqual(1);
     await ana.getByRole('button', { name: 'Dismiss notification' }).click();
     await expect(ana.getByTestId('toast')).toHaveCount(0);

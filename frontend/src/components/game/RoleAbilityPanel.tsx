@@ -7,15 +7,15 @@ import { ABILITY_CONTROLS, ROLE_GUIDES } from '../../lib/roleGuides';
 import { Avatar } from '../Avatar';
 import { Button } from '../Button';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { PlayerName } from '../PlayerName';
 
 type Action = RoleAbilityAction | SabotageAction;
 
-const REASONS: Record<Exclude<AbilityAvailability, 'AVAILABLE'>, string> = {
+const REASONS: Record<Exclude<AbilityAvailability, 'AVAILABLE' | 'WRONG_PHASE'>, string> = {
   ELIMINATED: 'You can watch after elimination. Abilities are unavailable.',
   FINISHED: 'The match has ended.',
   USED: 'You have used your ability for this match.',
   LOCKED_ROUND: 'Unlocks in Round 3.',
-  WRONG_PHASE: 'Available during the phase listed above.',
   NO_TARGET: 'There are no other active players to investigate.',
   NO_SABOTAGE: 'There is no eligible sabotage for this action.',
   CHALLENGE_CLOSED: 'The challenges have finished or the clock has expired.',
@@ -61,7 +61,7 @@ export function RoleAbilityPanel({ game, code, token, onChange }: {
   const actions: Action[] = role === 'MAFIA' ? ['REDUCE_TIME', 'HIDE_CLUE'] :
     role === 'DETECTIVE' ? ['INVESTIGATE'] : role === 'HACKER' ? ['RECOVER_CLUE', 'RESTORE_TIME'] : ['EXTEND_TIME'];
 
-  function restriction(action: Action): string | undefined {
+  function restriction(action: Action, needsTarget = true): string | undefined {
     if (!game.me.isActive) return REASONS.ELIMINATED;
     if (isSabotage(action)) {
       if (roundSabotage) return 'This round’s sabotage has been used.';
@@ -71,9 +71,15 @@ export function RoleAbilityPanel({ game, code, token, onChange }: {
     if (!state || !api.useRoleAbility) return 'Connect to a server that supports role abilities.';
     if (myReceipt) return REASONS.USED;
     const reason = state.options[action];
-    if (reason !== 'AVAILABLE') return reason ? REASONS[reason] : REASONS.WRONG_PHASE;
-    if (action === 'INVESTIGATE' && !target) return 'Select another active player.';
+    if (!reason || reason === 'WRONG_PHASE') {
+      return action === 'INVESTIGATE' ? 'Available during Discussion.' : 'Available during Challenges.';
+    }
+    if (reason !== 'AVAILABLE') return REASONS[reason];
+    if (action === 'INVESTIGATE' && needsTarget && !target) return 'Select another active player.';
   }
+
+  const controls = actions.map((action) => ({ action, reason: restriction(action) }));
+  const available = actions.some((action) => !restriction(action, false));
 
   async function activate(attempt: NonNullable<typeof confirmation>) {
     setConfirmation(null);
@@ -91,37 +97,38 @@ export function RoleAbilityPanel({ game, code, token, onChange }: {
 
   return (
     <details className="role-abilities" data-role={role.toLowerCase()}>
-      <summary>Private role abilities</summary>
+      <summary>
+        <span>Private role abilities</span>
+        <span className="role-abilities__status">
+          {remaining !== undefined && <span>{role === 'MAFIA' ? 'Sabotages remaining' : 'Uses remaining'} {remaining}/{role === 'MAFIA' ? 3 : 1}</span>}
+          {available && <span className="tag tag--you">Available now</span>}
+          {myReceipt?.investigation && <span className="tag tag--you">Investigation result</span>}
+        </span>
+      </summary>
       <section aria-labelledby={`${id}-heading`}>
         <h2 id={`${id}-heading`}><span aria-hidden="true" className="role-ability__icon">{info.icon}</span> {info.name} · {info.heading}</h2>
         <p className="field__hint">{info.team} · Visible only to you</p>
-        <p>{info.objective}</p>
-        <p>{info.limits}</p>
-        {remaining !== undefined && <p><strong>{role === 'MAFIA' ? 'Sabotages remaining' : 'Uses remaining'} {remaining}/{role === 'MAFIA' ? 3 : 1}</strong></p>}
         {targets.length > 0 && !myReceipt && (
           <fieldset className="role-ability__targets" disabled={act.pending}>
             <legend>Choose a player to investigate</legend>
             {targets.map((player) => (
               <label key={player.id}>
                 <input type="radio" name={`${id}-suspect`} checked={selected === player.id} onChange={() => setSelected(player.id)} />
-                <Avatar id={player.avatarId} /> <span>{player.name}{player.isBot ? ' (Bot)' : ''}</span>
+                <Avatar id={player.avatarId} /> <PlayerName name={player.name} />{player.isBot && <span className="tag">Bot</span>}
               </label>
             ))}
           </fieldset>
         )}
         <div className="role-ability__actions">
-          {actions.map((action) => {
-            const reason = restriction(action);
-            return (
-              <div key={action}>
-                <Button disabled={Boolean(reason) || act.pending} aria-describedby={reason ? `${id}-${action}` : undefined}
-                  onClick={() => setConfirmation({ action, round: game.round, targetId: action === 'INVESTIGATE' ? target?.id : undefined })}>
-                  {ABILITY_CONTROLS[action].label}
-                </Button>
-                {reason && <p id={`${id}-${action}`} className="field__hint">{reason}</p>}
-              </div>
-            );
-          })}
+          {controls.map(({ action, reason }) => (
+            <div key={action}>
+              <Button disabled={Boolean(reason) || act.pending} aria-describedby={reason ? `${id}-${action}` : undefined}
+                onClick={() => setConfirmation({ action, round: game.round, targetId: action === 'INVESTIGATE' ? target?.id : undefined })}>
+                {ABILITY_CONTROLS[action].label}
+              </Button>
+              {reason && <p id={`${id}-${action}`} className="field__hint">{reason}</p>}
+            </div>
+          ))}
         </div>
         {act.pending && <p role="status">Activating ability…</p>}
         {act.error && <p role="alert" className="form-error">{act.error.message}</p>}
@@ -137,6 +144,11 @@ export function RoleAbilityPanel({ game, code, token, onChange }: {
             ? `Ability activated. ${myReceipt.secondsAdded} seconds added to the timer in Round ${myReceipt.round}.`
             : `Hidden clue recovered in Round ${myReceipt.round}.`}</p>
         )}
+        <details className="role-abilities__guide">
+          <summary>How this role works</summary>
+          <p>{info.objective}</p>
+          <p>{info.limits}</p>
+        </details>
       </section>
       {confirmation && (
         <ConfirmDialog

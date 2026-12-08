@@ -27,10 +27,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider value={notify}>
-      {children}
       <div className="toasts" aria-live="polite" data-testid="toasts">
         {toasts.map((toast) => <ToastCard key={toast.id} toast={toast} onDismiss={dismiss} />)}
       </div>
+      {children}
     </ToastContext.Provider>
   );
 }

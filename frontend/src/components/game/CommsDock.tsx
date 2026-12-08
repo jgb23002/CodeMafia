@@ -7,6 +7,7 @@ import type { Seat } from '../../session/SessionProvider';
 import { VoicePanel } from '../../voice/VoicePanel';
 import { useVoice } from '../../voice/useVoice';
 import { Button } from '../Button';
+import { PlayerName } from '../PlayerName';
 import { ChatPanel } from './ChatPanel';
 
 type Panel = 'chat' | 'voice';
@@ -82,7 +83,7 @@ export function CommsDock({ seat }: { seat: Seat }) {
     const resize = () => {
       measure();
       const active = document.activeElement;
-      if (active instanceof HTMLInputElement && element.contains(active)) {
+      if ((active instanceof HTMLInputElement || active instanceof HTMLSelectElement) && element.contains(active)) {
         window.requestAnimationFrame(() => {
           const field = active.getBoundingClientRect();
           const top = viewport?.offsetTop ?? 0;
@@ -136,7 +137,7 @@ export function CommsDock({ seat }: { seat: Seat }) {
   }
 
   return (
-    <aside ref={dock} className="comms" data-expanded={open !== null} aria-label="Room communication" onKeyDown={(event) => {
+    <aside ref={dock} className="comms" aria-label="Room communication" onKeyDown={(event) => {
       if (event.key === 'Escape' && open) close();
     }}>
       <div className="comms__bar">
@@ -146,31 +147,39 @@ export function CommsDock({ seat }: { seat: Seat }) {
         </button>
         <button type="button" ref={toggles.voice} className="button button--secondary" aria-expanded={open === 'voice'}
           aria-controls="comms-voice" onClick={() => toggle('voice')}>Voice Chat</button>
-        {voice.status === 'connected' && (
-          <Button aria-label={voice.muted ? 'Unmute microphone' : 'Mute microphone'} variant={voice.muted ? 'secondary' : 'primary'} onClick={voice.toggleMuted}>
-            {voice.muted ? 'Mic muted' : 'Mic on'}
-          </Button>
-        )}
       </div>
+      {voice.status !== 'off' && open !== 'voice' && (
+        <div className="comms__connection">
+          <span role="status">{voice.status === 'connected' ? 'Voice connected' :
+            voice.status === 'reconnecting' ? 'Reconnecting voice…' :
+            voice.status === 'permission' ? 'Waiting for microphone…' : 'Connecting voice…'}</span>
+          {voice.status === 'connected' && (
+            <Button aria-label={voice.muted ? 'Unmute microphone' : 'Mute microphone'} variant="ghost" onClick={voice.toggleMuted}>
+              {voice.muted ? 'Mic muted' : 'Mic on'}
+            </Button>
+          )}
+        </div>
+      )}
       <section id="comms-chat" className="comms__panel comms__panel--chat" hidden={open !== 'chat'} aria-labelledby="chat-heading">
         <header className="comms__header"><h2 id="chat-heading">Text Chat</h2>
           <button type="button" className="toast__close" aria-label="Close chat" onClick={close}>×</button></header>
-        <ChatPanel playerId={playerId} chat={{ ...chat, messages }} open={open === 'chat'} />
-        {participants.size > 0 && <details className="comms__moderation">
-          <summary>Player controls</summary>
-          <ul className="slots" aria-label="Text chat player controls">
-            {[...participants].map(([id, name]) => <li className="slot slot--filled" key={id}>
-              <span className="slot__name">{name}</span>
-              <span className="slot__tags">
-                <Button variant="ghost" onClick={() => toggleBlock(id)}>{blocked.has(id) ? 'Unblock' : 'Block'} {name}</Button>
-                {!chat.ended && api.reportVoice && <Button variant="ghost" onClick={() => startReport({ id, name, channel: 'TEXT' })}>
-                  Report {name}
-                </Button>}
-              </span>
-            </li>)}
-          </ul>
-        </details>}
-        {renderReport('chat')}
+        <ChatPanel playerId={playerId} chat={{ ...chat, messages }} open={open === 'chat'}>
+          {participants.size > 0 && <details className="comms__moderation">
+            <summary>Player controls</summary>
+            <ul className="slots" aria-label="Text chat player controls">
+              {[...participants].map(([id, name]) => <li className="slot slot--filled" key={id}>
+                <PlayerName name={name} />
+                <span className="slot__tags">
+                  <Button variant="ghost" onClick={() => toggleBlock(id)}>{blocked.has(id) ? 'Unblock' : 'Block'} {name}</Button>
+                  {!chat.ended && api.reportVoice && <Button variant="ghost" onClick={() => startReport({ id, name, channel: 'TEXT' })}>
+                    Report {name}
+                  </Button>}
+                </span>
+              </li>)}
+            </ul>
+          </details>}
+          {renderReport('chat')}
+        </ChatPanel>
       </section>
       <section id="comms-voice" className="comms__panel" hidden={open !== 'voice'} aria-labelledby="voice-heading">
         <header className="comms__header"><h2 id="voice-heading">Voice Chat</h2>
