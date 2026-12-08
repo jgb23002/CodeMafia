@@ -2,6 +2,10 @@
 
 Allow 8–10 minutes plus questions. Confirm the schedule and speaking order with the team.
 
+This script was prepared for the in-class MVP presentation and is retained as a
+demonstration guide. Role abilities, chat and voice were added afterwards; see the
+[README](../README.md) for the final feature set.
+
 ## Rehearsal setup
 
 1. Use the HTTPS frontend after hosted verification. For a local rehearsal or backup, follow the [local setup](../README.md#run-locally) and run the API and Vite in separate terminals. Set `CODEMAFIA_PHASE_SECONDS=8,60,20,20,6` in the local API terminal before starting it. The order is sabotage, challenge, discussion, voting and results.

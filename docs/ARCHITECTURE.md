@@ -18,7 +18,9 @@ flowchart LR
 
 The server owns identity, roles, phase, round, deadlines, votes, sabotage and win decisions. React
 renders authorized state. PostgreSQL persists identities, assignments, challenge
-content and match records across processes. No production in-memory fallback.
+content and match records across processes. Render serves the frontend and API
+separately, and production uses Neon PostgreSQL. See the
+[deployment guide](DEPLOYMENT.md) for service boundaries and readiness checks.
 
 ## Source map
 
@@ -57,7 +59,8 @@ supports isolated fakes for tests. Real tests exercise distinct connections
 and independent Python processes. See the [database guide](../DATABASE.md) for
 locks, foreign keys, commit and retry behavior.
 
-App startup verifies a live SQL connection and migration version. Migrations
+App startup verifies a live SQL connection, schema version 11, and the
+required challenge content. Migrations
 are explicit administrative commands. Health failures and unexpected errors use
 safe envelopes; the API bounds body buffering and allows only configured origins.
 Credentials are held per seat. Room codes identify rooms. The backend loads

@@ -99,41 +99,17 @@ fresh local database before reviewing any private replacements. A live rotation
 would need stable versioned challenge IDs, consistent choices across a match,
 history compatibility and another review of relative difficulty.
 
-## Run the feature branch locally
+## Reproduce the evaluation scenarios
 
-Start local PostgreSQL 16 and use a fresh database. From the repository root, run
-the following after switching to `feature/final-peer-feedback-improvements`.
+Follow the [main local setup](../README.md#run-locally). Try **How to Play**,
+an offline practice round, and a public match with bot filling enabled. Use
+four separate browser profiles for private rooms, avatars, chat, voice,
+voting, and returning to a saved seat.
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements-dev.txt
-createdb -h 127.0.0.1 codemafia_feedback_test
-export CODEMAFIA_ENV=development CODEMAFIA_RELEASE_CHALLENGES_FILE=
-export CODEMAFIA_DATABASE_URL=postgresql://127.0.0.1:5432/codemafia_feedback_test
-export CODEMAFIA_CORS_ORIGINS=http://127.0.0.1:5173
-export CODEMAFIA_PUBLIC_MATCHMAKING_ENABLED=true CODEMAFIA_PUBLIC_BOTS_ENABLED=true
-export CODEMAFIA_VOICE_ENABLED=true CODEMAFIA_VOICE_PUBLIC_ENABLED=false
-.venv/bin/python -m backend.app.db migrate up
-.venv/bin/python -m backend.app.db seed --development-deck escape
-.venv/bin/python -m backend.app.db check
-.venv/bin/python -m uvicorn backend.app.main:create_app --factory --host 127.0.0.1 --port 8000
-```
-
-In a second terminal from the repository root, run the frontend against the
-loopback API.
-
-```sh
-cd frontend
-npm ci
-VITE_API_URL=http://127.0.0.1:8000 VITE_USE_MOCK_API=false VITE_MOCK_BOTS=false \
-  npm run dev -- --host 127.0.0.1
-```
-
-Open `http://127.0.0.1:5173`. Try How to Play, an offline practice round and a
-public match with bots. Use four separate browser profiles to test a private
-room, avatars, chat, voice, voting and returning to a saved seat. Use the standard
-`seed` command without a deck argument in a separate local database when running
-automated browser tests, which expect the standard fixture.
+The original feedback rehearsal used the alternate development deck. Follow
+the [seeding instructions](../DATABASE.md#setup-migration-and-repeatable-seeds)
+for that deck in a fresh local test database. The automated browser tests use
+the standard development fixture and the [QA commands](QA_CHECKLIST.md#a-automated-pass-playwright-real-backend--postgresql).
 
 ## Deferred options and manual verification
 

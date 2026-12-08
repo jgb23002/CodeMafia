@@ -18,11 +18,14 @@ The [API factory](src/api/index.ts) selects a [GameApi](src/api/types.ts) adapte
 
 | Variable | Example default | Behavior |
 |---|---|---|
-| `VITE_API_URL` | `http://localhost:8000` | Base URL for the [live HTTP adapter](src/api/httpApi.ts) |
+| `VITE_API_URL` | `http://127.0.0.1:8000` | Local example for the [live HTTP adapter](src/api/httpApi.ts) |
 | `VITE_USE_MOCK_API` | `false` | `true` selects the [browser-only demo](src/api/mockApi.ts) |
 | `VITE_MOCK_BOTS` | `false` | In mock mode, adds simulated players at roughly 1.5-second intervals |
 
-The live frontend origin must match the backend’s CORS configuration. The [API contract](../API.md) documents the wire format. Leaving a room clears the local seat. The real API keeps the server-side seat.
+The live frontend origin must match the backend’s CORS configuration.
+The [API contract](../API.md) documents the wire format. During a match, leaving
+clears the active tab's seat and keeps a recent seat for reconnect. Leaving
+before the start releases the waiting seat.
 
 ### Offline demo
 
