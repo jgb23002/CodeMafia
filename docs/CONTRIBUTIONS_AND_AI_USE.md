@@ -4,13 +4,17 @@ CSE 4095 — Agentic Programming. Compiled from git history, pull requests and t
 coursework evidence below. **Each member must confirm or correct their own row**
 before submission (comment on the final PR). Nothing here is claimed on someone's behalf.
 
+**Confirmation status (checked December 8, 2026):** no member has yet posted a confirmation
+or correction of their row. GitHub shows no comments from teammates on PRs #27–#37 or on
+the issues. Every row below therefore remains unconfirmed by its member.
+
 ## Contributions
 
 | Member | Main areas | Evidence |
 |---|---|---|
 | Jiya Gorasiya | Architecture, API contracts, sessions/lobby/start with transactional PostgreSQL, secret roles and rejoin (Week 12), Phase 1 consolidation and QA; final integration (Week 13): round engine, voting, sabotage wiring, synchronized `/game` state, reconnect/reload, stale-state protection, integrated game and results UI, end-to-end tests, review/fixes of teammates' code, documentation | Commits by `jgb23002`; PRs #17, #22 and the Week 13 integration PR; [Coursework verification](MVP_VERIFICATION.md#historical-coursework-verification) |
 | Priyanshi Sitlani | React/TypeScript foundation, routes, API layer and hooks; create/join lobby UI; design tokens, loading/error states, responsive QA and unit tests | Commits c287b35, f52163a, 91a25f1; PR #2 (merged), PRs #3/#4 (closed after consolidation into #17) |
-| Gabriella Luciani | PostgreSQL schema/migrations and challenge seeds (Phase 1); challenge engine with shared timer and penalties, challenge screen, and their tests (Week 12) | Commits 39c2a91, 075923a, c013bc8, 69447bd, afc2e57, 65ac629; PRs #19 and #20 |
+| Gabriella Luciani | PostgreSQL schema/migrations and challenge seeds (Phase 1); challenge engine with shared timer and penalties, challenge screen, and their tests (Week 12) | Commits 39c2a91, 075923a, c013bc8, 69447bd, afc2e57, 65ac629 in PRs #19 and #20 (on `main` as 3849c14, b53b85a, 6ad971d, 1a2cd03, b2e90e8, 60cebd7); PR #25 |
 | Michael Garcia | Backend CI workflow; FastAPI foundation and deployment notes (Phase 1); winner evaluation, durable results with timestamps, results API and sabotage validation (Week 12) | Commits ac58d0e, 04e05ad, 8e38579, 8833af6, a3e9551; PRs #1 and #18 |
 
 **Assigned but not delivered as planned:** the Week 12 round engine, voting and round UI
@@ -24,6 +28,33 @@ final vote display and rules tests in #26. Gabriella contributed challenge
 normalization and local browser QA in #25. Her later Windows setup and results
 are linked in the QA checklist. Michael's result and sabotage contributions
 are recorded in #18.
+
+**Git verification.** The commits and PRs listed for Priyanshi (Phase 1, #24, #26),
+Gabriella (Week 12, #25) and Michael (backend CI, Week 12 in #18) exist under their own
+names. Git does not show separately authored commits for Gabriella's Phase 1 schema,
+migrations and seeds, or for Michael's Phase 1 FastAPI foundation and deployment notes.
+That code entered `main` in Jiya's Phase 1 consolidation commit 0d0abb1 (PR #17). Work
+shared outside Git cannot be seen here, so Gabriella and Michael should confirm or correct
+these items in their rows.
+
+## Recorded reviews and CI
+
+Automated CI and human review are recorded separately. Passing checks do not mean a
+teammate reviewed the change.
+
+| Evidence | Who | Date | Link |
+|---|---|---|---|
+| Approving review of the Week 12 challenge engine (#19) | Jiya | Nov 20, 2026 | [PR #19](https://github.com/jgb23002/CodeMafia/pull/19) |
+| Approving review of the Week 12 challenge screen (#20) | Jiya | Nov 20, 2026 | [PR #20](https://github.com/jgb23002/CodeMafia/pull/20) |
+| Approving review of private roles and rejoin (#22) | Gabriella | Nov 24, 2026 | [PR #22](https://github.com/jgb23002/CodeMafia/pull/22) |
+| Cross-browser QA results comment (CM-14-GA-2) | Gabriella | Dec 1, 2026 | [PR #25 comment](https://github.com/jgb23002/CodeMafia/pull/25#issuecomment-7326137736) |
+| Week 13 cross-review of session, roles and game flow (CM-13-PR-3) | Priyanshi | Dec 2, 2026 | [PR #23 comment](https://github.com/jgb23002/CodeMafia/pull/23#issuecomment-7335407782) |
+
+No other PR has a recorded GitHub review. PRs #33, #34, #35 and #36 were opened and merged
+by Jiya. Backend, Frontend and Integration tests passed on each one, and none has a
+review or comment from another member. PR #37 changed only five commit messages from
+December 3 and left the code unchanged. CI passed, and GitHub marked it merged when
+`main` was updated.
 
 ## Week 11 foundation issue register
 
@@ -60,6 +91,7 @@ record the original acceptance criteria.
 | Public and private room communication ([PR #34](https://github.com/jgb23002/CodeMafia/pull/34)) | OpenAI Codex | Extended chat and WebRTC across room screens, added moderation and bot messages, and implemented migration 011 with regression coverage | Jiya defined the communication requirements and merged the PR. No GitHub review is recorded on the PR. |
 | Responsive gameplay layout ([PR #35](https://github.com/jgb23002/CodeMafia/pull/35)) | OpenAI Codex | Diagnosed layout overlap, implemented responsive gameplay and communication panels, and ran local and GitHub checks | Jiya reported the layout issues and authorized integration. |
 | Final submission preparation | OpenAI Codex, then Claude Code (Claude Opus 5.5) | Repository review, documentation consolidation, README revision, removal of an unused placeholder component, and isolated verification | Jiya requested the cleanup and retained the final review and submission decision. |
+| Cross-browser QA results comment on PR #25 (Gabriella) | Claude Code, per the comment's footer | Drafting the posted results summary | Gabriella ran the browser checks on her own computer and posted the results |
 | Pull request descriptions | Claude Code | Several PR bodies (#17–#22) were drafted with AI | Authors checked them before merging |
 | Other work (Phase 1 frontend, schema, CI, foundation) | **To be confirmed by each member** | — | Add a row if you used AI assistance |
 
