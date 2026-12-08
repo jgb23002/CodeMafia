@@ -161,11 +161,24 @@ disclosure format. This section is the team's own record.
   - PR #32;
   - the final submission PRs #36–#39.
 
-From PR #23 onward, AI coding agents wrote most of the code, tests and documentation in
-Jiya's pull requests. Jiya set the objectives and constraints and evaluated the results.
-She also decided what to integrate and release. She evaluated changes by running the
-game, reading the agents' change summaries and test reports, checking automated results,
-and inspecting specific problems. She did not review every generated line.
+AI coding agents generated and modified a substantial portion of the code, tests and
+documentation in Jiya's pull requests from PR #23 onward. Jiya directed that work. She:
+- defined the requirements and constraints for each task;
+- directed the implementation;
+- evaluated the application's behavior and identified defects;
+- gave iterative feedback;
+- evaluated the verification results;
+- coordinated integration with teammates' work;
+- made the release decisions.
+
+Verification combined several methods:
+- application walkthroughs across browsers;
+- targeted inspection of the code behind specific defects and changes;
+- automated and regression testing;
+- dependency security audits;
+- production health checks.
+
+It did not include a manual line-by-line review of every generated change.
 
 ### Development cycle
 
