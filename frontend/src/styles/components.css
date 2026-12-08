@@ -211,6 +211,7 @@
 
 .challenge-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
 
@@ -312,16 +313,12 @@
 
 .challenge-list {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: var(--space-4);
 }
 
-@media (min-width: 48rem) {
-  .challenge-list {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
 .challenge-card {
+  container: challenge-card / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -382,38 +379,48 @@
 .challenge-card__prompt {
   margin: 0;
   line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
 }
 
-.challenge-card__prompt--code {
+.challenge-snippet {
+  min-width: 0;
   padding: var(--space-3);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
 }
 
 .challenge-card__form {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
-@media (max-width: 24rem) {
+@container challenge-card (min-width: 22rem) {
   .challenge-card__form {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }
 
 .challenge-card__input {
-  flex: 1;
   min-width: 0;
+  font-size: 1rem;
   font-family: var(--font-mono);
 }
 
 .history-match {
-  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.history-match .button {
+  min-width: 0;
+  padding-inline: var(--space-3);
 }
 
 .history-match p {
@@ -471,7 +478,12 @@
 
 .game {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
+}
+
+.game > .button {
+  justify-self: start;
 }
 
 .game-header {
@@ -492,6 +504,10 @@
   gap: var(--space-3);
 }
 
+.game-header .challenge-timer {
+  flex: none;
+}
+
 .game-header__round {
   margin: 0;
   color: var(--color-text-muted);
@@ -506,6 +522,7 @@
 .game-header__progress {
   display: flex;
   flex: 1 1 12rem;
+  min-width: 0;
   align-items: center;
   gap: var(--space-3);
   margin: 0;
@@ -536,6 +553,7 @@
 
 .phase-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -559,6 +577,7 @@
   gap: var(--space-2);
   margin: 0;
   padding: 0;
+  min-width: 0;
   border: 0;
 }
 

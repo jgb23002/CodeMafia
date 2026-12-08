@@ -1,4 +1,5 @@
 import { Avatar } from '../components/Avatar';
+import { PlayerName } from '../components/PlayerName';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
@@ -105,7 +106,7 @@ export function ResultPage() {
       <ul className="slots">
         {results.players.map((p) => (
           <li key={p.id} className="slot slot--filled" data-testid="result-player">
-            <span className="player-label"><Avatar id={p.avatarId} /><span className="slot__name">{nameOf(p.id)}</span></span>
+            <span className="player-label"><Avatar id={p.avatarId} /><PlayerName name={nameOf(p.id)} /></span>
             <span className="slot__tags">
               {p.isBot && <span className="tag">Bot</span>}
               <span className={`tag${p.role === 'MAFIA' ? ' tag--mafia' : ''}`}>{ROLE_NAMES[p.role]}</span>
