@@ -65,7 +65,7 @@ these items in their rows.
 ## Work beyond the original plan
 
 After the MVP (PR #23, merged December 1), Jiya authored and merged the following pull
-requests. The [AI-use table](#ai-use) records the AI assistance for each.
+requests. The [AI-use records](#ai-use-records) records the AI assistance for each.
 
 | Stage | PRs | Verified changes |
 |---|---|---|
@@ -108,7 +108,7 @@ No other PR has a recorded GitHub review. Jiya merged every PR from #17 onward, 
 teammates' PRs, as integration lead. Her own PRs #23 and #27–#38 have no approval from
 another member, an exception to the team's review policy. Backend, Frontend and
 Integration tests passed on PRs #33–#38. That is automated verification, not human review.
-PR #37 changed only five commit messages from December 3 and left the code unchanged.
+PR #37 removed the Claude Code co-author lines from five PR #32 commit messages and left the code unchanged. That AI use remains disclosed under [AI-use records](#ai-use-records).
 GitHub marked it merged when `main` was updated.
 
 ## Week 11 foundation issue register
@@ -133,26 +133,106 @@ record the original acceptance criteria.
 | [#15 — Frontend and backend CI with environments](https://github.com/jgb23002/CodeMafia/issues/15) | Michael Garcia / @MEG22019 | Backend/frontend/integration workflows, pinned backend and npm lockfile, env examples | All three workflows passed on implementation commit 0d0abb1 |
 | [#16 — Verified deployment path and blockers](https://github.com/jgb23002/CodeMafia/issues/16) | Michael Garcia / @MEG22019 | Verified local path, deployment checklist and explicit public-host blockers | No public preview claimed |
 
-## AI use
+## AI-assisted development
+
+### Course expectations
+
+The CSE 4095 syllabus encourages AI use for planning, code and test generation,
+debugging, documentation and review. Students remain responsible for:
+- understanding the problem;
+- evaluating and testing generated work;
+- correcting errors;
+- understanding the major architectural decisions;
+- protecting credentials;
+- explaining the submitted work.
+
+AI output is to be treated as a proposal to evaluate. The syllabus does not prescribe a
+disclosure format. This section is the team's own record.
+
+### Tools
+
+- **ChatGPT.** The team proposal listed it for brainstorming and planning. Jiya reports
+  using it. Its conversations are not stored with the project.
+- **OpenAI Codex** (VS Code agent). Session records tie it to PRs #27–#31 and #33–#35 and
+  to the start of the final cleanup.
+- **Claude Code.** `Co-Authored-By` lines on commits and session records tie it to:
+  - Gabriella's Week 12 work;
+  - Jiya's Week 12–13 integration;
+  - PR #32;
+  - the final submission PRs #36–#39.
+
+From PR #23 onward, AI coding agents wrote most of the code, tests and documentation in
+Jiya's pull requests. Jiya set the objectives and constraints and evaluated the results.
+She also decided what to integrate and release. She evaluated changes by running the
+game, reading the agents' change summaries and test reports, checking automated results,
+and inspecting specific problems. She did not review every generated line.
+
+### Development cycle
+
+1. **Objectives and acceptance criteria.** The proposal, [specification](../SPECIFICATION.md),
+   [API contract](../API.md) and the tracker's 12 MVP criteria set the targets. After the
+   presentation, Jiya chose which of the 34 peer evaluations to act on in PRs #32–#33.
+2. **Analysis and planning.** Agents worked from the specification, API, database and
+   deployment documents and proposed an approach before larger changes. Those documents
+   were updated in the same PRs, so they stayed accurate context for later sessions.
+3. **Implementation within constraints.** Tasks stated fixed limits:
+   - the server owns roles, answers, votes and winners;
+   - no answer keys reach the client;
+   - migrations are additive and guarded;
+   - private challenge content and credentials stay out of Git;
+   - production Render and Neon are left unchanged unless separately authorized.
+4. **Evaluation.** Jiya played the game in several browsers, often reported defects with
+   screenshots, and compared the results with the requirements. For example, she reported
+   the overlapping gameplay and communication panels that led to #35.
+5. **Automated verification.** Changes were checked with the backend, frontend and browser
+   suites. Branch protection required the three GitHub checks to pass before merge (see
+   below).
+6. **Iteration.** Failures and feedback went back to the agent as targeted tasks. Examples:
+   - voice changed from Discussion-only to match-long after peer feedback (#32);
+   - the gameplay layout was reworked after visual review (#35);
+   - an intermittent layout test was diagnosed as a measurement race and fixed in the
+     test, not the product (#36).
+7. **Integration and release.** Jiya merged each PR and chose when to apply production
+   migrations. She kept Render auto-deploy off during upgrades (#30).
+
+This cycle follows the course's *Think → Specify → Build → Verify → Deploy → Reflect*
+workflow. Specifications served as agent context, and human judgment decided what was
+correct enough to ship.
+
+### Verification evidence
+
+The [final release verification](MVP_VERIFICATION.md#final-submission-release) recorded
+748 automated tests passing: 483 backend, 249 frontend and 16 Playwright. It also
+recorded:
+- type checking, Ruff linting and formatting;
+- the production build with its answer-leak check;
+- migrations 001–011, including rollback and upgrade;
+- `pip-audit` and `npm audit` with no known vulnerabilities;
+- documentation links, GitHub CI and live production health.
+
+These checks were the main evidence that AI-generated changes were correct and fitted
+together. They are not a substitute for a teammate's code review. Real microphones and
+voice across separate networks were not covered.
+
+### AI-use records
 
 | Where | Tool | How it was used | Human responsibility |
 |---|---|---|---|
 | Week 12 challenge engine, challenge screen and tests (Gabriella) | Claude (Claude Code), recorded as `Co-Authored-By` on commits 39c2a91…65ac629 | Code and test generation from the team's API contract | Gabriella reviewed, ran and submitted the work in PRs #19/#20 |
 | Week 12 merges and the escape-reason fix (Jiya) | Claude (Claude Code), commits 5191907, b31f840, 96f8b33 | Conflict resolution and a small fix | Jiya reviewed and merged |
-| Week 13 final integration (Jiya) | Claude Code (Claude Opus 5.5), commits 1c5b85f, 30eb604, 2b15855 and the documentation commit | Round engine, `/game` sync, voting, sabotage wiring, reconnect, stale-state protection, game/result UI, tests, review notes, docs | Jiya directed the scope, approved building the missing engine pieces, and must review the diff and run the demo |
-| Post-presentation peer feedback (Jiya) | Claude Code (Claude Opus 5.5), branch `feature/post-presentation-feedback` | Room chat, whole-match voice, Skip Discussion, Skip Vote, solve notifications, leave confirmation, migration 008, tests and docs | Jiya directed the scope and must review the diff and run the hosted checks |
+| Week 13 final integration (Jiya, [PR #23](https://github.com/jgb23002/CodeMafia/pull/23)) | Claude Code (Claude Opus 5.5), commits 1c5b85f, 30eb604, 2b15855 and the documentation commit | Round engine, `/game` sync, voting, sabotage wiring, reconnect, stale-state protection, game/result UI, tests, review notes, docs | Jiya directed the scope, approved building the missing engine pieces and merged #23. Priyanshi's cross-review found two bugs, which she fixed in #26. |
+| Release hardening and cleanup ([#27](https://github.com/jgb23002/CodeMafia/pull/27), [#28](https://github.com/jgb23002/CodeMafia/pull/28)) | OpenAI Codex, Dec 1–2 session records | Scoring and saved history, clue protection and private production seeds, accessibility, dependency update, documentation consolidation, tests | Jiya set the release requirements and merged after CI |
+| Public matchmaking and voice ([#29](https://github.com/jgb23002/CodeMafia/pull/29)) | OpenAI Codex, Dec 3 session record on the PR branch | Matchmaking and countdown, migration 006, WebRTC voice, tests, upgrade documentation | Jiya defined the online modes and coordinated the Render upgrade |
+| Bots, voice configuration and production tooling ([#30](https://github.com/jgb23002/CodeMafia/pull/30)); homepage heading fix ([#31](https://github.com/jgb23002/CodeMafia/pull/31)) | OpenAI Codex, Dec 3 session record | Bot filling (migration 007), STUN and Turnix voice setup, guarded production upgrade, audited lockfile, heading regression fix | Jiya set the release scope, kept auto-deploy off during the upgrade, and merged after CI |
+| Post-presentation peer feedback (Jiya, [PR #32](https://github.com/jgb23002/CodeMafia/pull/32)) | Claude Code (Claude Opus 5.5) | Room chat, whole-match voice, Skip Discussion, Skip Vote, solve notifications, leave confirmation, migration 008, tests and docs | Jiya chose the feedback items and merged. PR #37 later removed the co-author lines from five of these commit messages on `main`. The original commits remain in PR #32. |
 | Final peer feedback release ([PR #33](https://github.com/jgb23002/CodeMafia/pull/33)) | OpenAI Codex | Helped implement onboarding, practice, avatars, remembered names, challenge objectives, chat and voice recovery, migration 009, tests and release documentation | Jiya directed the scope and merged the PR. No GitHub review is recorded on the PR. |
 | Unique role abilities ([PR #34](https://github.com/jgb23002/CodeMafia/pull/34)) | OpenAI Codex | Implemented role rules, persistence, timer integration, frontend panels and practice, bot behaviour, tests and deployment documentation | Jiya defined the gameplay requirements and merged the PR. No GitHub review is recorded on the PR. |
 | Public and private room communication ([PR #34](https://github.com/jgb23002/CodeMafia/pull/34)) | OpenAI Codex | Extended chat and WebRTC across room screens, added moderation and bot messages, and implemented migration 011 with regression coverage | Jiya defined the communication requirements and merged the PR. No GitHub review is recorded on the PR. |
 | Responsive gameplay layout ([PR #35](https://github.com/jgb23002/CodeMafia/pull/35)) | OpenAI Codex | Diagnosed layout overlap, implemented responsive gameplay and communication panels, and ran local and GitHub checks | Jiya reported the layout issues and authorized integration. |
-| Final submission preparation | OpenAI Codex, then Claude Code (Claude Opus 5.5) | Repository review, documentation consolidation, README revision, removal of an unused placeholder component, and isolated verification | Jiya requested the cleanup and retained the final review and submission decision. |
+| Final submission preparation (#36–#39) | OpenAI Codex, then Claude Code (Claude Opus 5.5) | Repository review and cleanup, README and screenshots, browser and security verification, layout-test fix, contribution and evidence records, and this disclosure | Jiya requested each step, set the restrictions and approved each merge |
 | Cross-browser QA results comment on PR #25 (Gabriella) | Claude Code, per the comment's footer | Drafting the posted results summary | Gabriella ran the browser checks on her own computer and posted the results |
 | Pull request descriptions | Claude Code | Several PR bodies (#17–#22) were drafted with AI | Authors checked them before merging |
 | Other work (Phase 1 frontend, schema, CI, foundation) | **To be confirmed by each member** | — | Add a row if you used AI assistance |
 
-Codex assisted with release-branch scoring, saved-seat history, cleanup, privacy
-fixes, dependency updates, testing and documentation. PR #27 merged the release.
-Codex also assisted in consolidating the documentation and checking existing tests
-on the repository-cleanup branch. Individual coursework confirmation remains open.
-Historical references identify original PRs and pre-rewrite commits. Keep private
-release answers, tokens and database credentials out of prompts, commits and logs.
+Historical references identify original PRs and pre-rewrite commits. Private release
+answers, tokens and database credentials are kept out of prompts, commits and logs.
