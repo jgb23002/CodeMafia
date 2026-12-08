@@ -1,11 +1,16 @@
 # Deployment
 
 Deploy only a reviewed commit on `main`. See [MVP verification](MVP_VERIFICATION.md)
-for earlier local evidence and the [peer feedback report](PEER_FEEDBACK_IMPLEMENTATION.md)
-for the current release. Repeat the required smoke tests on the public HTTPS
-frontend, API and hosted database.
+for release evidence and the [peer feedback report](PEER_FEEDBACK_IMPLEMENTATION.md)
+for evaluation findings. The [Render static site](https://codemafia-web.onrender.com)
+uses the [Render API](https://codemafia-api.onrender.com/health) backed by Neon
+PostgreSQL. This guide covers hosting and upgrades. For development use the
+[README](../README.md#run-locally) and a local database.
 
 ## Backend setup
+
+Use this procedure when provisioning a new database. For an existing database
+that needs a migration, use the [guarded upgrade below](#upgrade-the-existing-render-services).
 
 1. Use the reviewed release, Python 3.11+ and PostgreSQL 16. Install
    `backend/requirements.txt` from the repository root.
@@ -52,6 +57,12 @@ out of Git, frontend builds and demo material.
    match. Restart the API and reopen the match from a saved seat.
 
 ## Upgrade the existing Render services
+
+For a frontend-only release, check that the hosted API is healthy and serves
+the same contract. Deploy the reviewed commit to `codemafia-web` and keep the
+existing API and database running. Documentation-only changes need no application deploy.
+
+The steps below apply when the deployed API requires the schema 11 upgrade.
 
 1. In the existing `codemafia-api` and `codemafia-web` services, turn **Auto-Deploy**
    off. Record the currently deployed commits and confirm the Neon restore window
@@ -128,12 +139,12 @@ out of Git, frontend builds and demo material.
    helps discover addresses. Microphone capture requires consent on HTTPS or localhost.
    [Google WebRTC validator](https://developers.home.google.com/tools/webrtc-validator)
    [Browser microphone requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia)
-3. For a later public voice pilot, Turnix's free plan lists 10 GB of relay
-   traffic per month, with no card and no paid overage. Confirm the free plan,
-   then set the API token in Render's backend as `CODEMAFIA_VOICE_TURNIX_TOKEN`.
+3. For a public voice pilot, confirm the provider's current traffic allowance
+   and overage terms. To use Turnix, set the API token in Render's backend
+   as `CODEMAFIA_VOICE_TURNIX_TOKEN`.
    Eligible relay-only participants receive 30-minute ICE credentials, enough for a full match. When
    the provider rejects requests at its quota, gameplay continues and public
-   voice stays unavailable. This project requires no Cloudflare account.
+   voice stays unavailable.
    [Turnix pricing](https://turnix.io/#pricing)
    [Turnix limits](https://turnix.io/docs/concepts/usage-limits)
    [Turnix ICE credentials](https://turnix.io/docs/api-reference/credentials)

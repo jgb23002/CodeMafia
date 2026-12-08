@@ -3,10 +3,12 @@
 Owner: Gabriella. Purpose: cross-browser QA of the challenge phase plus the challenge/reload test.
 Record failures and retests in the [issue log](#issue-log).
 
-> **Deployed URL:** none exists yet (deployment is CM-14-MI-1). Until it does, this pass runs on
-> a local build. When a public URL exists, repeat sections B and C there and record the URL below.
->
-> Gabriella Luciani reported this local Windows 11 pass on `931bc03`, 2026-12-01, using the real backend and PostgreSQL 16. [Setup correction](https://github.com/jgb23002/CodeMafia/commit/926b19bbcaaba2f684b45b9a7bab87c1a328b3fc) · [Browser results](https://github.com/jgb23002/CodeMafia/commit/b99332fa76a5092d1db2a9b4e710b25d3fa42585)
+The [deployed site](https://codemafia-web.onrender.com) and [public API health](https://codemafia-api.onrender.com/health)
+are available for hosted smoke checks. Use a disposable local database for
+the development-answer walkthrough and the API restart test.
+
+> Historical evidence. Gabriella Luciani reported the local Windows 11 results below on
+> `931bc03`, 2026-12-01, using the real backend and PostgreSQL 16. [Setup correction](https://github.com/jgb23002/CodeMafia/commit/926b19bbcaaba2f684b45b9a7bab87c1a328b3fc) · [Browser results](https://github.com/jgb23002/CodeMafia/commit/b99332fa76a5092d1db2a9b4e710b25d3fa42585)
 
 ## A. Automated pass (Playwright, real backend + PostgreSQL)
 
@@ -16,7 +18,8 @@ database. Use the local URL for that database. Playwright creates rooms on
 ports 18000 (API) and 15173 (frontend).
 
 ```sh
-export CODEMAFIA_DATABASE_URL=postgresql://localhost:5432/codemafia_test
+export CODEMAFIA_ENV=development
+export CODEMAFIA_DATABASE_URL=postgresql://127.0.0.1:5432/codemafia_test
 .venv/bin/python -m backend.app.db migrate up
 .venv/bin/python -m backend.app.db seed
 cd frontend
@@ -87,18 +90,22 @@ before the demo. Everything else is logged and can wait.
 ## Windows setup
 
 1. **Get the code**, then open the repository root in PowerShell and select the reviewed release.
-2. **Database:** in pgAdmin create a database `codemafia_qa`. Then:
-   `$env:CODEMAFIA_DATABASE_URL="postgresql://postgres:<your password>@localhost:5432/codemafia_qa"`
+2. **Database** Create a disposable local database named `codemafia_qa_test` in pgAdmin.
+   Set `$env:CODEMAFIA_ENV = 'development'` and set `$env:CODEMAFIA_DATABASE_URL`
+   to its local connection URI. Copy the [backend example](../.env.example) if
+   you prefer to use an ignored root `.env` file for API startup.
 3. **Backend:** `python -m venv .venv`, `.venv\Scripts\Activate.ps1`,
-   `pip install -r backend\requirements.txt`, then
+   `python -m pip install -r backend\requirements-dev.txt`, then
    `python -m backend.app.db migrate up` and `python -m backend.app.db seed`.
 4. **Frontend:** install Node 22 LTS if `node --version` fails, then `cd frontend`, `npm ci`,
-   `npx playwright install chromium`. For the automated pass also set
+   `Copy-Item .env.example .env`, and `npx playwright install chromium`. For the automated pass also set
+   `$env:CODEMAFIA_DATABASE_URL` in that PowerShell window along with
    `$env:CODEMAFIA_PYTHON = (Resolve-Path '..\.venv\Scripts\python.exe').Path`.
    Resolve it in `frontend` so Playwright can start Python from the repository root.
-5. **Manual pass:** backend in one window:
+5. **Manual pass** Start the backend in one window with
    `$env:CODEMAFIA_PHASE_SECONDS="8,60,20,20,6"; python -m uvicorn backend.app.main:create_app --factory`
-   and frontend in another: `cd frontend; npm run dev`, then open http://localhost:5173.
+   and in another window run `cd frontend` and `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`.
+   Open [the local frontend](http://127.0.0.1:5173).
 
 If PowerShell blocks the npm script shim, use `npm.cmd` and `npx.cmd`.
 
@@ -119,14 +126,15 @@ Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desync
 
 ## Public matchmaking and voice
 
-With the local PostgreSQL test database migrated and development fixtures seeded,
-run the existing browser suite, the Chromium media scenario and the solo public
-match from `frontend/`.
+With the database and Python environment from the [automated pass](#a-automated-pass-playwright-real-backend--postgresql),
+run the browser suites from `frontend/`. Run one suite at a time because each
+uses the same local ports.
 
 ```sh
 npm run test:e2e
 PW_REAL_MEDIA=true npm run test:e2e
 PW_PUBLIC_BOTS=true npm run test:e2e
+PW_ROLE_ABILITIES=true npm run test:e2e
 PW_ROOM_COMMUNICATION=true npm run test:e2e
 ```
 
@@ -135,9 +143,10 @@ waveform into the microphone interface and checks inbound WebRTC audio statistic
 Set `PW_NATIVE_MIC=true` alongside `PW_REAL_MEDIA=true` to use Chromium's built-in
 synthetic capture device where the local browser supports it.
 
-The standard suite checks private-room layout at 320, 360, 390, 768, 1024,
-1440 and 1920 px. Check the same controls with browser zoom at 125%, 150% and
-200%. The solo scenario completes a match, confirms that bots are ready and
+The [gameplay layout scenario](../frontend/e2e/room-layout.spec.ts) covers 11
+widths from 320 to 2560 px at 100%, 125%, and 150% CSS zoom. Check native
+browser zoom, physical mobile keyboards, and microphones during manual QA.
+The solo scenario completes a match, confirms that bots are ready and
 stay out of voice, and reopens its scored results from history.
 
 For hosted verification, use four separate browsers on at least two networks,

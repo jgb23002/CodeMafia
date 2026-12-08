@@ -2,6 +2,10 @@
 
 ## Integrated release
 
+This section records the original release gate. Its counts and limitations apply
+to that revision. See the [current project overview](../README.md) and
+[QA checklist](QA_CHECKLIST.md) for the final application.
+
 [PR #27](https://github.com/jgb23002/CodeMafia/pull/27) merged at `66963e2`. All
 three checks passed on the merged commit:
 [Backend](https://github.com/jgb23002/CodeMafia/actions/runs/46926491175),
@@ -79,7 +83,7 @@ Check each winner's 100-point bonus and every first solver's 10 points per
 challenge. Confirm that a seat from another room cannot read the result.
 Hosted and teammate manual checks remain open.
 
-## Known limits (accepted for MVP)
+## Known limits recorded for the original MVP
 
 Single application server and its UTC clock. Ingress rate limits and a retention
 policy remain deployment decisions. Discussion uses an external channel. Saved-seat

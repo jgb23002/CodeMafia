@@ -184,8 +184,9 @@ or token rotation. Public waiting seats expire as described above. Active and co
 - **Reload** keeps the tab's seat (sessionStorage) and resumes the current phase without
   registering again.
 - **Closed tab / crash.** The browser also remembers up to four recent seats
-  (localStorage). The home page offers "Rejoin as …", an explicit choice that never
-  registers a new player. Leaving a room clears the saved seat for that room.
+  (localStorage). The home page offers "Rejoin as …", which reuses the existing
+  seat. **Leave game** clears the active tab's seat and retains it for reconnect.
+  Leaving the waiting room instead cancels that seat.
 - **Disconnects** never pause timers or remove seats. The roster shows players who have
   not polled for 10 s as "Reconnecting…". Their missing actions are passes/abstentions.
 - **Outdated state cannot win.** Every action carries the round the client is showing.
@@ -195,9 +196,10 @@ or token rotation. Public waiting seats expire as described above. Active and co
 
 ## Frontend, errors and security
 
-The React UI renders server state. It never assigns roles, checks answers, counts votes,
-advances phases or declares winners. Credentials travel only in Authorization headers
-and are never put in URLs. Names render as plain text. Mock mode
+The live React UI renders server state. The API assigns roles, checks answers,
+counts votes, advances phases, and declares winners. HTTP credentials travel in
+Authorization headers. Voice uses the authenticated first frame described in
+the [signaling contract](API.md#online-matchmaking-and-voice). Names render as plain text. Mock mode
 (`VITE_USE_MOCK_API=true`) mirrors the server engine for offline demos; its data is
 client-visible and is not a security boundary.
 
@@ -212,6 +214,7 @@ public hosting, rate limits, token expiry, backups and TLS.
 
 Automated evidence covers unit and real-PostgreSQL backend tests (engine timeline,
 catch-up, concurrency, voting, sabotage, every win reason, privacy), frontend unit tests,
-and three four-browser Playwright scenarios. See [MVP_VERIFICATION.md](docs/MVP_VERIFICATION.md).
-The release merged in [PR #27](https://github.com/jgb23002/CodeMafia/pull/27).
-Hosted verification and coursework sign-off are tracked separately.
+and the [Playwright suites](docs/QA_CHECKLIST.md#a-automated-pass-playwright-real-backend--postgresql).
+See [release evidence](docs/MVP_VERIFICATION.md) for the original MVP and later changes.
+The [deployment guide](docs/DEPLOYMENT.md) and [decision record](docs/DECISIONS.md#required-agreement-record)
+track hosted checks and coursework sign-off.

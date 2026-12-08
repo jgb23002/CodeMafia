@@ -10,7 +10,7 @@
 
 ## Evidence and review checklist
 
-1. Follow the [local verification steps](README.md#checks) and run the relevant [browser checks](docs/QA_CHECKLIST.md) against a disposable database.
+1. Follow the [local verification steps](README.md#testing) and run the relevant [browser checks](docs/QA_CHECKLIST.md) against a disposable database.
 2. Report exact test results and distinguish mocks from real PostgreSQL. Record skips, unresolved issues and the head commit associated with the evidence.
 3. Review authorization, errors, migrations, dependency changes and integration boundaries. Document a release or rollback plan when a change affects deployment.
 4. Scan the diff with `git diff --check`. Stage the intended files and keep credentials, private puzzle content, browser artifacts and caches out of Git.
