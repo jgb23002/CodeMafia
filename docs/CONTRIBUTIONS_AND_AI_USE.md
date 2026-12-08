@@ -22,7 +22,7 @@ updated, so completion is verified from Git and pull requests instead.
 |---|---|---|
 | Jiya | Rules and contracts, sessions, GitHub setup (CM-11-JI); secret roles, role UI and tests (CM-12-JI); integration, reconnect and cross-review of Michael (CM-13-JI); release, demo and documentation (CM-14-JI) | All planned areas, in PRs #17, #22, #23, #27, #28 and #36 |
 | Priyanshi | Frontend foundation, lobby UI and UI tests (CM-11-PR); round engine, voting and round UI (CM-12-PR); round integration, rules tests and cross-review of Jiya (CM-13-PR); UX polish, regression and demo (CM-14-PR) | Week 11 in PR #2; round and voting UI with rules tests in #24; final-vote display and 4→3→2 tests in #26; cross-review comment on #23. She reported in #24 that she built her own engine, which the team replaced with Jiya's. |
-| Gabriella | Schema and migrations, challenge seeds and data tests (CM-11-GA); challenge engine, UI and tests (CM-12-GA); challenge integration, edge-case tests and cross-review of Priyanshi (CM-13-GA); challenge polish, QA and demo walkthrough (CM-14-GA) | Week 12 in PRs #19 and #20. Week 14 challenge polish, answer-rule change, local cross-browser QA and demo walkthrough in #25, which reached `main` through c6a6bba with Gabriella as co-author. Week 11 items: see the Git verification note. |
+| Gabriella | Schema and migrations, challenge seeds and data tests (CM-11-GA); challenge engine, UI and tests (CM-12-GA); challenge integration, edge-case tests and cross-review of Priyanshi (CM-13-GA); challenge polish, QA and demo walkthrough (CM-14-GA) | Week 12 in PRs #19 and #20. Week 14 challenge polish, answer-rule change, local cross-browser QA and demo walkthrough in #25, which reached `main` through c6a6bba with Gabriella as co-author. Challenge section update (multiple-choice/number formats, shared-tries setting, challenge deck) in #41. Week 11 items (schema and migrations, ten challenges with seed, data tests) completed on Dec 2, 2026 in [gel22008/Agentics_Final_Proj_Redo](https://github.com/gel22008/Agentics_Final_Proj_Redo) (commit 29874a8), after the Week 11 due date was moved earlier with less than 48 hours' notice; see also the Git verification note. |
 | Michael | FastAPI foundation, CI and environments, deployment path (CM-11-MI); sabotage engine, results and sabotage UI (CM-12-MI); sabotage integration, full-match E2E and cross-review of Gabriella (CM-13-MI); production deployment, reliability and DEPLOYMENT.md (CM-14-MI) | Backend CI in PR #1. Winner evaluation, result timestamps, results API and sabotage validation in #18. Git shows no commits from him for the Week 13–14 tasks. |
 
 The planned MVP acceptance criteria were met by the integrated release, as recorded in
@@ -90,7 +90,7 @@ on every PR. Branch protection on `main` currently requires zero approvals.
 |---|---|
 | Jiya → Michael (CM-13-JI-3) | No formal review. Jiya resolved conflicts and fixed the escape reason on #18 before merging it ([comment](https://github.com/jgb23002/CodeMafia/pull/18#issuecomment-7050891489)). |
 | Priyanshi → Jiya (CM-13-PR-3) | Review comment with findings on #23. Not a formal approval. |
-| Gabriella → Priyanshi (CM-13-GA-3) | Not recorded |
+| Gabriella → Priyanshi (CM-13-GA-3) | Review of #24 and #26 ([comment](https://github.com/jgb23002/CodeMafia/pull/26#issuecomment-7530092771), Dec 8, 2026), linked from #24 |
 | Michael → Gabriella (CM-13-MI-3) | Not recorded |
 
 Automated CI and human review are recorded separately. Passing checks do not mean a
