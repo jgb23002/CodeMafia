@@ -44,7 +44,9 @@ def bearer(registration):
 def deck_repository() -> FakeChallengeRepository:
     repository = FakeChallengeRepository()
     repository.challenges = {
-        cid: ChallengeRecord(cid, row["kind"], row["round"], row["prompt"], row["answer_key"])
+        cid: ChallengeRecord(
+            cid, row["kind"], row["round"], row["prompt"], row["answer_key"]
+        )
         for cid, row in DECK.items()
     }
     return repository
@@ -54,7 +56,8 @@ def start_game(repository):
     sessions = SessionService(repository)
     host = sessions.create("Jiya")
     players = [host] + [
-        sessions.join(host.room_code, name) for name in ("Priyanshi", "Gabriella", "Michael")
+        sessions.join(host.room_code, name)
+        for name in ("Priyanshi", "Gabriella", "Michael")
     ]
     sessions.start(host.room_code, bearer(host))
     repository.set_phase(host.room_code, Phase.CHALLENGE, 1)
@@ -89,10 +92,16 @@ def card(board, cid):
 
 
 def test_the_challenge_deck_matches_the_development_ids_rounds_and_kinds():
-    development = {row["id"]: (row["round"], row["kind"]) for row in load_challenges(SEED_FILE)}
-    assert {cid: (row["round"], row["kind"]) for cid, row in DECK.items()} == development
+    development = {
+        row["id"]: (row["round"], row["kind"]) for row in load_challenges(SEED_FILE)
+    }
+    assert {
+        cid: (row["round"], row["kind"]) for cid, row in DECK.items()
+    } == development
     for deck in (SEED_FILE, ESCAPE_DECK, CHALLENGE_DECK):
-        assert len(load_challenges(deck)) == 10  # every deck still passes the team's checks
+        assert (
+            len(load_challenges(deck)) == 10
+        )  # every deck still passes the team's checks
     for row in DECK.values():
         key = row["answer_key"]
         assert key["answer_type"] in ("NUMBER", "CHOICE")
@@ -104,9 +113,17 @@ def test_the_challenge_deck_matches_the_development_ids_rounds_and_kinds():
 @pytest.mark.parametrize(
     "answer_key",
     [
-        {"accepted": ["E"], "answer_type": "CHOICE", "options": [{"id": "A", "text": "x"}]},
+        {
+            "accepted": ["E"],
+            "answer_type": "CHOICE",
+            "options": [{"id": "A", "text": "x"}],
+        },
         {"accepted": ["six"], "answer_type": "NUMBER"},
-        {"accepted": ["A"], "answer_type": "TEXT", "options": [{"id": "A", "text": "x"}]},
+        {
+            "accepted": ["A"],
+            "answer_type": "TEXT",
+            "options": [{"id": "A", "text": "x"}],
+        },
         {"accepted": ["1"], "answer_type": "DECIMAL"},
         {"accepted": ["1"], "secret_notes": "not allowed"},
     ],
@@ -134,14 +151,18 @@ def test_board_shows_display_fields_but_never_the_answer_while_open(repository, 
     assert "accepted" not in str(board)
 
 
-def test_solving_reveals_the_explanation_and_answer_for_that_card_only(repository, clock):
+def test_solving_reveals_the_explanation_and_answer_for_that_card_only(
+    repository, clock
+):
     code, tokens = start_game(repository)
     challenges = service(repository, clock)
     challenges.answer(code, tokens[0], "CM01", "6")
     board = challenges.board(code, tokens[1])
     assert card(board, "CM01")["status"] == "SOLVED"
     assert card(board, "CM01")["correct_answer"] == "6"
-    assert card(board, "CM01")["explanation"] == DECK["CM01"]["answer_key"]["explanation"]
+    assert (
+        card(board, "CM01")["explanation"] == DECK["CM01"]["answer_key"]["explanation"]
+    )
     assert card(board, "CM02")["correct_answer"] is None
 
 
@@ -173,12 +194,20 @@ def test_numbers_compare_by_value_and_letters_ignore_capitals(repository, clock)
     assert challenges.answer(code, tokens[1], "CM02", "b")["correct"] is True
 
 
-@pytest.mark.parametrize(("cid", "answer"), [("CM01", "six"), ("CM01", "6 lines"), ("CM02", "E"), ("CM02", "SimpleImputer")])
-def test_a_wrong_format_is_refused_without_using_a_try_or_costing_time(repository, clock, cid, answer):
+@pytest.mark.parametrize(
+    ("cid", "answer"),
+    [("CM01", "six"), ("CM01", "6 lines"), ("CM02", "E"), ("CM02", "SimpleImputer")],
+)
+def test_a_wrong_format_is_refused_without_using_a_try_or_costing_time(
+    repository, clock, cid, answer
+):
     code, tokens = start_game(repository)
     challenges = service(repository, clock)
     before = challenges.board(code, tokens[0])["deadline"]
-    assert error_of(challenges.answer, code, tokens[0], cid, answer) == (422, "INVALID_ANSWER")
+    assert error_of(challenges.answer, code, tokens[0], cid, answer) == (
+        422,
+        "INVALID_ANSWER",
+    )
     assert repository.attempts == []
     after = challenges.board(code, tokens[0])
     assert after["deadline"] == before
@@ -190,12 +219,21 @@ def test_a_bot_guess_in_the_wrong_format_is_just_a_wrong_answer(repository, cloc
     challenges = service(repository, clock)
     challenges.board(code, tokens[0])  # starts the timer
     room = repository.rooms[code]
-    player = next(iter(p for p in repository.players.values() if p.session_id == room.session_id))
+    player = next(
+        iter(p for p in repository.players.values() if p.session_id == room.session_id)
+    )
     with repository.transaction() as tx:
         tx.get_room(code, lock="exclusive")
         result = challenges.answer_locked(
-            tx, room, player.player_id, True, "CM02", "Computer guess 0123", 1,
-            at=clock.now, bot=True,
+            tx,
+            room,
+            player.player_id,
+            True,
+            "CM02",
+            "Computer guess 0123",
+            1,
+            at=clock.now,
+            bot=True,
         )
     assert result["correct"] is False
     assert result["penalty_seconds"] == WRONG_ANSWER_PENALTY_SECONDS
@@ -206,9 +244,15 @@ def test_the_default_rule_is_the_teams(repository, clock):
     challenges = service(repository, clock)
     for _ in range(MAX_ATTEMPTS):
         challenges.answer(code, tokens[0], "CM01", "5")
-    assert error_of(challenges.answer, code, tokens[0], "CM01", "5") == (409, "ATTEMPT_LIMIT")
+    assert error_of(challenges.answer, code, tokens[0], "CM01", "5") == (
+        409,
+        "ATTEMPT_LIMIT",
+    )
     challenges.answer(code, tokens[1], "CM01", "6")
-    assert error_of(challenges.answer, code, tokens[2], "CM01", "6") == (409, "CHALLENGE_RESOLVED")
+    assert error_of(challenges.answer, code, tokens[2], "CM01", "6") == (
+        409,
+        "CHALLENGE_RESOLVED",
+    )
 
 
 def test_plain_text_challenges_are_unchanged():
@@ -216,8 +260,15 @@ def test_plain_text_challenges_are_unchanged():
     code, tokens = start_game(repository)
     board = service(repository, clock).board(code, tokens[0])
     for c in board["challenges"]:
-        assert c["answer_type"] == "TEXT" and c["options"] is None and c["tries_left"] is None
-    assert service(repository, clock).answer(code, tokens[0], "CM01", "12.0")["correct"] is True
+        assert (
+            c["answer_type"] == "TEXT"
+            and c["options"] is None
+            and c["tries_left"] is None
+        )
+    assert (
+        service(repository, clock).answer(code, tokens[0], "CM01", "12.0")["correct"]
+        is True
+    )
 
 
 # ---- PROPOSED: TEAM_SHARED try rule (off by default) --------------------------
@@ -227,10 +278,21 @@ def test_shared_rule_gives_each_player_one_try(repository, clock):
     code, tokens = start_game(repository)
     challenges = service(repository, clock, TEAM_SHARED)
     result = challenges.answer(code, tokens[0], "CM01", "5")
-    assert (result["correct"], result["tries_left"], result["attempts_left"]) == (False, 2, 0)
-    assert error_of(challenges.answer, code, tokens[0], "CM01", "6") == (409, "ALREADY_TRIED")
+    assert (result["correct"], result["tries_left"], result["attempts_left"]) == (
+        False,
+        2,
+        0,
+    )
+    assert error_of(challenges.answer, code, tokens[0], "CM01", "6") == (
+        409,
+        "ALREADY_TRIED",
+    )
     mine = card(challenges.board(code, tokens[0]), "CM01")
-    assert (mine["attempts_left"], mine["you_tried"], mine["tries_left"]) == (0, True, 2)
+    assert (mine["attempts_left"], mine["you_tried"], mine["tries_left"]) == (
+        0,
+        True,
+        2,
+    )
     assert card(challenges.board(code, tokens[1]), "CM01")["attempts_left"] == 1
 
 
@@ -239,9 +301,16 @@ def test_shared_rule_closes_multiple_choice_after_two_team_tries(repository, clo
     challenges = service(repository, clock, TEAM_SHARED)
     challenges.answer(code, tokens[0], "CM02", "A")
     challenges.answer(code, tokens[1], "CM02", "C")
-    assert error_of(challenges.answer, code, tokens[2], "CM02", "B") == (409, "ATTEMPT_LIMIT")
+    assert error_of(challenges.answer, code, tokens[2], "CM02", "B") == (
+        409,
+        "ATTEMPT_LIMIT",
+    )
     escape = card(challenges.board(code, tokens[3]), "CM02")
-    assert (escape["status"], escape["tries_left"], escape["correct_answer"]) == ("CLOSED", 0, "B")
+    assert (escape["status"], escape["tries_left"], escape["correct_answer"]) == (
+        "CLOSED",
+        0,
+        "B",
+    )
     assert escape["explanation"]
 
 
@@ -253,16 +322,25 @@ def test_shared_rule_allows_three_team_tries_on_numbers(repository, clock):
     assert card(challenges.board(code, tokens[3]), "CM01")["status"] == "CLOSED"
 
 
-def test_shared_rule_confirms_an_already_solved_answer_but_never_counts_it(repository, clock):
+def test_shared_rule_confirms_an_already_solved_answer_but_never_counts_it(
+    repository, clock
+):
     code, tokens = start_game(repository)
     challenges = service(repository, clock, TEAM_SHARED)
     challenges.answer(code, tokens[0], "CM01", "6")
     again = challenges.answer(code, tokens[1], "CM01", "6.0")
-    assert (again["correct"], again["already_solved"], again["solved_count"]) == (True, True, 1)
+    assert (again["correct"], again["already_solved"], again["solved_count"]) == (
+        True,
+        True,
+        1,
+    )
     assert again["penalty_seconds"] == 0
     session_id = repository.rooms[code].session_id
     assert list(repository.completions[session_id]) == ["CM01"]
-    assert error_of(challenges.answer, code, tokens[2], "CM01", "5") == (409, "CHALLENGE_RESOLVED")
+    assert error_of(challenges.answer, code, tokens[2], "CM01", "5") == (
+        409,
+        "CHALLENGE_RESOLVED",
+    )
 
 
 def test_try_rule_setting_is_validated(monkeypatch):

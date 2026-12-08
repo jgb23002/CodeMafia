@@ -143,9 +143,7 @@ class ChallengeService:
                 and seconds_left > 0
             )
             shared = self.try_rule == TEAM_SHARED
-            team_used = (
-                tx.challenge_attempt_counts(room.session_id) if shared else {}
-            )
+            team_used = tx.challenge_attempt_counts(room.session_id) if shared else {}
             challenges = []
             for challenge in tx.round_challenges(room.round):
                 cid = challenge.challenge_id
@@ -172,11 +170,17 @@ class ChallengeService:
                     ),
                     "status": status,
                     "attempts_left": (
-                        (0 if mine >= SHARED_TRIES_PER_PLAYER or status != "OPEN" else 1)
+                        (
+                            0
+                            if mine >= SHARED_TRIES_PER_PLAYER or status != "OPEN"
+                            else 1
+                        )
                         if shared
                         else max(0, MAX_ATTEMPTS - mine)
                     ),
-                    "tries_left": max(0, limit - team_used.get(cid, 0)) if shared else None,
+                    "tries_left": max(0, limit - team_used.get(cid, 0))
+                    if shared
+                    else None,
                     "you_tried": mine > 0,
                 }
                 if accepting:
@@ -287,7 +291,12 @@ class ChallengeService:
                         409, "TIME_EXPIRED", "Time is up for this round's challenges."
                     )
                 return self._already_solved(
-                    tx, room, player_id, challenge, completed, deadline,
+                    tx,
+                    room,
+                    player_id,
+                    challenge,
+                    completed,
+                    deadline,
                     "Computer-controlled attempt" if bot else submitted,
                 )
             raise SessionError(
@@ -315,7 +324,9 @@ class ChallengeService:
             )
             if team_used >= limit:
                 raise SessionError(
-                    409, "ATTEMPT_LIMIT", "Your team used all its tries on this challenge."
+                    409,
+                    "ATTEMPT_LIMIT",
+                    "Your team used all its tries on this challenge.",
                 )
         elif used >= MAX_ATTEMPTS:
             raise SessionError(
@@ -365,8 +376,12 @@ class ChallengeService:
     ) -> dict:
         """TEAM_SHARED: a correct answer after a teammate solved it is confirmed, never counted."""
         tx.record_attempt(
-            str(uuid4()), room.session_id, player_id, challenge.challenge_id,
-            recorded_answer, True,
+            str(uuid4()),
+            room.session_id,
+            player_id,
+            challenge.challenge_id,
+            recorded_answer,
+            True,
         )
         tx.bump_version(room.session_id)
         return {

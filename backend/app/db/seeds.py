@@ -111,7 +111,11 @@ def seed_challenges(
         load_release_challenges(release_file)
         if release_file
         else load_challenges(
-            DEVELOPMENT_DECKS["escape" if alternate_development_deck is True else alternate_development_deck]
+            DEVELOPMENT_DECKS[
+                "escape"
+                if alternate_development_deck is True
+                else alternate_development_deck
+            ]
             if alternate_development_deck
             else SEED_FILE
         )

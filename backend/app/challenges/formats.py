@@ -44,7 +44,9 @@ def format_problem(answer_key: dict, submitted: str) -> str | None:
     return None
 
 
-def public_details(answer_key: dict, *, reveal: bool, clue_hidden: bool = False) -> dict:
+def public_details(
+    answer_key: dict, *, reveal: bool, clue_hidden: bool = False
+) -> dict:
     """Allow-listed display fields. ``reveal`` adds the explanation and the correct answer."""
     details: dict = {"answer_type": answer_type(answer_key)}
     for field in PUBLIC_TEXT_FIELDS:
@@ -86,7 +88,9 @@ def validate_format(answer_key: dict) -> None:
             or any(not (len(i) == 1 and i.isalpha() and i.isupper()) for i in ids)
             or any(answer not in ids for answer in accepted)
         ):
-            raise ValueError("Multiple-choice answers must be one of the option letters.")
+            raise ValueError(
+                "Multiple-choice answers must be one of the option letters."
+            )
     elif options is not None:
         raise ValueError("Only multiple-choice challenges have options.")
     if kind == "NUMBER" and any(not _NUMBER.fullmatch(answer) for answer in accepted):
