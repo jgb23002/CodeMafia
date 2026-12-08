@@ -754,3 +754,84 @@
 .entry-mode__form .field__input { width: 100%; min-width: 0; }
 
 .entry-mode__form .button { padding-inline: var(--space-2); }
+
+/* ---- Gabriella's challenge formats: code with line numbers, A–D choices, answer review ---- */
+.challenge-card__title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.challenge-card__background {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.challenge-code code {
+  display: block;
+}
+
+.challenge-code__line {
+  display: block;
+  white-space: pre;
+}
+
+.challenge-code__number {
+  display: inline-block;
+  width: 2.5ch;
+  margin-right: 1.5ch;
+  text-align: right;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
+.challenge-card__hint summary {
+  cursor: pointer;
+  color: var(--color-cyan);
+}
+
+.challenge-choices {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.challenge-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+  cursor: pointer;
+}
+
+.challenge-choice:has(input:checked) {
+  border-color: var(--color-cyan);
+}
+
+.challenge-choices:disabled .challenge-choice {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.challenge-choice__id {
+  font-weight: 700;
+  color: var(--color-cyan);
+}
+
+.challenge-choice__text {
+  overflow-wrap: anywhere;
+}
+
+.challenge-card__review {
+  border-left: 3px solid var(--color-cyan);
+  padding-left: 0.75rem;
+}
+
+.challenge-card__review p {
+  margin: 0.25rem 0;
+}

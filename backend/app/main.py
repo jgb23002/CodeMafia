@@ -63,7 +63,9 @@ def create_app(
     app.state.database = database
     session_repository = PostgresRepository(database)
     session_service = SessionService(session_repository)
-    challenge_service = ChallengeService(PostgresChallengeRepository(database))
+    challenge_service = ChallengeService(
+        PostgresChallengeRepository(database), try_rule=settings.challenge_try_rule
+    )
     results_service = ResultsService(session_repository, MatchRepository(database))
     game_service = GameService(
         PostgresGameRepository(database),

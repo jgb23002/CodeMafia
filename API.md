@@ -283,6 +283,40 @@ challenges are solved. During a HIDE_CLUE window the board replaces the ESCAPE p
 with a placeholder and sets `clue_hidden_until` (UTC ISO timestamp, otherwise null).
 The board and answer endpoints never advance phases themselves.
 
+### Challenge formats and the PROPOSED shared-tries rule (Gabriella, Dec 2026)
+
+**Formats (additive, no schema change).** A challenge's private `answer_key` may also hold
+`answer_type` (`TEXT` default, `NUMBER`, `CHOICE`), `options` (`[{id: "A", text}]`, CHOICE only),
+and display fields `title`, `background`, `code`, `hint`, `category`, `difficulty`, plus a private
+`explanation`. The seed loader validates them (`backend/app/challenges/formats.py`). Challenges
+without them (CM01–CM10, the private release set) are unchanged.
+
+While CHALLENGE is open, each board card adds (allow-listed; nothing else from `answer_key`):
+`answer_type`, `title`, `background`, `code`, `options`, `hint`, `category`, `difficulty`,
+`tries_left`, `you_tried`, and `explanation` + `correct_answer`, which are **null until the card
+is SOLVED or CLOSED**. During HIDE_CLUE the escape card's `background`, `hint` and `code` are
+also null. Outside CHALLENGE only `answer_type` is added. The board also has
+`try_rule` (`PER_PLAYER` | `TEAM_SHARED`).
+
+Answers: NUMBER answers compare by value; CHOICE answers are the option letter (capitals
+ignored). A wrong-format answer (`six` for a number, `E` for A–D) gets **422 INVALID_ANSWER**
+with a plain message: no attempt is recorded and no time is lost. (A bot's wrong guess is still
+recorded as a wrong answer, as before.) The answer response adds `tries_left` and
+`already_solved`.
+
+**Try rule (setting `CODEMAFIA_CHALLENGE_TRY_RULE`, default `PER_PLAYER`).**
+- `PER_PLAYER` (default): the team's agreed rule above, unchanged.
+- `TEAM_SHARED` (**PROPOSED, needs team agreement before it's turned on**): the whole team
+  shares 2 tries on CHOICE and 3 on other challenges, each player gets 1 try per challenge
+  (409 `ALREADY_TRIED`), the card closes when the team's tries are used (409 `ATTEMPT_LIMIT`),
+  and a correct answer to an already-solved challenge returns 200 with
+  `already_solved: true`, no penalty, and is never counted twice (the completion row stays unique).
+
+**Development deck.** `python -m backend.app.db seed --development-deck gabriella` (on a
+disposable `_test` database, like the escape deck) loads Gabriella's ten challenges under the
+same IDs, rounds and kinds as CM01–CM10 (`backend/data/challenges-gabriella.json`). Their
+answers are public, so they are never a release set.
+
 ## 7. Synchronized game state — IMPLEMENTED (round engine)
 
 `GET /api/sessions/{code}/game` — authenticated member of a started room. Before the

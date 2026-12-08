@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
-import type { AnswerResult, ChallengeBoard } from '../api/types';
+import type { AnswerResult, Challenge, ChallengeBoard } from '../api/types';
 import { SEAT, fakeApi, makeBoard, renderApp } from '../test/renderApp';
-import { CHALLENGE_INSTRUCTIONS, formatClock } from './ChallengePage';
+import { CHALLENGE_INSTRUCTIONS, SHARED_TRIES_INSTRUCTIONS, codeLines, formatClock, triesText } from './ChallengePage';
 
 const PAGE = '/room/ABC234/challenge';
 
@@ -234,5 +234,117 @@ describe('formatClock', () => {
     [-5, '0:00'],
   ])('%i seconds -> %s', (seconds, expected) => {
     expect(formatClock(seconds)).toBe(expected);
+  });
+});
+
+/* ---- Gabriella's challenge formats (multiple choice, numbers, code, hints, shared tries) ---- */
+
+const NUMBER_CARD: Challenge = {
+  id: 'CM01',
+  type: 'CODING',
+  prompt: 'Which line has the bug? Enter the line number.',
+  status: 'OPEN',
+  attemptsLeft: 3,
+  answerType: 'NUMBER',
+  title: 'The 80/20 Split That Isn’t',
+  code: 'from sklearn.model_selection import train_test_split\n\nX = df[cols]\ny = df["exam_score"]\n\nX_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.80)\nprint("train:", X_train.shape)',
+  hint: 'test_size describes the test set.',
+};
+const CHOICE_CARD: Challenge = {
+  id: 'CM02',
+  type: 'ESCAPE',
+  prompt: 'I fill the holes with the middle of my kind. What am I?',
+  status: 'OPEN',
+  attemptsLeft: 3,
+  answerType: 'CHOICE',
+  title: 'Filling the Holes',
+  options: [
+    { id: 'A', text: 'StandardScaler' },
+    { id: 'B', text: 'SimpleImputer' },
+    { id: 'C', text: 'OneHotEncoder' },
+    { id: 'D', text: 'ColumnTransformer' },
+  ],
+};
+const formatBoard = (overrides: Partial<ChallengeBoard> = {}) =>
+  makeBoard({ challenges: [NUMBER_CARD, CHOICE_CARD], ...overrides });
+
+describe('ChallengePage: challenge formats', () => {
+  it('multiple choice: shows A–D buttons and sends the chosen letter', async () => {
+    const api = fakeApi({ getChallenges: async () => formatBoard(), submitAnswer: async () => answerResult({ challengeId: 'CM02' }) });
+    renderApp(PAGE, api, SEAT);
+    const cm02 = await card('CM02');
+    expect(within(cm02).getByText('Filling the Holes')).toBeInTheDocument();
+    expect(within(cm02).getAllByRole('radio')).toHaveLength(4);
+    expect(within(cm02).queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.click(within(cm02).getByRole('radio', { name: /SimpleImputer/ }));
+    fireEvent.click(within(cm02).getByRole('button', { name: 'Submit' }));
+    expect(await within(cm02).findByText('Correct!')).toBeInTheDocument();
+    expect(api.submitAnswer).toHaveBeenCalledWith('ABC234', 'token-p1', 'CM02', 'B', 1);
+  });
+
+  it('number questions: a number box, code with line numbers (blank lines count) and a hint', async () => {
+    renderApp(PAGE, fakeApi({ getChallenges: async () => formatBoard() }), SEAT);
+    const cm01 = await card('CM01');
+    expect(within(cm01).getByRole('textbox')).toHaveAttribute('inputmode', 'decimal');
+    const code = within(cm01).getByLabelText('Code, with line numbers');
+    expect(code.querySelectorAll('.challenge-code__line')).toHaveLength(7);
+    expect(code.querySelectorAll('.challenge-code__line')[5]).toHaveTextContent(/^6.*test_size=0.80/);
+    expect(within(cm01).getByText('Hint')).toBeInTheDocument();
+  });
+
+  it('shows the correct answer and explanation once a challenge is closed', async () => {
+    const closed: Challenge = {
+      ...CHOICE_CARD,
+      status: 'CLOSED',
+      attemptsLeft: 0,
+      correctAnswer: 'B',
+      explanation: 'SimpleImputer(strategy="median") fills missing values.',
+    };
+    renderApp(PAGE, fakeApi({ getChallenges: async () => formatBoard({ challenges: [NUMBER_CARD, closed] }) }), SEAT);
+    const cm02 = await card('CM02');
+    expect(within(cm02).getByText('B. SimpleImputer')).toBeInTheDocument();
+    expect(within(cm02).getByText(/fills missing values/)).toBeInTheDocument();
+    expect(within(cm02).getByRole('button', { name: 'Submit' })).toBeDisabled();
+  });
+
+  it('PROPOSED shared tries: explains the rule and shows the team’s tries', async () => {
+    const shared = formatBoard({
+      tryRule: 'TEAM_SHARED',
+      challenges: [
+        { ...NUMBER_CARD, attemptsLeft: 1, triesLeft: 3 },
+        { ...CHOICE_CARD, attemptsLeft: 0, triesLeft: 1, youTried: true },
+      ],
+    });
+    renderApp(PAGE, fakeApi({ getChallenges: async () => shared }), SEAT);
+    expect(await screen.findByText(SHARED_TRIES_INSTRUCTIONS)).toBeInTheDocument();
+    expect(screen.queryByText(CHALLENGE_INSTRUCTIONS)).not.toBeInTheDocument();
+    expect(within(await card('CM01')).getByText('3 team tries left · 1 try each')).toBeInTheDocument();
+    const cm02 = await card('CM02');
+    expect(within(cm02).getByText('You used your try. A teammate can still answer.')).toBeInTheDocument();
+    expect(within(cm02).getByRole('button', { name: 'Submit' })).toBeDisabled();
+  });
+
+  it('a correct answer to an already-solved challenge gets a positive reply', async () => {
+    const api = fakeApi({
+      getChallenges: async () => formatBoard({ tryRule: 'TEAM_SHARED' }),
+      submitAnswer: async () => answerResult({ alreadySolved: true, attemptsLeft: 0 }),
+    });
+    renderApp(PAGE, api, SEAT);
+    const cm01 = await card('CM01');
+    answer(cm01, '6.0');
+    expect(await within(cm01).findByText('Correct! A teammate solved it first, so it only counts once.')).toBeInTheDocument();
+  });
+});
+
+describe('challenge format helpers', () => {
+  it('codeLines keeps blank lines', () => {
+    expect(codeLines('a\n\nb\r\nc')).toEqual(['a', '', 'b', 'c']);
+  });
+
+  it('triesText follows the try rule', () => {
+    const base: Challenge = { id: 'X', type: 'CODING', prompt: 'p', status: 'OPEN', attemptsLeft: 2 };
+    expect(triesText(base)).toBe('2 of 3 tries left');
+    expect(triesText({ ...base, triesLeft: 1 })).toBe('1 team try left · 1 try each');
+    expect(triesText({ ...base, triesLeft: 2, youTried: true })).toBe('You used your try. A teammate can still answer.');
   });
 });

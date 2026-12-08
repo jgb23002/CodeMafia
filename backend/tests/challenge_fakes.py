@@ -88,6 +88,13 @@ class FakeChallengeTransaction(FakeTransaction):
                 counts[row["challenge_id"]] = counts.get(row["challenge_id"], 0) + 1
         return counts
 
+    def challenge_attempt_counts(self, session_id):
+        counts: dict[str, int] = {}
+        for row in self.repo.attempts:
+            if row["session_id"] == session_id:
+                counts[row["challenge_id"]] = counts.get(row["challenge_id"], 0) + 1
+        return counts
+
     def get_deadline(self, session_id, round_number):
         return self.repo.timers.get((session_id, round_number))
 

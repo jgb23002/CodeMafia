@@ -4,6 +4,13 @@ Policy from API.md section 6: answers are compared after normalizing (capitals
 ignored, numbers by value, see matching.py), each player has three attempts per challenge, a wrong answer
 takes 15 seconds off the round's shared deadline, and eight unique solves end the
 match with a NON_MAFIA escape. Answer keys and submitted answers are never returned.
+
+Gabriella's challenge section (Dec 2026): challenges may be multiple choice or numbers
+(formats.py); a wrong-format answer is refused before it counts. With the PROPOSED try rule
+``TEAM_SHARED`` (setting CODEMAFIA_CHALLENGE_TRY_RULE, off by default) the whole team shares
+2 tries on multiple choice and 3 on other questions, each player gets 1 try per challenge,
+and a correct answer to an already-solved challenge gets a positive reply but never counts
+twice. The default ``PER_PLAYER`` keeps the team's rule above.
 """
 
 import math
@@ -22,6 +29,7 @@ from backend.app.sessions.repository import (
 )
 from backend.app.sessions.service import SessionError, bearer_hash, validate_code
 
+from .formats import answer_type, format_problem, public_details
 from .matching import answer_matches
 from .repository import ChallengeRecord, ChallengeRepository, ChallengeTransaction
 
@@ -31,6 +39,12 @@ MAX_ATTEMPTS = 3
 TOTAL_CHALLENGES = 10
 MAX_ANSWER_LENGTH = 2000
 ESCAPE_WINNER = Winner.NON_MAFIA.value
+# Try rules. PER_PLAYER is the team's rule; TEAM_SHARED is Gabriella's PROPOSED rule.
+PER_PLAYER = "PER_PLAYER"
+TEAM_SHARED = "TEAM_SHARED"
+TRY_RULES = (PER_PLAYER, TEAM_SHARED)
+TEAM_TRIES = {"CHOICE": 2, "NUMBER": 3, "TEXT": 3}
+SHARED_TRIES_PER_PLAYER = 1
 HIDDEN_CLUE_PROMPT = (
     "This clue is hidden by a sabotage. It will be revealed shortly — "
     "work on the coding challenge meanwhile."
@@ -48,10 +62,14 @@ class ChallengeService:
         *,
         clock: Callable[[], datetime] = utc_now,
         challenge_seconds: int = CHALLENGE_SECONDS,
+        try_rule: str = PER_PLAYER,
     ):
+        if try_rule not in TRY_RULES:
+            raise ValueError("Unknown challenge try rule.")
         self.repository = repository
         self.clock = clock
         self.challenge_seconds = challenge_seconds
+        self.try_rule = try_rule
 
     # ---- shared checks -------------------------------------------------
 
@@ -124,30 +142,54 @@ class ChallengeService:
                 and seconds_left is not None
                 and seconds_left > 0
             )
-            challenges = [
-                {
-                    "challenge_id": challenge.challenge_id,
+            shared = self.try_rule == TEAM_SHARED
+            team_used = (
+                tx.challenge_attempt_counts(room.session_id) if shared else {}
+            )
+            challenges = []
+            for challenge in tx.round_challenges(room.round):
+                cid = challenge.challenge_id
+                mine = attempts.get(cid, 0)
+                limit = self._team_tries(challenge)
+                out_of_team_tries = shared and team_used.get(cid, 0) >= limit
+                status = (
+                    "SOLVED"
+                    if cid in completed
+                    else "OPEN"
+                    if accepting and not out_of_team_tries
+                    else "CLOSED"
+                )
+                clue_hidden = hidden_until is not None and challenge.kind == "ESCAPE"
+                card = {
+                    "challenge_id": cid,
                     "type": challenge.kind,
                     "prompt": (
                         "This prompt is available only while the challenge is open."
                         if not accepting
                         else HIDDEN_CLUE_PROMPT
-                        if hidden_until is not None and challenge.kind == "ESCAPE"
+                        if clue_hidden
                         else challenge.prompt
                     ),
-                    "status": (
-                        "SOLVED"
-                        if challenge.challenge_id in completed
-                        else "OPEN"
-                        if accepting
-                        else "CLOSED"
+                    "status": status,
+                    "attempts_left": (
+                        (0 if mine >= SHARED_TRIES_PER_PLAYER or status != "OPEN" else 1)
+                        if shared
+                        else max(0, MAX_ATTEMPTS - mine)
                     ),
-                    "attempts_left": max(
-                        0, MAX_ATTEMPTS - attempts.get(challenge.challenge_id, 0)
-                    ),
+                    "tries_left": max(0, limit - team_used.get(cid, 0)) if shared else None,
+                    "you_tried": mine > 0,
                 }
-                for challenge in tx.round_challenges(room.round)
-            ]
+                if accepting:
+                    # Display fields only while the phase is open (same as the prompt);
+                    # the explanation and correct answer once nobody can answer it.
+                    card |= public_details(
+                        challenge.answer_key,
+                        reveal=status != "OPEN",
+                        clue_hidden=clue_hidden,
+                    )
+                else:
+                    card["answer_type"] = answer_type(challenge.answer_key)
+                challenges.append(card)
             response = {
                 "room_code": room.room_code,
                 "phase": room.phase.value,
@@ -158,6 +200,7 @@ class ChallengeService:
                 "deadline": deadline.isoformat() if deadline else None,
                 "seconds_remaining": seconds_left,
                 "challenges": challenges,
+                "try_rule": self.try_rule,
                 "clue_hidden_until": hidden_until.isoformat() if hidden_until else None,
                 "winner": (
                     tx.get_winner(room.session_id)
@@ -230,8 +273,23 @@ class ChallengeService:
             raise SessionError(
                 404, "CHALLENGE_NOT_FOUND", "That challenge is not in this round."
             )
+        problem = format_problem(challenge.answer_key, submitted)
+        if problem is not None and not bot:
+            # Wrong format (e.g. "six" for a number): refused, no try used, no penalty.
+            raise SessionError(422, "INVALID_ANSWER", problem)
+        shared = self.try_rule == TEAM_SHARED
         completed = tx.completed_challenges(room.session_id)
         if challenge.challenge_id in completed:
+            if shared and problem is None and self._check(challenge, submitted):
+                deadline = self._deadline(tx, room)
+                if deadline is None or deadline <= at:
+                    raise SessionError(
+                        409, "TIME_EXPIRED", "Time is up for this round's challenges."
+                    )
+                return self._already_solved(
+                    tx, room, player_id, challenge, completed, deadline,
+                    "Computer-controlled attempt" if bot else submitted,
+                )
             raise SessionError(
                 409, "CHALLENGE_RESOLVED", "This challenge is already solved."
             )
@@ -243,11 +301,27 @@ class ChallengeService:
         used = tx.attempt_counts(room.session_id, player_id).get(
             challenge.challenge_id, 0
         )
-        if used >= MAX_ATTEMPTS:
+        limit = self._team_tries(challenge)
+        team_used = 0
+        if shared:
+            if used >= SHARED_TRIES_PER_PLAYER:
+                raise SessionError(
+                    409,
+                    "ALREADY_TRIED",
+                    "You already used your try on this challenge. A teammate can still answer.",
+                )
+            team_used = tx.challenge_attempt_counts(room.session_id).get(
+                challenge.challenge_id, 0
+            )
+            if team_used >= limit:
+                raise SessionError(
+                    409, "ATTEMPT_LIMIT", "Your team used all its tries on this challenge."
+                )
+        elif used >= MAX_ATTEMPTS:
             raise SessionError(
                 409, "ATTEMPT_LIMIT", "No attempts left for this challenge."
             )
-        correct = self._check(challenge, submitted)
+        correct = problem is None and self._check(challenge, submitted)
         tx.record_attempt(
             str(uuid4()),
             room.session_id,
@@ -275,7 +349,9 @@ class ChallengeService:
             "correct": correct,
             "solved_count": len(completed),
             "escape_target": ESCAPE_TARGET,
-            "attempts_left": MAX_ATTEMPTS - used - 1,
+            "attempts_left": 0 if shared else MAX_ATTEMPTS - used - 1,
+            "tries_left": limit - team_used - 1 if shared else None,
+            "already_solved": False,
             "penalty_seconds": penalty,
             "deadline": deadline.isoformat(),
             "seconds_remaining": self._seconds_left(deadline),
@@ -283,6 +359,34 @@ class ChallengeService:
             "winner": winner,
         }
         return response
+
+    def _already_solved(
+        self, tx, room, player_id, challenge, completed, deadline, recorded_answer
+    ) -> dict:
+        """TEAM_SHARED: a correct answer after a teammate solved it is confirmed, never counted."""
+        tx.record_attempt(
+            str(uuid4()), room.session_id, player_id, challenge.challenge_id,
+            recorded_answer, True,
+        )
+        tx.bump_version(room.session_id)
+        return {
+            "challenge_id": challenge.challenge_id,
+            "correct": True,
+            "solved_count": len(completed),
+            "escape_target": ESCAPE_TARGET,
+            "attempts_left": 0,
+            "tries_left": None,
+            "already_solved": True,
+            "penalty_seconds": 0,
+            "deadline": deadline.isoformat(),
+            "seconds_remaining": self._seconds_left(deadline),
+            "phase": room.phase.value,
+            "winner": None,
+        }
+
+    @staticmethod
+    def _team_tries(challenge: ChallengeRecord) -> int:
+        return TEAM_TRIES[answer_type(challenge.answer_key)]
 
     @staticmethod
     def _check(challenge: ChallengeRecord, submitted: str) -> bool:
