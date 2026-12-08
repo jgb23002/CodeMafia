@@ -57,12 +57,39 @@ def test_board_contract_has_no_private_fields(setup):
         "deadline",
         "seconds_remaining",
         "challenges",
+        "try_rule",
         "clue_hidden_until",
         "winner",
     }
+    # The exact allow-list. Gabriella's display fields are public by design; the
+    # explanation and correct answer stay null while a challenge is open.
     assert all(
-        set(c) == {"challenge_id", "type", "prompt", "status", "attempts_left"}
+        set(c)
+        == {
+            "challenge_id",
+            "type",
+            "prompt",
+            "status",
+            "attempts_left",
+            "answer_type",
+            "title",
+            "background",
+            "code",
+            "options",
+            "hint",
+            "category",
+            "difficulty",
+            "explanation",
+            "correct_answer",
+            "tries_left",
+            "you_tried",
+        }
         for c in body["challenges"]
+    )
+    assert all(
+        c["explanation"] is None and c["correct_answer"] is None
+        for c in body["challenges"]
+        if c["status"] == "OPEN"
     )
     assert "accepted" not in response.text and "answer_key" not in response.text
 
@@ -85,6 +112,8 @@ def test_answer_contract_and_penalty(setup):
         "solved_count",
         "escape_target",
         "attempts_left",
+        "tries_left",
+        "already_solved",
         "penalty_seconds",
         "deadline",
         "seconds_remaining",
