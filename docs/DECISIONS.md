@@ -25,4 +25,11 @@ Coursework sign-off requires an individual record from each teammate. Each membe
 | Gabriella Luciani | Pending recorded rulebook sign-off | — |
 | Michael Garcia | Pending recorded rulebook sign-off | — |
 
+**Status checked December 8, 2026:** no member has posted a GitHub comment, review or issue
+comment that approves the specification or requests changes to it. The recorded reviews
+on PRs #19, #20 and #22 and the comments on PRs #23 and #25 cover code and QA, not the
+rulebook. Commits are not treated as rulebook consent. Rulebook sign-off is a team
+convention set in [CONTRIBUTING.md](../CONTRIBUTING.md). The course syllabus does not
+require it.
+
 Record each person's own comment and date here. See the [contribution record](CONTRIBUTIONS_AND_AI_USE.md) for individual attribution and AI-use confirmation.
