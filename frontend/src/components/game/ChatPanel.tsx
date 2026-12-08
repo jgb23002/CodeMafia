@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import type { ChatState } from '../../hooks/useChat';
 import { Avatar } from '../Avatar';
 import { Button } from '../Button';
@@ -11,7 +11,9 @@ function clock(iso: string): string {
 }
 
 /** Messages render as plain text only. Open state lives in the dock. */
-export function ChatPanel({ playerId, chat, open }: { playerId: string; chat: ChatState; open: boolean }) {
+export function ChatPanel({ playerId, chat, open, children }: {
+  playerId: string; chat: ChatState; open: boolean; children: ReactNode;
+}) {
   const [text, setText] = useState('');
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -69,28 +71,31 @@ export function ChatPanel({ playerId, chat, open }: { playerId: string; chat: Ch
           );
         })}
       </div>
-      {chat.ended && <p className="field__hint" role="status">Chat is unavailable for this seat.</p>}
-      {chat.offline && !chat.ended && <p className="field__hint" role="status">Chat is reconnecting…</p>}
-      {!chat.ended && !chat.offline && <p className="field__hint" role="status">{chat.room ? 'Chat connected' : 'Connecting to chat…'}</p>}
-      {canSend && !chat.ended ? (
-        <form className="chat__form" onSubmit={(event) => void submit(event)}>
-          <label htmlFor="chat-input" className="visually-hidden">Message the room</label>
-          <input
-            id="chat-input"
-            ref={input}
-            className="field__input"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            maxLength={MAX_MESSAGE_LENGTH}
-            autoComplete="off"
-            placeholder="Message the room"
-            enterKeyHint="send"
-          />
-          <Button type="submit" loading={chat.sending} loadingText="Sending…" disabled={!text.trim()}>Send</Button>
-        </form>
-      ) : !chat.ended && chat.room && <p className="field__hint">You’ve been voted out. You can still read the chat.</p>}
-      {text.length > MAX_MESSAGE_LENGTH - 50 && <p className="field__hint">{MAX_MESSAGE_LENGTH - text.length} characters left</p>}
-      {chat.sendError && <p role="alert" className="form-error">{chat.sendError.message}</p>}
+      <div className="chat__tools">{children}</div>
+      <div className="chat__composer">
+        {chat.ended && <p className="field__hint" role="status">Chat is unavailable for this seat.</p>}
+        {chat.offline && !chat.ended && <p className="field__hint" role="status">Chat is reconnecting…</p>}
+        {!chat.ended && !chat.offline && <p className="field__hint" role="status">{chat.room ? 'Chat connected' : 'Connecting to chat…'}</p>}
+        {canSend && !chat.ended ? (
+          <form className="chat__form" onSubmit={(event) => void submit(event)}>
+            <label htmlFor="chat-input" className="visually-hidden">Message the room</label>
+            <input
+              id="chat-input"
+              ref={input}
+              className="field__input"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              maxLength={MAX_MESSAGE_LENGTH}
+              autoComplete="off"
+              placeholder="Message the room"
+              enterKeyHint="send"
+            />
+            <Button type="submit" loading={chat.sending} loadingText="Sending…" disabled={!text.trim()}>Send</Button>
+          </form>
+        ) : !chat.ended && chat.room && <p className="field__hint">You’ve been voted out. You can still read the chat.</p>}
+        {text.length > MAX_MESSAGE_LENGTH - 50 && <p className="field__hint">{MAX_MESSAGE_LENGTH - text.length} characters left</p>}
+        {chat.sendError && <p role="alert" className="form-error">{chat.sendError.message}</p>}
+      </div>
     </>
   );
 }

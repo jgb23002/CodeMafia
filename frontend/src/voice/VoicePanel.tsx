@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChatPlayer } from '../api/types';
+import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
+import { PlayerName } from '../components/PlayerName';
 import { UNSUPPORTED, captureMicrophone, permissionMessage, voiceSupported } from './useVoice';
 import type { Voice } from './useVoice';
 import type { VoicePeer } from './VoiceMesh';
@@ -90,12 +92,14 @@ function RemoteAudio({ name, stream, muted }: { name: string; stream: MediaStrea
 }
 
 function Participant({
-  name, peer, context, stream, own, muted, deafened, blocked, onMute, onReport, onBlock,
+  player, peer, context, stream, own, muted, deafened, blocked, onMute, onReport, onBlock,
 }: {
-  name: string; peer?: VoicePeer; context?: AudioContext; stream?: MediaStream;
+  player: ChatPlayer; peer?: VoicePeer; context?: AudioContext; stream?: MediaStream;
   own: boolean; muted: boolean; deafened: boolean; blocked: boolean;
   onMute?: () => void; onReport?: () => void; onBlock?: () => void;
 }) {
+  const { name, avatarId } = player;
+  const menu = useRef<HTMLDetailsElement>(null);
   const input = stream ?? peer?.stream;
   const level = useAudioLevel(context, input);
   const micMuted = own ? (stream ? muted : undefined) : peer?.muted;
@@ -103,20 +107,43 @@ function Participant({
   const linkLabel = peer?.link === 'lost' ? 'Can’t connect' : peer?.link === 'connecting' ? 'Connecting…' : null;
   return (
     <li className="slot slot--filled voice-participant">
-      <div className="voice-participant__identity">
-        <span className="voice-participant__avatar" aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>
-        <span className="slot__name">{name}{own ? ' (you)' : ''}</span>
+      <div className="voice-participant__row">
+        <span className="player-label">
+          <Avatar id={avatarId} />
+          <PlayerName name={name} />
+          {own && <span className="tag tag--you">You</span>}
+        </span>
+        {onMute && peer && <Button variant="ghost" aria-label={muted ? `Unmute ${name}` : `Mute ${name}`}
+          aria-pressed={muted} onClick={onMute}>
+          {muted ? 'Unmute' : 'Mute'}
+        </Button>}
+        {(onReport || onBlock) && <details className="voice-participant__menu" ref={menu} onKeyDown={(event) => {
+          if (event.key === 'Escape' && menu.current?.open) {
+            event.stopPropagation();
+            menu.current.open = false;
+            menu.current.querySelector('summary')?.focus();
+          }
+        }}>
+          <summary aria-label={`More options for ${name}`}>⋯</summary>
+          <div className="voice-participant__menu-actions">
+            {onReport && <Button variant="ghost" aria-label={`Report ${name}`} onClick={() => {
+              if (menu.current) menu.current.open = false;
+              onReport();
+            }}>Report</Button>}
+            {onBlock && <Button variant="ghost" aria-label={`${blocked ? 'Unblock' : 'Block'} ${name}`} onClick={() => {
+              if (menu.current) menu.current.open = false;
+              onBlock();
+              menu.current?.querySelector('summary')?.focus();
+            }}>{blocked ? 'Unblock' : 'Block'}</Button>}
+          </div>
+        </details>}
       </div>
       <span className="slot__tags">
         <span className={`tag${speaking ? ' tag--you' : ''}`} data-testid={own ? 'voice-self-status' : undefined}>
           {linkLabel ?? (micMuted === undefined ? 'Voice off' : micMuted ? 'Mic muted' : speaking ? 'Speaking' : 'Mic on')}
         </span>
         {own && stream && <meter min={0} max={0.35} value={Math.min(0.35, level)} aria-label="Microphone level" />}
-        {onMute && peer && <Button variant="ghost" aria-pressed={muted} onClick={onMute}>
-          {muted ? `Unmute ${name}` : `Mute ${name}`}
-        </Button>}
-        {onReport && <Button variant="ghost" onClick={onReport}>Report {name}</Button>}
-        {onBlock && <Button variant="ghost" onClick={onBlock}>{blocked ? 'Unblock' : 'Block'} {name}</Button>}
+        {blocked && <span className="tag">Blocked</span>}
       </span>
       {!own && peer?.stream && <RemoteAudio name={name} stream={peer.stream} muted={muted || deafened} />}
     </li>
@@ -152,12 +179,17 @@ export function VoicePanel({ players, playerId, voice, blocked, onReport, onBloc
           <Button variant="ghost" onClick={voice.reconnect}>Retry voice connections</Button>
         </div>
       )}
-      <div className="sabotage-actions">
+      <div className="voice-actions">
         {status === 'off' && <Button onClick={() => void voice.join()}>{message ? 'Reconnect voice' : 'Join voice'}</Button>}
         {status === 'connected' && (
-          <Button variant="ghost" aria-pressed={deafened} onClick={() => setDeafened(!deafened)}>
-            {deafened ? 'Undeafen' : 'Deafen'}
-          </Button>
+          <>
+            <Button aria-label={muted ? 'Unmute microphone' : 'Mute microphone'} variant="ghost" onClick={voice.toggleMuted}>
+              {muted ? 'Unmute mic' : 'Mute mic'}
+            </Button>
+            <Button variant="ghost" aria-pressed={deafened} onClick={() => setDeafened(!deafened)}>
+              {deafened ? 'Undeafen' : 'Deafen'}
+            </Button>
+          </>
         )}
         {status !== 'off' && <Button variant="ghost" onClick={voice.leave}>Leave voice</Button>}
       </div>
@@ -178,7 +210,7 @@ export function VoicePanel({ players, playerId, voice, blocked, onReport, onBloc
         {humans.map((player) => {
           const own = player.id === playerId;
           const isBlocked = blocked.has(player.id);
-          return <Participant key={player.id} name={player.name} own={own} context={voice.context}
+          return <Participant key={player.id} player={player} own={own} context={voice.context}
             stream={own ? voice.microphone : undefined} peer={peers[player.id]}
             muted={own ? muted : isBlocked || localMutes.includes(player.id)} deafened={deafened} blocked={isBlocked}
             onBlock={own ? undefined : () => onBlock(player.id)}

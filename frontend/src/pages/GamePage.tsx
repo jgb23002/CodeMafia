@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ErrorState } from '../components/ErrorState';
 import { LoadingState } from '../components/Spinner';
 import { PhaseTrack } from '../components/game/PhaseTrack';
+import { PlayerName } from '../components/PlayerName';
 import { RoleAbilityPanel } from '../components/game/RoleAbilityPanel';
 import { useGame } from '../hooks/useGame';
 import { useMutation } from '../hooks/useMutation';
@@ -84,8 +85,8 @@ export function GamePage() {
       {!game.me.isActive && (
         <Banner>You were voted out. You can keep watching. Answering, voting and role abilities are unavailable.</Banner>
       )}
-      <PhasePanel key={`${game.phase}-${game.round}`} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
       <RoleAbilityPanel key={mySeat.playerId} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
+      <PhasePanel key={`${game.phase}-${game.round}`} game={game} code={code} token={mySeat.playerToken} onChange={refresh} />
       <Roster game={game} />
       <Button variant="ghost" onClick={() => setConfirmLeave(true)}>Leave game</Button>
       {confirmLeave && (
@@ -325,7 +326,7 @@ function VotingPanel({ game, code, token, onChange }: PanelProps) {
                   checked={choice === p.id}
                   onChange={() => setChoice(p.id)}
                 />
-                <span className="player-label"><Avatar id={p.avatarId} /><span>{p.name}{p.isBot ? ' (Bot)' : ''}</span></span>
+                <span className="player-label"><Avatar id={p.avatarId} /><PlayerName name={p.name} />{p.isBot && <span className="tag">Bot</span>}</span>
               </label>
             ))}
           </fieldset>
@@ -394,7 +395,7 @@ function Roster({ game }: { game: GameSnapshot }) {
       <ul className="slots">
         {game.players.map((p) => (
           <li key={p.id} className={`slot slot--filled${p.isActive ? '' : ' slot--out'}`} data-testid="roster-player">
-            <span className="player-label"><Avatar id={p.avatarId} /><span className="slot__name">{p.name}</span></span>
+            <span className="player-label"><Avatar id={p.avatarId} /><PlayerName name={p.name} /></span>
             <span className="slot__tags">
               {p.isBot && <span className="tag">Bot</span>}
               {p.isHost && <span className="tag tag--host">Host</span>}

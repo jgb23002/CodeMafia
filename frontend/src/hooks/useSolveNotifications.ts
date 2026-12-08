@@ -30,9 +30,8 @@ export function useSolveNotifications(game: GameSnapshot | null): void {
         title: 'Challenge Solved!',
         avatarId: player?.avatarId ?? DEFAULT_AVATAR,
         lines: [
-          `${name} successfully solved Challenge ${solve.challengeId}.`,
-          ...(objective ? [`Objective complete · ${objective}`] : []),
-          `+${solve.points} points earned by ${name}.`,
+          `${name} solved ${solve.challengeId} · +${solve.points} points`,
+          ...(objective ? [objective] : []),
         ],
       });
     }

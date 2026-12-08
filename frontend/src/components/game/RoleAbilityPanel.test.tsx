@@ -28,7 +28,7 @@ describe('private role abilities', () => {
     }), useRoleAbility: vi.fn() }, SEAT);
     await user.click(await screen.findByText('Private role abilities'));
     const panel = screen.getByRole('region', { name: /Investigation Terminal/ });
-    expect(within(panel).getByText('Uses remaining 1/1')).toBeVisible();
+    expect(screen.getByText('Uses remaining 1/1')).toBeVisible();
     expect(within(panel).getByRole('button', { name: 'Investigate Player' })).toBeDisabled();
     expect(within(panel).getByText('Unlocks in Round 3.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Recover Hidden Clue' })).not.toBeInTheDocument();
