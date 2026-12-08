@@ -33,6 +33,8 @@ membership using composite FKs. All application queries are parameterized.
 
 Set CODEMAFIA_DATABASE_URL in the ignored root `.env` or process environment.
 See `.env.example`; supply real passwords through your own environment/secret store.
+Use the [local quickstart](README.md#run-locally) to install dependencies and
+create a development database. These are the database administration commands.
 
 ```sh
 .venv/bin/python -m backend.app.db migrate up

@@ -1,2 +1,0 @@
-# Compatibility entry point; the shared manifest also installs the real adapter.
--r ../requirements-dev.txt

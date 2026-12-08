@@ -10,15 +10,24 @@ dist/
 coverage/
 test-results/
 playwright-report/
+playwright/.auth/
 
-# Environment
+# Local configuration and private challenge content
 .env
 .env.*
 !.env.example
 codemafia-release-challenges.json
 
+# Local data and temporary output
+*.log
+*.tmp
+*.sqlite
+*.sqlite3
+*.pgdump
+
 # Editors and OS
 .DS_Store
+Thumbs.db
 .vscode/
 
 # Additional Python environments and test/tool output

@@ -35,64 +35,33 @@ Bots and people use the same server validation. The new abilities award no
 points. Automated full-match runs exercise varying human and bot counts. Use
 four-human playtests to judge strategy and balance.
 
-## Run locally with a separate database
+## Try the role abilities
 
-Use Python 3.11+, Node 22+, and local PostgreSQL 16. From the repository root:
+Use the [main local setup](../README.md#run-locally). **How to Play** includes
+offline practice for all four roles. For a live private room, join from four
+separate browser profiles and use each seat after the private reveal. Use
+separate matches for both Hacker options. Enable bots in a local public room
+to practise with fewer than four people.
 
-```sh
-git switch feature/unique-role-abilities
-python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements-dev.txt
-createdb -h 127.0.0.1 codemafia_abilities_test
-export CODEMAFIA_ENV=development CODEMAFIA_RELEASE_CHALLENGES_FILE=
-export CODEMAFIA_DATABASE_URL=postgresql://127.0.0.1:5432/codemafia_abilities_test
-export CODEMAFIA_CORS_ORIGINS=http://127.0.0.1:5174
-export CODEMAFIA_PUBLIC_MATCHMAKING_ENABLED=true CODEMAFIA_PUBLIC_BOTS_ENABLED=true
-.venv/bin/python -m backend.app.db migrate up
-.venv/bin/python -m backend.app.db seed
-.venv/bin/python -m backend.app.db check
-.venv/bin/python -m uvicorn backend.app.main:create_app --factory --host 127.0.0.1 --port 8001
-```
-
-In a second terminal:
-
-```sh
-cd frontend
-npm ci
-VITE_USE_MOCK_API=false VITE_MOCK_BOTS=false VITE_API_URL=http://127.0.0.1:8001 \
-  npm run dev -- --host 127.0.0.1 --port 5174 --strictPort
-```
-
-Open `http://127.0.0.1:5174`. **How to Play** has offline practice for all four roles.
-In a real private room, join from four separate browser profiles and use each seat
-after the private reveal. Use two different rooms to exercise both Hacker options.
-A public match fills with bots if enough humans do not join. The real game always
-assigns roles on the server.
-
-The standalone browser-only demo continues to play the classic simulation.
-Use How to Play for offline ability drills or the real API to test the abilities in a match.
+The browser mock runs the classic simulation. Use tutorial practice for offline
+ability drills or the real API to test them in a match.
 
 ## Checks and deployment
 
-Run the regression commands in the [README](../README.md#checks). Run the
-four-browser scenarios with `PW_ROLE_ABILITIES=true npm run test:e2e` from
-`frontend/`, pointing `CODEMAFIA_DATABASE_URL` at a migrated, seeded local test
-database. The scenarios include timer synchronization, mobile controls, private
-investigation after refresh, and clue recovery.
+Use the [QA guide](QA_CHECKLIST.md#public-matchmaking-and-voice) to run the
+`PW_ROLE_ABILITIES` browser scenarios. They exercise synchronized timers,
+mobile controls, private investigation after refresh, and clue recovery. The
+backend cases cover authorization, exact timer arithmetic, concurrent use,
+bot actions, and schema upgrades.
 
-Migration 010 adds only a table and nullable sabotage amount. After review and
-merge, use the [guarded existing-service upgrade](DEPLOYMENT.md#upgrade-the-existing-render-services).
-It applies all pending migrations through 011 from schema 007, 008, 009, or 010,
-preserves saved matches, and checks the existing private challenge file without
-reseeding. The release uses the existing dependencies, environment variables,
-startup commands, and WebRTC settings. Verify schema 11 on the deployed API
-before deploying the frontend. Rehearse all four roles and real-device voice
-before a public rollout.
+The feature’s recorded local results were 473 backend and 249 frontend tests,
+compared with 450 backend and 245 frontend tests and nine Chromium scenarios
+at its baseline. These counts describe that development stage. See
+[MVP verification](MVP_VERIFICATION.md) for release evidence.
 
-The local baseline had 450 backend tests, 245 frontend tests and nine Chromium
-scenarios passing. The feature has 473 backend and 249 frontend tests passing.
-The new backend tests cover room-seat
-authorization boundaries, exact timer arithmetic, concurrent spending, bot
-actions, and upgrades from schemas 007–009. The browser scenarios use
-disposable PostgreSQL and synthetic audio. Device microphones and human
-strategy still need a playtest.
+Migration 010 added the role-ability ledger and the time-sabotage amount.
+The [deployment guide](DEPLOYMENT.md#upgrade-the-existing-render-services)
+is authoritative for upgrading a hosted database and checking schema 11.
+Use four-human playtests for strategy and balance and the
+[hosted voice checks](QA_CHECKLIST.md#public-matchmaking-and-voice) for physical
+microphones and separate networks.

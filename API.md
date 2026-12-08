@@ -5,15 +5,17 @@
 All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed by
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
-public matchmaking and voice reports.
+public matchmaking, room chat, role abilities and voice signaling and reports.
 `GET /health` returns `{"status":"ok","database":"ok","schema_version":11}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable.
 See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
 Base path `/api`; JSON bodies; opaque UUID strings for IDs; UTC ISO 8601 timestamps
 for timestamps. Use HTTPS outside local development. Clients send
-`Authorization: Bearer <player_token>` for every protected request. Never put
-tokens in URLs, use room codes as credentials, or trust client role/host flags.
+`Authorization: Bearer <player_token>` for protected HTTP endpoints. For voice,
+the [signaling connection](#online-matchmaking-and-voice) receives the credential
+in its first frame. Keep tokens out of URLs. Room codes identify rooms, and the
+server derives role and host privileges from authenticated state.
 Frontend types must follow the response shape, not infer private database fields.
 
 | Type | Representation |
@@ -210,7 +212,7 @@ state is `GET /game` (section 7).
 ### Rejoin and duplicate join policy (CM-12-JI-3)
 
 Resume means reading the existing seat with its original bearer token, including
-a direct refresh of the role URL. The UI offers Resume my room and routes a join
+a direct refresh of the role URL. The UI offers **Reconnect to a game** and routes a join
 for the same retained room back to that seat without posting a registration.
 If POST `/join` includes an existing same-room bearer credential, it returns
 409 ALREADY_JOINED before changing membership, even after start. Invalid provided

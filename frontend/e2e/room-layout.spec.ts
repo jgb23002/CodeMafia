@@ -59,7 +59,7 @@ test('gameplay and communication fit across viewport widths and zoom levels', as
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }, zoom);
       await test.step(`${width}px at ${zoom * 100}% CSS zoom`, async () => {
-        const measures = () => page.evaluate(() => {
+        const measureOnce = () => page.evaluate(() => {
           const bounds = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
           const room = bounds('.room-layout__content');
           const comms = bounds('.comms');
@@ -83,6 +83,17 @@ test('gameplay and communication fit across viewport widths and zoom levels', as
             abilitiesBeforeCards: bounds('.role-abilities').bottom <= first.top,
           };
         });
+        // Headless resize and zoom can apply a frame late; compare only layouts stable across frames.
+        const measures = async () => {
+          let previous = await measureOnce();
+          for (let attempt = 0; attempt < 20; attempt += 1) {
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const next = await measureOnce();
+            if (JSON.stringify(next) === JSON.stringify(previous)) return next;
+            previous = next;
+          }
+          return previous;
+        };
         const closed = await measures();
         await chat.click();
         await expect(page.getByRole('textbox', { name: 'Message the room' })).toBeFocused();
