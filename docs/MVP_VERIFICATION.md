@@ -1,5 +1,24 @@
 # MVP verification
 
+## Final submission release
+
+[PR #36](https://github.com/jgb23002/CodeMafia/pull/36) was verified locally on December 7–8,
+2026, against disposable PostgreSQL databases. Its commit is `f57a8b9` on `main`.
+
+| Check | Result |
+|---|---|
+| Backend (Pytest, real PostgreSQL) | 483 passed |
+| Frontend (Vitest) | 249 passed. TypeScript and production build passed. |
+| Playwright | 16 passed: standard 8, public bots 1, role abilities 3, room communication 3, synthetic-audio voice 1 |
+| Migrations | 001–011 applied to a fresh database, rolled back to 010 and upgraded again. 10 development challenges seeded. |
+| Dependency audits | `pip-audit` found no known vulnerabilities. `npm audit` found 0. |
+| Documentation | 124 internal links resolved |
+| GitHub Actions | Backend, Frontend and Integration tests passed on the PR and on `main` |
+| Production | Frontend HTTP 200. API health `ok` at schema 11. |
+
+The voice scenario uses synthetic audio in Chromium. Physical microphones and audio across
+separate networks were not part of this verification.
+
 ## Integrated release
 
 This section records the original release gate. Its counts and limitations apply

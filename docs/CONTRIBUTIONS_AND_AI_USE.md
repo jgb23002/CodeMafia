@@ -1,12 +1,34 @@
 # Team contributions and AI-use summary
 
 CSE 4095 — Agentic Programming. Compiled from git history, pull requests and the
-coursework evidence below. **Each member must confirm or correct their own row**
-before submission (comment on the final PR). Nothing here is claimed on someone's behalf.
+coursework evidence below. Nothing here is claimed on someone's behalf.
 
-**Confirmation status (checked December 8, 2026):** no member has yet posted a confirmation
-or correction of their row. GitHub shows no comments from teammates on PRs #27–#37 or on
-the issues. Every row below therefore remains unconfirmed by its member.
+**Confirmation status (checked December 8, 2026):** members are invited to confirm or
+correct their own row, a team convention that the course syllabus does not require. No
+member has posted such a confirmation. Teammates' own descriptions of their work are in
+the PRs they wrote (#1, #2, #18, #19, #20, #24, #25, #26). Each row is checked against
+Git below.
+
+## Original four-week plan
+
+The team planned the project in the *CodeMafia Equal Workload – Four-Week Project
+Tracker*, a shared spreadsheet kept outside the repository. It defines 48 tasks over
+Weeks 11–14: 12 tasks and 32 effort points for each member, 128 points in total. It also
+sets 12 MVP acceptance criteria, weekly integration gates and the review policy described
+under [reviews](#recorded-reviews-and-ci). The tracker's status columns were never
+updated, so completion is verified from Git and pull requests instead.
+
+| Member | Planned responsibilities (task IDs) | Delivered, by Git evidence |
+|---|---|---|
+| Jiya | Rules and contracts, sessions, GitHub setup (CM-11-JI); secret roles, role UI and tests (CM-12-JI); integration, reconnect and cross-review of Michael (CM-13-JI); release, demo and documentation (CM-14-JI) | All planned areas, in PRs #17, #22, #23, #27, #28 and #36 |
+| Priyanshi | Frontend foundation, lobby UI and UI tests (CM-11-PR); round engine, voting and round UI (CM-12-PR); round integration, rules tests and cross-review of Jiya (CM-13-PR); UX polish, regression and demo (CM-14-PR) | Week 11 in PR #2; round and voting UI with rules tests in #24; final-vote display and 4→3→2 tests in #26; cross-review comment on #23. She reported in #24 that she built her own engine, which the team replaced with Jiya's. |
+| Gabriella | Schema and migrations, challenge seeds and data tests (CM-11-GA); challenge engine, UI and tests (CM-12-GA); challenge integration, edge-case tests and cross-review of Priyanshi (CM-13-GA); challenge polish, QA and demo walkthrough (CM-14-GA) | Week 12 in PRs #19 and #20. Week 14 challenge polish, answer-rule change, local cross-browser QA and demo walkthrough in #25, which reached `main` through c6a6bba with Gabriella as co-author. Week 11 items: see the Git verification note. |
+| Michael | FastAPI foundation, CI and environments, deployment path (CM-11-MI); sabotage engine, results and sabotage UI (CM-12-MI); sabotage integration, full-match E2E and cross-review of Gabriella (CM-13-MI); production deployment, reliability and DEPLOYMENT.md (CM-14-MI) | Backend CI in PR #1. Winner evaluation, result timestamps, results API and sabotage validation in #18. Git shows no commits from him for the Week 13–14 tasks. |
+
+The planned MVP acceptance criteria were met by the integrated release, as recorded in
+the [MVP verification](MVP_VERIFICATION.md). The criteria covered joining, secret roles,
+the phase loop, voting, elimination, challenges, sabotage, winning, persistence,
+deployment and documentation.
 
 ## Contributions
 
@@ -17,11 +39,14 @@ the issues. Every row below therefore remains unconfirmed by its member.
 | Gabriella Luciani | PostgreSQL schema/migrations and challenge seeds (Phase 1); challenge engine with shared timer and penalties, challenge screen, and their tests (Week 12) | Commits 39c2a91, 075923a, c013bc8, 69447bd, afc2e57, 65ac629 in PRs #19 and #20 (on `main` as 3849c14, b53b85a, 6ad971d, 1a2cd03, b2e90e8, 60cebd7); PR #25 |
 | Michael Garcia | Backend CI workflow; FastAPI foundation and deployment notes (Phase 1); winner evaluation, durable results with timestamps, results API and sabotage validation (Week 12) | Commits ac58d0e, 04e05ad, 8e38579, 8833af6, a3e9551; PRs #1 and #18 |
 
-**Assigned but not delivered as planned:** the Week 12 round engine, voting and round UI
-(CM-12-PR-1/2/3, Priyanshi) and the sabotage UI/match summary (CM-12-MI-3, Michael) were
-never pushed (noted in PR #21). To unblock the MVP, Jiya built these during final
-integration and labelled them as integration work. Priyanshi and Michael are asked to
-review that code on the integration PR and say how they want it credited.
+**Reassigned or completed by another member:**
+- The Week 12 round engine and voting rules (CM-12-PR-1/2) and the sabotage UI and match
+  summary (CM-12-MI-3) were not pushed by Week 12 (noted in PR #21). Jiya built them during
+  integration in PR #23. Priyanshi later explained in #24 that her own engine was built
+  locally and replaced. Her rules work became tests against the kept engine.
+- Michael's Week 13–14 tasks (CM-13-MI, CM-14-MI) have no commits from him. Jiya
+  committed the production deployment documentation and upgrade commands (PRs #27, #29,
+  #30, #32), and the Render and Neon configuration itself sits outside Git.
 
 Priyanshi added the phase indicator, voting and spectator UX in #24, and the
 final vote display and rules tests in #26. Gabriella contributed challenge
@@ -37,7 +62,36 @@ That code entered `main` in Jiya's Phase 1 consolidation commit 0d0abb1 (PR #17)
 shared outside Git cannot be seen here, so Gabriella and Michael should confirm or correct
 these items in their rows.
 
+## Work beyond the original plan
+
+After the MVP (PR #23, merged December 1), Jiya authored and merged the following pull
+requests. The [AI-use table](#ai-use) records the AI assistance for each.
+
+| Stage | PRs | Verified changes |
+|---|---|---|
+| Release hardening | [#27](https://github.com/jgb23002/CodeMafia/pull/27), [#28](https://github.com/jgb23002/CodeMafia/pull/28) | Persisted final scores and reopenable match history (migrations 004–005), challenge-clue protection and private production seeds, accessibility and routing fixes, React Router upgrade, documentation consolidation |
+| Features beyond the proposal's MVP | [#29](https://github.com/jgb23002/CodeMafia/pull/29), [#30](https://github.com/jgb23002/CodeMafia/pull/30), [#31](https://github.com/jgb23002/CodeMafia/pull/31) | Public matchmaking with ready countdown (migration 006), PostgreSQL-backed bot filling (migration 007), WebRTC voice with STUN and optional TURN, audited frontend lockfile, guarded Render and Neon upgrade procedure, homepage heading fix |
+| Peer-feedback improvements | [#32](https://github.com/jgb23002/CodeMafia/pull/32), [#33](https://github.com/jgb23002/CodeMafia/pull/33) | Room text chat, match-long voice, Skip Discussion, Skip Vote, solve notifications, leave confirmation (migration 008); tutorial and offline practice, avatars and remembered names (migration 009), voice recovery, round objectives. See the [peer feedback record](PEER_FEEDBACK_IMPLEMENTATION.md). |
+| Optional features from the proposal | [#34](https://github.com/jgb23002/CodeMafia/pull/34) | Detective investigation, Hacker sabotage recovery and Civilian time extension with a private ability panel (migration 010); chat and voice in every room screen with moderation (migration 011) |
+| Final usability and submission | [#35](https://github.com/jgb23002/CodeMafia/pull/35), [#36](https://github.com/jgb23002/CodeMafia/pull/36), [#38](https://github.com/jgb23002/CodeMafia/pull/38) | Responsive gameplay and communication layout, repository cleanup, README and screenshots, final verification, academic evidence records |
+
+The proposal kept the MVP to shared non-Mafia abilities and external discussion. It
+listed special character abilities and real-time chat as optional features.
+
 ## Recorded reviews and CI
+
+The tracker's merge policy asked for one approval from a member other than the author,
+passing CI before merge, and no self-approval by Jiya. Week 13 paired the cross-reviews:
+Jiya reviews Michael, Priyanshi reviews Jiya, Gabriella reviews Priyanshi, and Michael
+reviews Gabriella. The syllabus encourages code review but does not require an approval
+on every PR. Branch protection on `main` currently requires zero approvals.
+
+| Week 13 pairing | Recorded outcome |
+|---|---|
+| Jiya → Michael (CM-13-JI-3) | No formal review. Jiya resolved conflicts and fixed the escape reason on #18 before merging it ([comment](https://github.com/jgb23002/CodeMafia/pull/18#issuecomment-7050891489)). |
+| Priyanshi → Jiya (CM-13-PR-3) | Review comment with findings on #23. Not a formal approval. |
+| Gabriella → Priyanshi (CM-13-GA-3) | Not recorded |
+| Michael → Gabriella (CM-13-MI-3) | Not recorded |
 
 Automated CI and human review are recorded separately. Passing checks do not mean a
 teammate reviewed the change.
@@ -50,11 +104,12 @@ teammate reviewed the change.
 | Cross-browser QA results comment (CM-14-GA-2) | Gabriella | Dec 1, 2026 | [PR #25 comment](https://github.com/jgb23002/CodeMafia/pull/25#issuecomment-7326137736) |
 | Week 13 cross-review of session, roles and game flow (CM-13-PR-3) | Priyanshi | Dec 2, 2026 | [PR #23 comment](https://github.com/jgb23002/CodeMafia/pull/23#issuecomment-7335407782) |
 
-No other PR has a recorded GitHub review. PRs #33, #34, #35 and #36 were opened and merged
-by Jiya. Backend, Frontend and Integration tests passed on each one, and none has a
-review or comment from another member. PR #37 changed only five commit messages from
-December 3 and left the code unchanged. CI passed, and GitHub marked it merged when
-`main` was updated.
+No other PR has a recorded GitHub review. Jiya merged every PR from #17 onward, including
+teammates' PRs, as integration lead. Her own PRs #23 and #27–#38 have no approval from
+another member, an exception to the team's review policy. Backend, Frontend and
+Integration tests passed on PRs #33–#38. That is automated verification, not human review.
+PR #37 changed only five commit messages from December 3 and left the code unchanged.
+GitHub marked it merged when `main` was updated.
 
 ## Week 11 foundation issue register
 
