@@ -9,6 +9,11 @@ from backend.app.database import Database
 
 SEED_FILE = Path(__file__).resolve().parents[2] / "data" / "challenges.json"
 ESCAPE_DECK = SEED_FILE.with_name("challenges-escape.json")
+# Gabriella's 10 challenges (multiple choice / number, with code, hints and explanations),
+# under the same IDs, rounds and kinds as CM01–CM10. Development/test only: their answers
+# are public, so they can never be the private release set.
+CHALLENGE_DECK = SEED_FILE.with_name("challenges-gabriella.json")
+DEVELOPMENT_DECKS = {"escape": ESCAPE_DECK, "gabriella": CHALLENGE_DECK}
 
 
 def load_challenges(path: Path = SEED_FILE) -> list[dict]:
@@ -36,6 +41,11 @@ def load_challenges(path: Path = SEED_FILE) -> list[dict]:
             for answer in answers
         ):
             raise ValueError("Answers must be nonempty normalized strings.")
+        # Optional answer formats (Gabriella's challenge section). Imported here: the
+        # challenges package imports this module at load time.
+        from backend.app.challenges.formats import validate_format
+
+        validate_format(row["answer_key"])
     return challenges
 
 
@@ -90,15 +100,25 @@ def seed_challenges(
     database: Database,
     *,
     release_file: Path | None = None,
-    alternate_development_deck: bool = False,
+    alternate_development_deck: bool | str = False,
 ) -> int:
+    """``alternate_development_deck``: True or "escape" for the escape deck, "gabriella" for
+    Gabriella's challenge deck. Development/test databases only."""
     if release_file and alternate_development_deck:
         raise ValueError("A development deck cannot be used for a release database.")
     inserted = 0
     challenges = (
         load_release_challenges(release_file)
         if release_file
-        else load_challenges(ESCAPE_DECK if alternate_development_deck else SEED_FILE)
+        else load_challenges(
+            DEVELOPMENT_DECKS[
+                "escape"
+                if alternate_development_deck is True
+                else alternate_development_deck
+            ]
+            if alternate_development_deck
+            else SEED_FILE
+        )
     )
     with database.connect() as connection:
         for challenge in challenges:

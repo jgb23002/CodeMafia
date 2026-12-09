@@ -138,13 +138,37 @@ export type ChallengeStatus = 'OPEN' | 'SOLVED' | 'CLOSED';
 export type Winner = 'NON_MAFIA' | 'MAFIA';
 
 /** One challenge as players see it. The answer key never leaves the server. */
+/** How a challenge is answered (Gabriella's challenge formats). Plain text by default. */
+export type AnswerType = 'TEXT' | 'NUMBER' | 'CHOICE';
+/** PER_PLAYER: 3 tries per player (team rule). TEAM_SHARED: Gabriella's PROPOSED shared tries. */
+export type TryRule = 'PER_PLAYER' | 'TEAM_SHARED';
+
+export interface ChallengeOption {
+  id: string;
+  text: string;
+}
+
 export interface Challenge {
   id: string;
   type: ChallengeType;
   prompt: string;
   status: ChallengeStatus;
-  /** Tries this player has left on this challenge (max 3). */
+  /** Tries this player has left on this challenge (max 3; max 1 with TEAM_SHARED). */
   attemptsLeft: number;
+  /* ---- Optional display fields (plain text challenges leave them empty) ---- */
+  answerType?: AnswerType;
+  title?: string | null;
+  background?: string | null;
+  /** Code shown with line numbers ("which line?" questions count blank lines too). */
+  code?: string | null;
+  options?: ChallengeOption[] | null;
+  hint?: string | null;
+  /** Only once nobody can answer the challenge anymore. */
+  explanation?: string | null;
+  correctAnswer?: string | null;
+  /** TEAM_SHARED only: the team's remaining tries on this challenge. */
+  triesLeft?: number | null;
+  youTried?: boolean;
 }
 
 /** The current round's challenges plus the team's escape progress. */
@@ -162,6 +186,8 @@ export interface ChallengeBoard {
   /** Seconds left on the shared timer when the server answered, or null. */
   secondsRemaining: number | null;
   challenges: Challenge[];
+  /** Which try rule the server uses. Older servers omit it (PER_PLAYER). */
+  tryRule?: TryRule;
   /** Set while a HIDE_CLUE sabotage masks the escape prompt. */
   clueHiddenUntil?: string | null;
   winner: Winner | null;
@@ -174,6 +200,10 @@ export interface AnswerResult {
   solvedCount: number;
   escapeTarget: number;
   attemptsLeft: number;
+  /** TEAM_SHARED only: the team's tries left after this answer. */
+  triesLeft?: number | null;
+  /** TEAM_SHARED only: correct, but a teammate already solved it (never counted twice). */
+  alreadySolved?: boolean;
   /** Seconds taken off the shared timer by this answer (15 when wrong, else 0). */
   penaltySeconds: number;
   deadline: string | null;

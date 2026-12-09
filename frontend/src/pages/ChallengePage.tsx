@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
-import type { AnswerResult, Challenge, ChallengeBoard } from '../api/types';
+import type { AnswerResult, Challenge, ChallengeBoard, TryRule } from '../api/types';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
@@ -35,7 +35,13 @@ function applyResult(board: ChallengeBoard, result: AnswerResult): ChallengeBoar
     challenges: board.challenges.map(
       (c): Challenge =>
         c.id === result.challengeId
-          ? { ...c, attemptsLeft: result.attemptsLeft, status: result.correct ? 'SOLVED' : c.status }
+          ? {
+              ...c,
+              attemptsLeft: result.attemptsLeft,
+              triesLeft: result.triesLeft ?? c.triesLeft,
+              youTried: c.triesLeft != null ? true : c.youTried,
+              status: result.correct ? 'SOLVED' : c.status,
+            }
           : c,
     ),
   };
@@ -100,6 +106,57 @@ function Progress({ solved, target, total }: { solved: number; target: number; t
 
 type Feedback = { kind: 'correct' | 'wrong'; text: string } | null;
 
+/*
+ * Gabriella's challenge formats: multiple-choice (A–D) and number questions, code with line
+ * numbers, hints, and the explanation once nobody can answer anymore. Plain text challenges
+ * (no answerType / options / code) look and work exactly as before.
+ */
+
+/** Every line of the code, blank lines included, so "which line?" answers match. */
+export function codeLines(code: string): string[] {
+  return code.replace(/\r\n/g, '\n').split('\n');
+}
+
+function CodeBlock({ code }: { code: string }) {
+  return (
+    <pre className="challenge-snippet challenge-code" tabIndex={0} aria-label="Code, with line numbers">
+      <code>
+        {codeLines(code).map((line, index) => (
+          <span key={index} className="challenge-code__line">
+            <span className="challenge-code__number" aria-hidden="true">
+              {index + 1}
+            </span>
+            {line || ' '}
+          </span>
+        ))}
+      </code>
+    </pre>
+  );
+}
+
+/** Tries text: the team rule (per player) or the PROPOSED shared team tries. */
+export function triesText(challenge: Challenge): string {
+  if (challenge.triesLeft == null) return `${challenge.attemptsLeft} of 3 tries left`;
+  if (challenge.youTried) return 'You used your try. A teammate can still answer.';
+  return `${challenge.triesLeft} team ${challenge.triesLeft === 1 ? 'try' : 'tries'} left · 1 try each`;
+}
+
+function AnswerReview({ challenge }: { challenge: Challenge }) {
+  if (!challenge.explanation && !challenge.correctAnswer) return null;
+  const correctOption = challenge.options?.find((option) => option.id === challenge.correctAnswer);
+  return (
+    <section className="challenge-card__review" aria-label="Explanation">
+      {challenge.correctAnswer && (
+        <p className="challenge-card__correct">
+          Correct answer:{' '}
+          <strong>{correctOption ? `${correctOption.id}. ${correctOption.text}` : challenge.correctAnswer}</strong>
+        </p>
+      )}
+      {challenge.explanation && <p>{challenge.explanation}</p>}
+    </section>
+  );
+}
+
 interface ChallengeCardProps {
   code: string;
   token: string;
@@ -115,6 +172,7 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
   const api = useApi();
   const inputId = useId();
   const [answer, setAnswer] = useState('');
+  const answerType = challenge.answerType ?? 'TEXT';
   const [feedback, setFeedback] = useState<Feedback>(null);
   const submit = useMutation((value: string) => api.submitAnswer(code, token, challenge.id, value, round));
 
@@ -135,7 +193,10 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
     const result = await submit.run(value);
     if (result.ok) {
       onResult(result.data);
-      if (result.data.correct) {
+      if (result.data.alreadySolved) {
+        setFeedback({ kind: 'correct', text: 'Correct! A teammate solved it first, so it only counts once.' });
+        setAnswer('');
+      } else if (result.data.correct) {
         setFeedback({ kind: 'correct', text: 'Correct!' });
         setAnswer('');
       } else {
@@ -144,7 +205,7 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
           text: `Not quite — ${result.data.penaltySeconds || 15} seconds lost.`,
         });
       }
-    } else if (['CHALLENGE_RESOLVED', 'TIME_EXPIRED', 'WRONG_PHASE', 'ATTEMPT_LIMIT', 'STALE_STATE', 'CHALLENGE_NOT_FOUND'].includes(result.error.code)) {
+    } else if (['CHALLENGE_RESOLVED', 'TIME_EXPIRED', 'WRONG_PHASE', 'ATTEMPT_LIMIT', 'ALREADY_TRIED', 'STALE_STATE', 'CHALLENGE_NOT_FOUND'].includes(result.error.code)) {
       // The board changed under us: fetch the latest state.
       onStale();
     }
@@ -163,31 +224,69 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
       </header>
 
       <p className="challenge-card__objective">{challengeObjective(round, challenge.type)}</p>
-      <ChallengePrompt text={challenge.prompt} coding={challenge.type === 'CODING'} />
+      {challenge.title && <h3 className="challenge-card__title">{challenge.title}</h3>}
+      {challenge.background && <p className="challenge-card__background">{challenge.background}</p>}
+      {challenge.code ? (
+        <>
+          <ChallengePrompt text={challenge.prompt} coding={false} />
+          <CodeBlock code={challenge.code} />
+        </>
+      ) : (
+        <ChallengePrompt text={challenge.prompt} coding={challenge.type === 'CODING'} />
+      )}
+      {challenge.hint && (
+        <details className="challenge-card__hint">
+          <summary>Hint</summary>
+          <p>{challenge.hint}</p>
+        </details>
+      )}
 
       <form className="challenge-card__form" onSubmit={handleSubmit} noValidate>
-        <label htmlFor={inputId} className="visually-hidden">
-          Answer for {challenge.id}
-        </label>
-        <input
-          id={inputId}
-          className="field__input challenge-card__input"
-          value={answer}
-          onChange={(e) => setAnswer(e.target.value)}
-          maxLength={2000}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={solved ? 'Solved' : 'Your answer'}
-          disabled={locked}
-        />
+        {answerType === 'CHOICE' && challenge.options ? (
+          <fieldset className="challenge-choices" disabled={locked}>
+            <legend className="visually-hidden">Answer for {challenge.id}</legend>
+            {challenge.options.map((option) => (
+              <label key={option.id} className="challenge-choice">
+                <input
+                  type="radio"
+                  name={inputId}
+                  value={option.id}
+                  checked={answer === option.id}
+                  onChange={() => setAnswer(option.id)}
+                />
+                <span className="challenge-choice__id">{option.id}</span>
+                <span className="challenge-choice__text">{option.text}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <>
+            <label htmlFor={inputId} className="visually-hidden">
+              Answer for {challenge.id}
+            </label>
+            <input
+              id={inputId}
+              className="field__input challenge-card__input"
+              value={answer}
+              onChange={(e) => setAnswer(e.target.value)}
+              maxLength={2000}
+              autoComplete="off"
+              spellCheck={false}
+              inputMode={answerType === 'NUMBER' ? 'decimal' : undefined}
+              placeholder={solved ? 'Solved' : answerType === 'NUMBER' ? 'A number' : 'Your answer'}
+              disabled={locked}
+            />
+          </>
+        )}
         <Button type="submit" loading={submit.pending} loadingText="Checking…" disabled={locked}>
           Submit
         </Button>
       </form>
 
       <p className="challenge-card__attempts">
-        {solved ? 'Component recovered. Your team solved this one.' : `${challenge.attemptsLeft} of 3 tries left`}
+        {solved ? 'Component recovered. Your team solved this one.' : triesText(challenge)}
       </p>
+      <AnswerReview challenge={challenge} />
 
       <div className="challenge-card__feedback" aria-live="polite">
         {feedback && (
@@ -203,9 +302,17 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
   );
 }
 
-/** One line telling players the rules of the challenge phase. */
+/** One line telling players the rules of the challenge phase (team rule, the default). */
 export const CHALLENGE_INSTRUCTIONS =
   'Solve both challenges before the timer runs out. Each player gets 3 tries per challenge, and every wrong answer costs the whole team 15 seconds. Capitals and extra spaces don’t matter.';
+
+/** Rules line for Gabriella's PROPOSED shared team tries (CODEMAFIA_CHALLENGE_TRY_RULE=TEAM_SHARED). */
+export const SHARED_TRIES_INSTRUCTIONS =
+  'Solve both challenges before the timer runs out. Each player gets 1 try per challenge, and your team shares 2 tries on multiple choice and 3 on other questions. Every wrong answer costs the whole team 15 seconds.';
+
+export function instructionsFor(rule: TryRule | undefined): string {
+  return rule === 'TEAM_SHARED' ? SHARED_TRIES_INSTRUCTIONS : CHALLENGE_INSTRUCTIONS;
+}
 
 const PENALTY_NOTICE_MS = 4000;
 
@@ -308,7 +415,7 @@ export function ChallengePage({ embedded = false, onChange, solvedCount, clockCh
     return (
       <div className="challenge-page challenge-page--embedded">
         {stale && <Banner>Connection lost. Showing the last known challenges while we reconnect…</Banner>}
-        <p className="challenge-instructions">{CHALLENGE_INSTRUCTIONS}</p>
+        <p className="challenge-instructions">{instructionsFor(board.tryRule)}</p>
         <PenaltyNotice seconds={penaltyLost} />
         {board.clueHiddenUntil && (
           <Banner>The Mafia sabotaged this round: the escape clue is hidden for a moment.</Banner>
@@ -360,7 +467,7 @@ export function ChallengePage({ embedded = false, onChange, solvedCount, clockCh
       </header>
 
       <Progress solved={board.solvedCount} target={board.escapeTarget} total={board.totalChallenges} />
-      <p className="challenge-instructions">{CHALLENGE_INSTRUCTIONS}</p>
+      <p className="challenge-instructions">{instructionsFor(board.tryRule)}</p>
       <PenaltyNotice seconds={penaltyLost} />
 
       {board.phase !== 'CHALLENGE' && board.phase !== 'GAME_OVER' && (

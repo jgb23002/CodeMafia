@@ -72,6 +72,14 @@ class PostgresChallengeTransaction(PostgresTransaction):
         )
         return {row["challenge_id"]: row["attempts"] for row in rows}
 
+    def challenge_attempt_counts(self, session_id: str) -> dict[str, int]:
+        rows = self.connection.execute(
+            """SELECT challenge_id, count(*) AS attempts FROM attempts
+               WHERE session_id = %s GROUP BY challenge_id""",
+            (session_id,),
+        )
+        return {row["challenge_id"]: row["attempts"] for row in rows}
+
     def get_deadline(self, session_id: str, round_number: int) -> datetime | None:
         row = self.connection.execute(
             "SELECT deadline FROM challenge_timers WHERE session_id = %s AND round = %s",

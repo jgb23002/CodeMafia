@@ -35,6 +35,10 @@ class ChallengeTransaction(SessionTransaction, Protocol):
         """Challenge ID -> number of answers this player has submitted."""
         ...
 
+    def challenge_attempt_counts(self, session_id: str) -> dict[str, int]:
+        """Challenge ID -> answers submitted by the whole room (shared team tries)."""
+        ...
+
     def get_deadline(self, session_id: str, round_number: int) -> datetime | None: ...
 
     def set_deadline(

@@ -39,6 +39,8 @@ class Settings:
     public_bots_enabled: bool = False
     public_bot_delays: tuple[int, ...] = (3, 5, 7)
     bot_solve_probability: float = 0.55
+    # Challenge try rule: PER_PLAYER (team rule, default) or TEAM_SHARED (Gabriella's PROPOSED rule).
+    challenge_try_rule: str = "PER_PLAYER"
     voice_enabled: bool = True
     voice_public_enabled: bool = False
     voice_stun_urls: tuple[str, ...] = ()
@@ -74,6 +76,10 @@ class Settings:
             )
         if not 0 <= self.bot_solve_probability <= 1:
             raise ValueError("Bot solve probability must be between 0 and 1.")
+        if self.challenge_try_rule not in ("PER_PLAYER", "TEAM_SHARED"):
+            raise ValueError(
+                "CODEMAFIA_CHALLENGE_TRY_RULE must be PER_PLAYER or TEAM_SHARED."
+            )
         if self.voice_turnix_token and self.voice_turn_urls:
             raise ValueError("Configure one TURN credential provider.")
         if self.voice_relay_only and not self.turn_configured:
@@ -130,6 +136,9 @@ class Settings:
             bot_solve_probability=float(
                 os.getenv("CODEMAFIA_BOT_SOLVE_PROBABILITY", "0.55")
             ),
+            challenge_try_rule=os.getenv("CODEMAFIA_CHALLENGE_TRY_RULE", "PER_PLAYER")
+            .strip()
+            .upper(),
             voice_enabled=_flag("CODEMAFIA_VOICE_ENABLED", True),
             voice_public_enabled=_flag("CODEMAFIA_VOICE_PUBLIC_ENABLED", False),
             voice_stun_urls=_urls("CODEMAFIA_VOICE_STUN_URLS"),

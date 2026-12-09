@@ -6,9 +6,11 @@ import type {
   AbilityReceipt,
   AnswerResult,
   ApiErrorBody,
+  AnswerType,
   ChallengeBoard,
   ChallengeStatus,
   ChallengeType,
+  TryRule,
   ChatMessage,
   GameApi,
   GamePhase,
@@ -86,6 +88,16 @@ interface ChallengeWire {
   prompt: string;
   status: ChallengeStatus;
   attempts_left: number;
+  answer_type?: AnswerType;
+  title?: string | null;
+  background?: string | null;
+  code?: string | null;
+  options?: { id: string; text: string }[] | null;
+  hint?: string | null;
+  explanation?: string | null;
+  correct_answer?: string | null;
+  tries_left?: number | null;
+  you_tried?: boolean;
 }
 
 interface ChallengeBoardWire {
@@ -98,6 +110,7 @@ interface ChallengeBoardWire {
   deadline: string | null;
   seconds_remaining: number | null;
   challenges: ChallengeWire[];
+  try_rule?: TryRule;
   clue_hidden_until?: string | null;
   winner: Winner | null;
 }
@@ -108,6 +121,8 @@ interface AnswerResultWire {
   solved_count: number;
   escape_target: number;
   attempts_left: number;
+  tries_left?: number | null;
+  already_solved?: boolean;
   penalty_seconds: number;
   deadline: string | null;
   seconds_remaining: number | null;
@@ -360,7 +375,19 @@ function toChallengeBoard(w: ChallengeBoardWire): ChallengeBoard {
       prompt: c.prompt,
       status: c.status,
       attemptsLeft: c.attempts_left,
+      answerType: c.answer_type,
+      title: c.title,
+      background: c.background,
+      code: c.code,
+      options: c.options,
+      hint: c.hint,
+      explanation: c.explanation,
+      correctAnswer: c.correct_answer,
+      triesLeft: c.tries_left,
+      youTried: c.you_tried,
     })),
+    // Gabriella's fields stay undefined for older servers and plain text challenges.
+    tryRule: w.try_rule,
     clueHiddenUntil: w.clue_hidden_until ?? null,
     winner: w.winner,
   };
@@ -373,6 +400,8 @@ function toAnswerResult(w: AnswerResultWire): AnswerResult {
     solvedCount: w.solved_count,
     escapeTarget: w.escape_target,
     attemptsLeft: w.attempts_left,
+    triesLeft: w.tries_left,
+    alreadySolved: w.already_solved,
     penaltySeconds: w.penalty_seconds,
     deadline: w.deadline,
     secondsRemaining: w.seconds_remaining,
