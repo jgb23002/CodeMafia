@@ -11,17 +11,25 @@ CodeMafia was presented on December 3, 2026. The team reported 34 evaluations, a
 | Features and completeness | 4.88/5 |
 | Overall impression | 4.85/5 |
 
-Feedback 32 left Features and Completeness blank, according to the team. The criterion has 33 ratings if this is the only omitted rating. The scores above are the original reported values. Individual scores were unavailable for independent recalculation.
+The team supplied aggregate scores and themes. Individual responses were unavailable
+for attribution or independent recalculation. The team reported one blank Features
+and Completeness rating (response 32).
 
 The presentation summary praised the clean interface, technical functionality, multiplayer and educational experience, coding puzzles, bot integration, and QR-code access.
 
 ## Feedback themes and implementation
 
+Room communication and match controls shipped in [PR #32](https://github.com/jgb23002/CodeMafia/pull/32).
+The tutorial, avatars, challenge objectives and connection improvements followed in
+[PR #33](https://github.com/jgb23002/CodeMafia/pull/33). Later updates added private
+role abilities and room-wide moderation, then refined gameplay layout.
+[PR #34](https://github.com/jgb23002/CodeMafia/pull/34) · [PR #35](https://github.com/jgb23002/CodeMafia/pull/35)
+
 | Feedback type | Reported issue or request | Implementation and decision | Status and evidence |
 | --- | --- | --- | --- |
 | Usability | Explain roles, rules, voting, scoring and how to start | Prominent How to Play link, five guided lessons, remembered completion or skip, and optional practice with three scripted bots | Implemented and verified in the onboarding browser scenario, including reopening after a skip and retaining completion. Practice makes no room requests or history writes. |
-| Reported bug | Voice sometimes drops or fails | Kept authenticated WebRTC and the existing active-match policy. Added microphone input selection, cleanup on input replacement, clearer retry controls and handling for stale ICE candidates | Implemented. Chromium transported synthetic audio among four seats and exercised ICE restart, device switch, mute, deafen, permission denial, reconnect and cleanup. Physical microphones and a hosted relay still need manual verification. |
-| Usability and accessibility | Provide a text alternative and a usable mobile composer | Improved existing chat with avatars, clearer read-only or unavailable states, keyboard focus, unread status and a dock that follows the visible viewport. A shared database lock suffices for reading chat. | Implemented. Backend and browser cases cover cross-room rejection, escaped text, message length, rate limits, duplicate handling and persistent history. Real phone keyboard verification is pending. |
+| Reported bug | Voice sometimes drops or fails | Added microphone input selection, cleanup on input replacement, clearer retries and handling for stale ICE candidates | Implemented. Four Chromium seats exercised synthetic audio, ICE restart, device switch, mute, deafen, permission denial, reconnect and cleanup. |
+| Usability and accessibility | Provide a text alternative and a usable mobile composer | Added room chat, then improved it with avatars, clear read-only states, keyboard focus, unread status and a dock that follows the visible viewport | Implemented. Backend and browser cases cover cross-room rejection, escaped text, message length, rate limits, duplicate handling and persistent history. |
 | Usability | Let players advance discussion and vote without choosing someone | Kept server-authoritative discussion consensus among active humans and existing abstention. Bots can advance with the game. The server still requires a strict majority for eliminations from round 3. | Already implemented and verified by PostgreSQL and browser cases. |
 | Positive feedback and reliability | Keep matches playable with fewer than four humans | Exercised complete games with 1, 2, 3 and 4 humans using the existing matchmaker and authoritative bot engine. Bots remain identified and private rooms keep their existing admission rules. | Already implemented and verified. PostgreSQL tests include automatic fill and all four winning conditions. Chromium completes a solo public match and opens saved results. |
 | Feature request | Connect puzzles into an escape sequence | Added named round missions, objectives and recovered component indicators. A new ten-question development deck follows the sequence from System Entry to Final Escape, using the existing two slots per round. | Implemented for objectives and local content. Production puzzles and the fixed shared pair per round remain in use. Rotation of approved competitive challenges is deferred. |
@@ -34,49 +42,6 @@ The presentation summary praised the clean interface, technical functionality, m
 | Reliability | Faster loading and more stable connections | Lazy-loaded How to Play and retained one game snapshot stream with incremental chat reads. Added retry delays of 2, 4 and 8 seconds for temporary failures and recovery on the online event. | Implemented and measured below. Chat tests verify backoff, terminal authorization failure and send idempotency. |
 | Feature request | Offer more authentication options | Reviewed seat tokens, host authority, room/voice isolation, protected history and answer confidentiality using the existing architecture and tests. | Existing controls verified locally. Optional cross-browser seat recovery or account linking is deferred. |
 | Feature request | Six- or eight-player lobbies and more roles | Evaluated the required rule, schema and user-interface changes and documented a separate future mode below. | Deferred to preserve the verified classic mode. |
-
-## Individual feedback traceability
-
-The supplied summary contains aggregate themes. The follow-up announced 34 individual
-responses but ended before the response text. Each entry below is reserved for
-the original source, so aggregate findings are attributed only to the summary.
-
-| Feedback | Main actionable suggestion | Related improvement | Status | Evidence or reason |
-| ---: | --- | --- | --- | --- |
-| 1 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 2 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 3 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 4 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 5 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 6 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 7 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 8 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 9 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 10 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 11 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 12 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 13 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 14 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 15 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 16 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 17 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 18 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 19 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 20 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 21 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 22 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 23 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 24 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 25 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 26 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 27 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 28 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 29 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 30 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 31 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 32 | — | — | Source entry unavailable | The team confirmed one missing criterion rating. The response text was unavailable. |
-| 33 | — | — | Source entry unavailable | No individual response or export supplied. |
-| 34 | — | — | Source entry unavailable | No individual response or export supplied. |
 
 ## Verification and performance
 
@@ -99,27 +64,13 @@ fresh local database before reviewing any private replacements. A live rotation
 would need stable versioned challenge IDs, consistent choices across a match,
 history compatibility and another review of relative difficulty.
 
-## Reproduce the evaluation scenarios
-
-Follow the [main local setup](../README.md#run-locally). Try **How to Play**,
-an offline practice round, and a public match with bot filling enabled. Use
-four separate browser profiles for private rooms, avatars, chat, voice,
-voting, and returning to a saved seat.
-
-The original feedback rehearsal used the alternate development deck. Follow
-the [seeding instructions](../DATABASE.md#setup-migration-and-repeatable-seeds)
-for that deck in a fresh local test database. The automated browser tests use
-the standard development fixture and the [QA commands](QA_CHECKLIST.md#a-automated-pass-playwright-real-backend--postgresql).
+The feedback rehearsal used the escape-themed development deck. The automated
+browser suites use the standard fixture. [Development deck setup](../DATABASE.md#setup-migration-and-repeatable-seeds) ·
+[Reproducible QA](QA_CHECKLIST.md)
 
 ## Deferred options and manual verification
 
-- **Physical voice and mobile.** Test real two-way audio on separate networks, across desktop and phone browsers. Confirm input switching, mute state, mobile keyboard behavior, safe-area placement, reconnect and release of capture when leaving. Public voice requires a verified TURN relay if enabled. Follow the [voice configuration and smoke test](DEPLOYMENT.md#online-matchmaking-and-voice).
-- **Tutorial video.** The How to Play route is the place for an optional section once the team has an approved recording, captions and transcript. Add a labelled player with playback initiated by the user and provide the transcript beside it. The current walkthrough requires no external media.
-- **Larger lobbies.** Add a versioned ruleset and capacity to sessions, with existing rooms defaulting to classic. Give each proposed 6- and 8-seat mode a separate, feature-flagged matchmaker and bot configuration. Allow multiple Civilians and define per-mode role limits before adding special roles. Set and playtest strict-majority thresholds, Mafia win and parity rules, sabotage budget and puzzle difficulty for each roster size. Validate capacity and role uniqueness in PostgreSQL and keep per-player role data private in API responses. Preserve classic DTOs and reconnect behavior. Build roster, voting and communication layouts for eight seats, then gate release on complete matches at each capacity and role configuration, concurrent admission, bot balance and real multiplayer playtests.
-- **Optional identity expansion.** Room-scoped seat credentials already support same-browser reconnect and saved history. Cross-device access would need an opt-in verified credential, explicit seat linking, revocation and a recovery flow. Display names and avatars are public preferences.
-
-## Deployment
-
-The peer feedback release introduced migration 009 and the avatar field. See the
-[current guarded existing-service upgrade](DEPLOYMENT.md#upgrade-the-existing-render-services)
-for pending migrations, health checks, and rollback.
+- **Physical voice and mobile.** Real microphones on separate networks, the hosted TURN route and physical phone keyboards still need manual verification. [Hosted QA](QA_CHECKLIST.md#public-matchmaking-and-voice)
+- **Tutorial video.** An optional video would require an approved recording, captions and a transcript.
+- **Larger lobbies.** Six- and eight-seat modes would need separate matchmaking and capacity rules, role distributions, rebalanced voting and win conditions, larger layouts and multiplayer playtests. The proposed approach versions the ruleset so existing four-seat games and history keep their original rules.
+- **Optional identity expansion.** Cross-device access would need opt-in verified identity, explicit seat linking, revocation and recovery.

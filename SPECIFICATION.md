@@ -4,8 +4,8 @@ CSE 4095 — Agentic Programming. Team: Jiya Gorasiya, Priyanshi Sitlani,
 Gabriella Luciani and Michael Garcia.
 
 The rules below describe the original MVP and the online multiplayer extensions. The
-[team sign-off record](docs/DECISIONS.md#required-agreement-record) tracks
-individual coursework approvals.
+[team agreement record](docs/DECISIONS.md#required-agreement-record) documents
+the project tracker’s agreement goal and the evidence of shared rules.
 
 ## Scope and implementation status
 
@@ -97,13 +97,16 @@ ready; VOTING closes early when every active player has voted or skipped. A NEXT
 **Challenges.** Rounds 1–5 use pairs CM01/02 … CM09/10. Answers are compared with
 server-only keys after normalizing both sides: capitals ignored, extra spaces ignored,
 numbers compared by value (12 = 12.0), comma lists item by item (agreed by the team
-Dec 1, Week 14; see backend/app/challenges/matching.py). Submitted code is never executed. Active players, including the Mafia, get three attempts per challenge. A
-wrong answer removes 15 s from the shared challenge deadline, never earlier than now.
+Dec 1, Week 14; see backend/app/challenges/matching.py). Submitted code is never
+executed. By default, active players, including the Mafia, get three attempts per
+challenge. A wrong answer removes 15 s from the shared challenge deadline, never earlier than now.
 A challenge counts once per match. The eighth unique solve ends the match immediately.
 After the server validates a first solve, every player in the room sees one notification
 with the solver's name, the challenge ID and the 10 points earned. Reloading or
 reconnecting never repeats it.
-The server redacts prompts outside the active challenge window.
+The server redacts prompts outside the active challenge window. The challenge
+API documents optional answer formats and the proposed, disabled-by-default
+shared-tries setting. [Challenge formats](API.md#challenge-formats-and-the-proposed-shared-tries-rule-gabriella-dec-2026)
 
 **Sabotage.** Only the active Mafia may sabotage during SABOTAGE: one action per round,
 three per match. Doing nothing is a pass. REDUCE_TIME removes 30 s from that round's

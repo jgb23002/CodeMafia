@@ -1,11 +1,9 @@
 # Deployment
 
-Deploy only a reviewed commit on `main`. See [MVP verification](MVP_VERIFICATION.md)
-for release evidence and the [peer feedback report](PEER_FEEDBACK_IMPLEMENTATION.md)
-for evaluation findings. The [Render static site](https://codemafia-web.onrender.com)
-uses the [Render API](https://codemafia-api.onrender.com/health) backed by Neon
-PostgreSQL. This guide covers hosting and upgrades. For development use the
-[README](../README.md#run-locally) and a local database.
+Deploy a reviewed commit on `main`. The Render static site uses a separate Render
+API backed by Neon PostgreSQL. [Frontend](https://codemafia-web.onrender.com) ·
+[API readiness](https://codemafia-api.onrender.com/health) ·
+[Local setup](../README.md#run-locally)
 
 ## Backend setup
 
@@ -37,6 +35,9 @@ development answers. Migrations run explicitly. Use a fresh production database
 if the existing one contains development fixtures. The seeder refuses to
 overwrite different puzzle definitions.
 
+`CODEMAFIA_CHALLENGE_TRY_RULE` defaults to `PER_PLAYER`. The proposed `TEAM_SHARED`
+rule can be exercised in local QA pending team agreement. [Challenge testing](QA_CHECKLIST.md#optional-challenge-formats-and-shared-tries)
+
 ### Private puzzle content
 
 Use the shape of the [public development fixture](../backend/data/challenges.json),
@@ -53,8 +54,8 @@ out of Git, frontend builds and demo material.
    `VITE_API_URL` to the final HTTPS API origin.
 3. Publish `frontend/dist` only. Configure the site to return `index.html` on
    room and history routes to support direct navigation and refresh.
-4. Verify the final HTTPS URL, CORS, deep links and a full four-player hosted
-   match. Restart the API and reopen the match from a saved seat.
+4. Verify the final HTTPS URL, CORS and room and history deep links. Follow the
+   [hosted multiplayer checks](QA_CHECKLIST.md#public-matchmaking-and-voice).
 
 ## Upgrade the existing Render services
 
@@ -100,18 +101,17 @@ The steps below apply when the deployed API requires the schema 11 upgrade.
    If the guard reports a different starting schema, confirm the deployed release
    and review the prerequisite upgrade before continuing. Existing production puzzles
    remain in place and this procedure requires no seeding.
-3. This release adds no environment variables or dependencies. Keep the existing
-   database, private puzzle, Python, CORS, matchmaking, voice and build settings.
+3. Keep the existing production settings, including the private puzzle file.
    Resume `codemafia-api`, deploy the approved commit and check
    `https://codemafia-api.onrender.com/health` for HTTP 200 and
    `{"status":"ok","database":"ok","schema_version":11}`. Then deploy the
    same commit to `codemafia-web` and test `https://codemafia-web.onrender.com`.
-   Verify existing history and do a four-player private match and a public bot
-   match. Check role abilities, anonymous recovery notices, private investigation,
-   chat, reconnect and final scores.
+   Reopen existing history, then run the [hosted multiplayer checks](QA_CHECKLIST.md#public-matchmaking-and-voice)
+   and [role-ability checks](QA_CHECKLIST.md#role-abilities-and-room-communication).
    [Render deploy controls](https://render.com/docs/deploys)
-4. If the API fails after the migration, keep the database at schema 011 and
-   diagnose the startup failure. Prefer repairing the configuration or deploying a
+4. If the API fails after the migration, check startup logs for database connectivity,
+   schema or private puzzle validation failures. Keep the database at schema 011
+   while investigating. Repair the configuration or deploy a
    reviewed build compatible with 011. Previous API builds may reject the new
    schema at startup. A Render rollback changes only the service
    build. For database recovery, first verify the pre-upgrade restore point on a
@@ -124,9 +124,9 @@ The steps below apply when the deployed API requires the schema 11 upgrade.
 1. Keep the API at one Render instance and one Uvicorn worker while signaling is
    in memory. Starting at the repository root, run
    `python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port "$PORT" --workers 1 --ws-max-size 12288`.
-   Keep the exact frontend HTTPS origin in CORS. Render supports `wss` on the same
-   public port as HTTP. Free services can sleep after 15 minutes without traffic.
-   Instance replacement closes signaling sockets. Wait for readiness and use
+   Render uses `wss` on the same public service port as HTTP. An idle free service
+   may need to wake before readiness succeeds. Instance replacement closes signaling
+   sockets. Wait for readiness and use
    **Reconnect voice** if a socket drops and the automatic retries give up.
    [Render WebSockets](https://render.com/docs/websocket)
    [Render free-service limits](https://render.com/docs/free)

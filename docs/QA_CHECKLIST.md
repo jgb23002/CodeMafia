@@ -1,31 +1,53 @@
-# Challenge QA checklist (CM-14-GA-2)
+# QA checklist
 
-Owner: Gabriella. Purpose: cross-browser QA of the challenge phase plus the challenge/reload test.
-Record failures and retests in the [issue log](#issue-log).
+Use this guide to reproduce backend, frontend, browser and hosted checks.
+Gabriella Luciani’s Week 14 challenge QA (CM-14-GA-2) is recorded with the
+[Windows results](#historical-windows-browser-results) and [issue log](#issue-log).
+See [MVP verification](MVP_VERIFICATION.md) for release results.
 
-The [deployed site](https://codemafia-web.onrender.com) and [public API health](https://codemafia-api.onrender.com/health)
-are available for hosted smoke checks. Use a disposable local database for
-the development-answer walkthrough and the API restart test.
+## Backend and frontend tests
 
-> Historical evidence. Gabriella Luciani reported the local Windows 11 results below on
-> `931bc03`, 2026-12-01, using the real backend and PostgreSQL 16. [Setup correction](https://github.com/jgb23002/CodeMafia/commit/926b19bbcaaba2f684b45b9a7bab87c1a328b3fc) · [Browser results](https://github.com/jgb23002/CodeMafia/commit/b99332fa76a5092d1db2a9b4e710b25d3fa42585)
+Follow the [local setup](../README.md#run-locally). Create a disposable PostgreSQL
+database ending in `_test`. Run suites that share this database one at a time.
+
+```sh
+createdb -h 127.0.0.1 codemafia_test
+export CODEMAFIA_ENV=development
+export CODEMAFIA_TEST_DATABASE_URL=postgresql://127.0.0.1:5432/codemafia_test
+.venv/bin/python -m pytest backend/tests -q
+.venv/bin/python -m ruff check backend
+.venv/bin/python -m ruff format --check backend
+cd frontend
+npm test
+npm run typecheck
+npm run build
+```
+
+The backend suite includes concurrency, authorization, rules, persistence and
+migrations against real PostgreSQL. The frontend build also checks for bundled
+development answers. Disconnect other database clients before running guarded
+upgrade tests, which require an exclusive test database connection.
 
 ## A. Automated pass (Playwright, real backend + PostgreSQL)
 
-On macOS/Linux, run this from the repository root after following the
-[local setup](../README.md#run-locally) and creating a disposable `codemafia_test`
-database. Use the local URL for that database. Playwright creates rooms on
-ports 18000 (API) and 15173 (frontend).
+Run this from the repository root on macOS/Linux with the disposable database
+above and the standard development deck. Playwright starts its own API on port
+18000 and frontend on port 15173. Use [Windows setup](#windows-setup) for PowerShell.
 
 ```sh
 export CODEMAFIA_ENV=development
 export CODEMAFIA_DATABASE_URL=postgresql://127.0.0.1:5432/codemafia_test
+export CODEMAFIA_CHALLENGE_TRY_RULE=PER_PLAYER
 .venv/bin/python -m backend.app.db migrate up
 .venv/bin/python -m backend.app.db seed
 cd frontend
 export CODEMAFIA_PYTHON="$(cd .. && pwd)/.venv/bin/python"
 npx playwright install chromium
 npm run test:e2e
+PW_PUBLIC_BOTS=true npm run test:e2e
+PW_ROLE_ABILITIES=true npm run test:e2e
+PW_ROOM_COMMUNICATION=true npm run test:e2e
+PW_REAL_MEDIA=true npm run test:e2e
 ```
 
 `frontend/e2e/challenges.spec.ts` checks the challenge phase in four browser sessions:
@@ -33,12 +55,20 @@ npm run test:e2e
 - a reload **in the middle of** the challenge phase keeps progress, tries and the timer;
 - answers ignore capitals and compare numbers by value (`hello`, `12.0`);
 - early close when both challenges are solved;
-- no response the browsers receive contains answer keys.
+- no response contains a private answer-key object or exposes an answer for an open card.
 
-`frontend/e2e/game.spec.ts` (team) covers the lobby, roles, a full round, reload and reconnect.
+`frontend/e2e/game.spec.ts` covers the lobby, roles, a full round, reload and reconnect.
+The [layout scenario](../frontend/e2e/room-layout.spec.ts) covers 11 widths from
+320 to 2560 px at 100%, 125%, and 150% CSS zoom. Check native browser zoom and
+physical mobile keyboards manually. The solo public scenario completes a bot match,
+checks that bots stay out of voice, and reopens the scored results from history.
 
-The table records the Windows run. Commands are shown in PowerShell and run from
-`frontend/`. See [Windows setup](#windows-setup) for prerequisites.
+### Historical Windows browser results
+
+Gabriella reported these Windows 11 results on `931bc03` on December 1, 2026,
+using the real backend and PostgreSQL 16. The table also retains the unfilled
+browser and viewport checks from that run. Run the PowerShell commands from `frontend/`.
+[Setup correction](https://github.com/jgb23002/CodeMafia/commit/926b19bbcaaba2f684b45b9a7bab87c1a328b3fc) · [Browser results](https://github.com/jgb23002/CodeMafia/commit/b99332fa76a5092d1db2a9b4e710b25d3fa42585)
 
 | Browser | Command | Result |
 |---|---|---|
@@ -53,8 +83,10 @@ Clear a setting before the next row: `Remove-Item Env:PW_CHANNEL` (or `PW_BROWSE
 
 ## B. Manual pass (what a person must look at)
 
-For local rehearsals, start the app with the demo timings in the [demo guide](DEMO_PLAN.md). Use the development fixtures for the example answers in rows 3 and 4. Open four windows (e.g. Chrome, Edge,
-Firefox, and Chrome Incognito), create a room in one and join from the other three.
+Use the standard development deck and four isolated browser profiles. Create a
+private room in one and join from the other three. For a shorter local run, set
+`CODEMAFIA_PHASE_SECONDS=8,60,20,20,6` before starting the API. The values are
+seconds for Sabotage, Challenge, Discussion, Voting and Results, in that order.
 
 | # | Check | Expected | Chrome | Edge | Firefox | Phone 360 px |
 |---|---|---|---|---|---|---|
@@ -68,11 +100,29 @@ Firefox, and Chrome Incognito), create a room in one and join from the other thr
 | 8 | Timer reaches 0 | "Time's up", inputs disabled, the game moves to Discussion | [ ] | [ ] | [ ] | [ ] |
 | 9 | Early close | Solving both moves everyone to Discussion before the timer ends | [ ] | [ ] | [ ] | [ ] |
 | 10 | Sabotage: hide clue | Escape prompt hidden ~30 s with a banner, then shown | [ ] | [ ] | [ ] | [ ] |
-| 11 | Sabotage: reduce time | Banner says 30 s were cut; timer is shorter that round only | [ ] | [ ] | [ ] | [ ] |
+| 11 | Sabotage reduces time | The timer is shorter in that round only. With a 60 s base, 30 s are removed. | [ ] | [ ] | [ ] | [ ] |
 | 12 | Layout at 360 px | No sideways scrolling; buttons reachable; timer visible | — | — | — | [ ] |
-| 13 | No answer keys (DevTools → Network → `challenges`, `answers`) | Responses show prompts only, never `accepted` / `answer_key` | [ ] | [ ] | [ ] | — |
+| 13 | Answer privacy (DevTools → Network → `challenges`, `answers`) | No `accepted` or `answer_key` fields. An open card has no revealed answer or explanation. | [ ] | [ ] | [ ] | — |
 
 Phone width: DevTools → device toolbar (Ctrl+Shift+M) → width 360.
+
+### Optional challenge formats and shared tries
+
+On a fresh, migrated `_test` database, run
+`python -m backend.app.db seed --development-deck gabriella` with the local
+database URL set. Round 1 has a number question with line-numbered code (blank
+lines are numbered) and a multiple-choice escape card. Submit a malformed answer
+through the authenticated answers endpoint and confirm it uses no attempt or time.
+Solve one card and confirm that only the resolved card can show the correct answer
+and explanation while the phase stays open. Verify **Hide clue** also hides the
+escape background, hint and code.
+
+To exercise the proposed rule locally, restart the API with
+`CODEMAFIA_CHALLENGE_TRY_RULE=TEAM_SHARED`. Check one attempt per player, two team
+attempts for a choice card and three for other cards. While the phase is open,
+submit a correct answer through the API for a solved card and check for an
+acknowledgment with no additional solve or score. Restore `PER_PLAYER` for the
+standard browser suites. [Answer API](../API.md#challenge-formats-and-the-proposed-shared-tries-rule-gabriella-dec-2026)
 
 ## C. Restart test (persistence)
 
@@ -80,6 +130,22 @@ Phone width: DevTools → device toolbar (Ctrl+Shift+M) → width 360.
 |---|---|---|---|
 | 1 | During Challenges, stop the backend (Ctrl+C) and start it again | Windows show "Connection lost…" while it's down, then recover | [ ] |
 | 2 | After restart | Solved count and tries persist. The server retains the deadline and catches up if it elapsed during restart. | [ ] |
+
+### Complete matches and saved results
+
+Use a disposable database and four isolated seats per match. Confirm that votes
+in Rounds 1–2 record suspicion and keep all four players active.
+
+| Match | Action | Expected result |
+|---|---|---|
+| Escape | Solve both challenges in each of Rounds 1–4 | `NON_MAFIA / ESCAPED` on the eighth solve |
+| Mafia vote | Eliminate the Mafia with three votes in Round 3 | `NON_MAFIA / MAFIA_ELIMINATED` |
+| Round limit | Finish Round 5 without an earlier win | `MAFIA / ROUND_LIMIT` |
+| Parity | Eliminate a non-Mafia player in Round 3 and another in Round 4 | `MAFIA / MAFIA_PARITY` |
+
+Confirm the reason, four revealed roles, 100 points per winning player and 10
+points per first solve across clients. Restart the backend and reopen each result
+from Match History with a saved seat. A seat from another room should be denied.
 
 ## D. Release blockers
 
@@ -124,33 +190,27 @@ Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desync
 | 1 | 2026-12-01 | All (code review) | B3 | Only the player who answered wrong was told about the 15 s penalty; teammates just saw the timer jump | Minor | Penalty text lived on the answering card only | Team-wide "−15 s" notice when the shared deadline drops (`ChallengePage.tsx`) | [ ] after CI |
 
 
-## Public matchmaking and voice
+## Role abilities and room communication
 
-With the database and Python environment from the [automated pass](#a-automated-pass-playwright-real-backend--postgresql),
-run the browser suites from `frontend/`. Run one suite at a time because each
-uses the same local ports.
-
-```sh
-npm run test:e2e
-PW_REAL_MEDIA=true npm run test:e2e
-PW_PUBLIC_BOTS=true npm run test:e2e
-PW_ROLE_ABILITIES=true npm run test:e2e
-PW_ROOM_COMMUNICATION=true npm run test:e2e
-```
+Use the corresponding flags in the [automated pass](#a-automated-pass-playwright-real-backend--postgresql).
+In a four-seat room, check visible timer changes and neutral notices for Hacker
+and Civilian actions. Test the Hacker’s two options in separate matches. In Round 3,
+investigate from the Detective seat, reload and confirm the result remains private.
+Verify chat stays in the room across screens, survives refresh and shows the
+correct permissions for eliminated players. Exercise block, report and separate
+room isolation.
 
 The media scenario opens four independent Chromium contexts. It feeds a Web Audio
 waveform into the microphone interface and checks inbound WebRTC audio statistics.
 Set `PW_NATIVE_MIC=true` alongside `PW_REAL_MEDIA=true` to use Chromium's built-in
 synthetic capture device where the local browser supports it.
 
-The [gameplay layout scenario](../frontend/e2e/room-layout.spec.ts) covers 11
-widths from 320 to 2560 px at 100%, 125%, and 150% CSS zoom. Check native
-browser zoom, physical mobile keyboards, and microphones during manual QA.
-The solo scenario completes a match, confirms that bots are ready and
-stay out of voice, and reopens its scored results from history.
+## Public matchmaking and voice
 
-For hosted verification, use four separate browsers on at least two networks,
-such as two home connections and cellular. Use headphones and agree to test voice.
+For hosted verification, use four separate browsers on at least two networks
+with physical microphones and headphones. Test public voice when it is enabled
+with the [required relay configuration](DEPLOYMENT.md#online-matchmaking-and-voice).
+[Hosted frontend](https://codemafia-web.onrender.com) · [API readiness](https://codemafia-api.onrender.com/health)
 
 1. Create a private room and verify public search cannot enter it. Coordinate
    four public searches and verify they share four seats. Confirm ready, have
@@ -178,5 +238,8 @@ such as two home connections and cellular. Use headphones and agree to test voic
 7. Continue chatting on the final results screen while an active seat remains in
    the room. Select **Play again** and verify the microphone stops. Verify results
    and same-browser history still open. Confirm that a team-approved
-   test report, if submitted, appears for the operator. Local or loopback media
-   tests do not establish connectivity on hosted networks.
+   test report, if submitted, appears for the operator.
+
+Synthetic and loopback media cover browser signaling and audio flow. Physical
+microphones, native phone keyboards and relay connectivity across hosted networks
+require the manual checks above.

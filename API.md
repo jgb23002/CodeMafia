@@ -239,9 +239,9 @@ is redacted during HIDE_CLUE.
  "winner":null}
 ```
 
-`status` is SOLVED once anyone solves it, OPEN while CHALLENGE time remains,
-otherwise CLOSED. `attempts_left` is the caller's own count. `deadline` and
-`seconds_remaining` are null before the round's CHALLENGE phase. `winner` is
+With the default try rule, `status` is SOLVED once anyone solves it, OPEN while
+CHALLENGE time remains, and CLOSED otherwise. `attempts_left` is the caller's
+own count. `deadline` and `seconds_remaining` are null before the round's CHALLENGE phase. `winner` is
 read from `results` only in GAME_OVER. Errors: 401; 403 NOT_ROOM_MEMBER;
 404 ROOM_NOT_FOUND; 409 GAME_NOT_STARTED; 422 INVALID_ROOM_CODE; 500.
 
@@ -281,7 +281,8 @@ Integration notes: the round engine (section 7) creates each round's shared time
 when CHALLENGE opens (shortened by REDUCE_TIME) and closes CHALLENGE early when both
 challenges are solved. During a HIDE_CLUE window the board replaces the ESCAPE prompt
 with a placeholder and sets `clue_hidden_until` (UTC ISO timestamp, otherwise null).
-The board and answer endpoints never advance phases themselves.
+The game snapshot and gameplay actions drive ordinary round transitions. The
+answer endpoint can end the match immediately on the eighth solve.
 
 ### Challenge formats and the PROPOSED shared-tries rule (Gabriella, Dec 2026)
 
@@ -293,9 +294,11 @@ without them (CM01–CM10, the private release set) are unchanged.
 
 While CHALLENGE is open, each board card adds (allow-listed; nothing else from `answer_key`):
 `answer_type`, `title`, `background`, `code`, `options`, `hint`, `category`, `difficulty`,
-`tries_left`, `you_tried`, and `explanation` + `correct_answer`, which are **null until the card
-is SOLVED or CLOSED**. During HIDE_CLUE the escape card's `background`, `hint` and `code` are
-also null. Outside CHALLENGE only `answer_type` is added. The board also has
+`explanation` and `correct_answer`. The answer and explanation are available only
+for a SOLVED or CLOSED card while the challenge window is active. During HIDE_CLUE,
+the escape card's `background`, `hint` and `code` are also null. The board omits
+these display fields after the window ends, except for `answer_type`. Cards also
+include `tries_left` (null under `PER_PLAYER`) and `you_tried`. The board includes
 `try_rule` (`PER_PLAYER` | `TEAM_SHARED`).
 
 Answers: NUMBER answers compare by value; CHOICE answers are the option letter (capitals
@@ -309,8 +312,8 @@ recorded as a wrong answer, as before.) The answer response adds `tries_left` an
 - `TEAM_SHARED` (**PROPOSED, needs team agreement before it's turned on**): the whole team
   shares 2 tries on CHOICE and 3 on other challenges, each player gets 1 try per challenge
   (409 `ALREADY_TRIED`), the card closes when the team's tries are used (409 `ATTEMPT_LIMIT`),
-  and a correct answer to an already-solved challenge returns 200 with
-  `already_solved: true`, no penalty, and is never counted twice (the completion row stays unique).
+  and a correct answer to an already-solved challenge during the active window
+  returns 200 with `already_solved: true` and no additional penalty or completion.
 
 **Development deck.** `python -m backend.app.db seed --development-deck gabriella` (on a
 disposable `_test` database, like the escape deck) loads Gabriella's ten challenges under the
@@ -489,8 +492,8 @@ or credential recovery API. Completed-room cleanup is a database administration 
 
 ## Integration and model requirements
 
-See the [architecture](docs/ARCHITECTURE.md#session-integration) for router
-wiring and the [database guide](DATABASE.md) for transaction guarantees.
+See the [architecture](docs/ARCHITECTURE.md#api-identity-and-persistence) for API
+integration and the [database guide](DATABASE.md) for transaction guarantees.
 The [verification evidence](docs/MVP_VERIFICATION.md) covers isolated unit,
 real PostgreSQL, frontend and browser tests. Update this contract and the
 [specification](SPECIFICATION.md) together when changing a rule.

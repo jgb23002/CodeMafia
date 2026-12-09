@@ -35,7 +35,7 @@ The [contribution and AI-use record](docs/CONTRIBUTIONS_AND_AI_USE.md) links eac
 1. **Join.** Choose a name and avatar, then find a public match or create or join a private room.
 2. **Reveal.** Each player privately sees one role: Mafia, Detective, Hacker, or Civilian.
 3. **Play up to five rounds.** Each round runs **Sabotage → Challenge → Discussion → Voting → Round Results** (default 15 / 120 / 60 / 30 / 10 seconds).
-   - **Challenge.** One coding challenge and one escape puzzle per round. Each active player gets three attempts per challenge, and each wrong answer removes 15 seconds from the shared clock. Solving both ends the phase early.
+   - **Challenge.** One coding challenge and one escape puzzle per round. The default is three attempts per active player per challenge. A wrong answer removes 15 seconds from the shared clock. Solving both ends the phase early.
    - **Discussion.** The group moves on when every active human chooses **Skip Discussion** or the timer ends.
    - **Voting.** Vote for another active player or choose **Skip Vote**. Rounds 1–2 record suspicion only. From Round 3, a strict majority of all active players eliminates someone; ties or too few votes eliminate nobody.
 4. **Win.** The escape team wins by solving **eight unique challenges** or eliminating the Mafia. The Mafia wins if at most one other player remains active or Round 5 ends without an escape-team win. Final results reveal every role.
@@ -166,7 +166,7 @@ Start from the [backend example](.env.example) and [frontend example](frontend/.
 | `CODEMAFIA_CORS_ORIGINS` | Hosted frontend | Comma-separated allowed origins, for example `http://127.0.0.1:5173` |
 | `CODEMAFIA_RELEASE_CHALLENGES_FILE` | Production API | Path to the private challenge JSON; leave unset locally |
 | `CODEMAFIA_PUBLIC_MATCHMAKING_ENABLED`, `CODEMAFIA_PUBLIC_BOTS_ENABLED` | Optional | Turn public matchmaking and bot filling on or off |
-| `CODEMAFIA_PHASE_SECONDS` | Optional | Five phase lengths for demos and tests, for example `8,60,20,20,6` |
+| `CODEMAFIA_PHASE_SECONDS` | Optional | Five phase lengths for local testing, for example `8,60,20,20,6` |
 | `VITE_API_URL` | Frontend builds | API origin, for example `http://127.0.0.1:8000` |
 | `VITE_USE_MOCK_API`, `VITE_MOCK_BOTS` | Optional | `true` runs the browser-only demo; use `false` with the real API |
 
@@ -174,21 +174,9 @@ Voice and TURN variables are documented in the [deployment guide](docs/DEPLOYMEN
 
 ## Testing
 
-Use a dedicated, disposable test database. The test suite refuses database names that do not end in `_test`. Run the suites one at a time if they share a database.
-
-```sh
-createdb -h 127.0.0.1 codemafia_test
-export CODEMAFIA_TEST_DATABASE_URL=postgresql://127.0.0.1:5432/codemafia_test
-.venv/bin/python -m pytest backend/tests -q
-.venv/bin/python -m ruff check backend
-.venv/bin/python -m ruff format --check backend
-cd frontend
-npm test
-npm run typecheck
-npm run build
-```
-
-The backend suite includes real-PostgreSQL tests for migrations, concurrency, voting, sabotage, role abilities, privacy, and every win reason. The production build also checks that no development answer markers reach the bundle. The [QA checklist](docs/QA_CHECKLIST.md#a-automated-pass-playwright-real-backend--postgresql) covers the Playwright suites for four-browser games, media, bots, role abilities, communication, and responsive layout. GitHub Actions runs the backend, frontend, and integration checks on every pull request.
+The [QA checklist](docs/QA_CHECKLIST.md) has commands for the backend, frontend and
+Playwright suites against a disposable PostgreSQL test database. GitHub Actions runs
+backend, frontend and integration checks on each pull request. [Release evidence](docs/MVP_VERIFICATION.md)
 
 ## Deployment
 
@@ -198,16 +186,12 @@ Production runs on Render: a static site for the frontend and a web service for 
 
 On December 3, 2026, the team reported **34 evaluations** with a **4.86 / 5 overall average** and a **5 / 5 median**.
 
-| Ease of use | Functionality | Design and appearance | Usefulness | Features and completeness | Overall impression |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 4.91 | 4.94 | 4.85 | 4.74 | 4.88 | 4.85 |
-
-In response, the team added guided practice, avatars and saved preferences, clearer chat and voice controls, chapter-style challenge objectives, and more responsive gameplay. The [peer feedback record](docs/PEER_FEEDBACK_IMPLEMENTATION.md) lists all 34 entries, the changes made, and deferred requests.
+In response, the team added guided practice, avatars and saved preferences, clearer chat and voice controls, chapter-style challenge objectives, and more responsive gameplay. The [peer feedback record](docs/PEER_FEEDBACK_IMPLEMENTATION.md) lists the reported ratings by criterion, feedback themes, shipped changes and deferred requests.
 
 ## Security and privacy
 
 - Each bearer credential identifies one room seat and is sent only in the `Authorization` header (or the first voice-signaling frame), never in a URL.
-- The server assigns roles, checks answers, counts votes, and declares winners. Private roles and production answers never leave the server.
+- The server assigns roles, checks answers, counts votes, and declares winners. Each seat sees only its own role during the match. Open challenges keep their answers hidden.
 - Production challenge content is supplied through a private file outside Git. The repository contains only public development puzzles.
 - All SQL is parameterized. The API limits request size, allows only configured origins, and returns safe error envelopes.
 - Player names and chat render as plain text. CodeMafia does not record voice, and there are no user accounts.
@@ -228,7 +212,7 @@ In response, the team added guided practice, avatars and saved preferences, clea
 | Game rules | [Specification](SPECIFICATION.md) · [Role abilities](docs/ROLE_ABILITIES.md) · [Decisions and sign-off](docs/DECISIONS.md) |
 | Implementation | [Architecture](docs/ARCHITECTURE.md) · [API contract](API.md) · [Database](DATABASE.md) · [Frontend](frontend/README.md) |
 | Operations | [Deployment](docs/DEPLOYMENT.md) · [QA checklist](docs/QA_CHECKLIST.md) |
-| Evidence | [MVP verification](docs/MVP_VERIFICATION.md) · [Peer feedback](docs/PEER_FEEDBACK_IMPLEMENTATION.md) · [Demo plan](docs/DEMO_PLAN.md) |
+| Evidence | [MVP verification](docs/MVP_VERIFICATION.md) · [Peer feedback](docs/PEER_FEEDBACK_IMPLEMENTATION.md) |
 | Team process | [Contributing](CONTRIBUTING.md) · [Contributions and AI use](docs/CONTRIBUTIONS_AND_AI_USE.md) |
 
 ## Acknowledgments and AI-assisted development

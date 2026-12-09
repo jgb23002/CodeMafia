@@ -3,98 +3,92 @@
 ```mermaid
 flowchart LR
     Browser[React + TypeScript] -->|JSON + Bearer token| API[FastAPI app factory]
-    API --> Sessions[Session router + service]
-    API --> Game[Round engine: /game, /votes, /sabotage]
+    API --> Sessions[Sessions and public matchmaking]
+    API --> Game[Round engine, votes and abilities]
     API --> Challenges[Challenges + answers]
     API --> ResultsAPI[Results]
+    API --> Chat[Room chat]
+    Browser <-->|Authenticated WebSocket| Voice[Voice signaling in FastAPI]
     Sessions --> Adapter[PostgreSQL adapters]
     Game --> Adapter
     Challenges --> Adapter
     ResultsAPI --> Adapter
+    Chat --> Adapter
+    Voice --> Adapter
     Adapter --> DB[(PostgreSQL 16)]
     Seeds[Versioned challenge seeds] --> DB
-    Results[Internal MatchRepository] --> DB
 ```
 
-The server owns identity, roles, phase, round, deadlines, votes, sabotage and win decisions. React
-renders authorized state. PostgreSQL persists identities, assignments, challenge
-content and match records across processes. Render serves the frontend and API
-separately, and production uses Neon PostgreSQL. See the
-[deployment guide](DEPLOYMENT.md) for service boundaries and readiness checks.
+FastAPI authenticates seats and owns roles, phases, deadlines, votes, challenge
+validation, abilities and match outcomes. React renders the state authorized for
+each seat. Render hosts the frontend and API separately, with Neon PostgreSQL
+for durable state. See the [deployment guide](DEPLOYMENT.md) for hosting and readiness.
 
 ## Source map
 
 | Location | Purpose |
 |---|---|
 | frontend/src | React routes, live and mock API adapters, UI components and unit tests |
-| frontend/e2e | Four independent browser contexts against the real API |
-| backend/app/main.py | App factory, readiness/lifespan, shared middleware, session mounting |
-| backend/app/config.py | Explicit environment settings, no credentials in representations |
-| backend/app/sessions | Validated DTOs, session rules, persistence protocol and PostgreSQL adapter |
-| backend/app/db | Checksummed migrations and deterministic immutable seed commands |
-| backend/migrations | Forward and reverse PostgreSQL schema |
-| backend/data | Public development challenges. Release definitions are supplied privately to the backend. |
-| backend/app/game | Round engine (lazy deadline catch-up under the room lock), synchronized snapshot, votes, sabotage |
+| frontend/e2e | Isolated browser contexts against the real API |
+| backend/app/main.py, backend/app/config.py | App factory, readiness, middleware and environment settings |
+| backend/app/sessions, backend/app/matchmaking.py | Seat admission, lobby, public allocation and reconnect |
+| backend/app/db, backend/migrations, backend/data | Migration tooling, versioned schema and public development seeds |
+| backend/app/game | Round engine, synchronized snapshot, votes, abilities and room chat |
 | backend/app/challenges | Round challenge board, answer checking, shared challenge timer |
-| backend/app/matches.py, results.py, sabotage.py | Win evaluation, result storage/API, sabotage validation |
-| backend/tests | Unit, real PostgreSQL, concurrency, persistence and application tests |
-| .github/workflows | Backend, frontend and four-player integration CI |
+| backend/app/matches.py, backend/app/results.py, backend/app/voice.py | Win evaluation, saved results and voice signaling |
 
-## Session integration
+## API, identity and persistence
 
-The [app factory](../backend/app/main.py) mounts the session router, which owns
-the full `/api/sessions` prefix. The shared `SessionService` uses
-`PostgresRepository`. The [HTTP client](../frontend/src/api/httpApi.ts) maps
-the API’s snake_case fields to frontend types.
+The [HTTP client](../frontend/src/api/httpApi.ts) maps JSON fields under
+`/api/sessions` to frontend types. A room code identifies the room and a bearer
+credential authenticates one seat. The server checks room membership, host
+authority and action eligibility. Registration creates a seat. Reconnect reuses
+its saved credential, and the client avoids replaying registration after an
+uncertain commit. The caller-private `/state` remains private after GAME_OVER.
+Other players’ roles appear through the results API after the match.
+[API contract](../API.md)
 
-Private registration POSTs create a new identity. The client reuses the original
-credential on reconnect and avoids replaying a registration after an uncertain
-commit. Caller-private `/state` stays private even at GAME_OVER. The
-[API contract](../API.md) defines endpoints and authorization.
+PostgreSQL adapters open per-operation transactions. Room locks serialize writes,
+and database constraints protect seat admission, votes and unique solves. Room
+state, deadlines, chat and scores survive API restarts. The repository interfaces
+support fakes, and integration tests use distinct connections and processes.
+[Database guide](../DATABASE.md)
 
-## Transactions, lifecycle and security
-
-Each operation opens its own PostgreSQL transaction. The repository interface
-supports isolated fakes for tests. Real tests exercise distinct connections
-and independent Python processes. See the [database guide](../DATABASE.md) for
-locks, foreign keys, commit and retry behavior.
-
-App startup verifies a live SQL connection, schema version 11, and the
-required challenge content. Migrations
-are explicit administrative commands. Health failures and unexpected errors use
-safe envelopes; the API bounds body buffering and allows only configured origins.
-Credentials are held per seat. Room codes identify rooms. The backend loads
-production answer keys from a private file and excludes them from responses and
-OpenAPI. The live role screen keeps role data out of browser storage.
+Startup verifies PostgreSQL, the expected schema and the required challenge
+content. The API restricts origins, bounds request bodies and returns safe error
+envelopes. The live role screen keeps roles out of browser storage. Private puzzle
+keys stay server-side. The board sends allow-listed fields and can reveal the
+correct answer and explanation for a solved or closed card while its phase is open.
+[Challenge API](../API.md#challenge-formats-and-the-proposed-shared-tries-rule-gabriella-dec-2026)
 
 ## Round engine and synchronization
 
-`GameService` has no background worker. Every `/game` read, vote or sabotage locks
-the session row FOR UPDATE and applies every transition whose persisted deadline has
-passed. Each new phase starts at the previous deadline, so all browsers share one
-timeline, however irregularly they poll. Each change increments `sessions.state_version`.
-Clients render only snapshots with a non-decreasing version and send their visible
-round with every action, so the server rejects stale actions (409 STALE_STATE).
-Presence is a throttled `last_seen_at` heartbeat written on `/game` polls. The frontend
-polls `/game` every second in `useGame` and renders `GamePage` by phase. The snapshot
-also carries validated solves for notifications. The shared room layout retains its
-communication panel across the lobby, role reveal, gameplay, and results routes.
-`useChat` polls for messages after its last cursor and receives a roster without
-roles and the caller's permissions. A message writer takes the room’s exclusive
-lock, so committed message IDs are visible in order. The chat response provides
-none of the private gameplay snapshot.
+`GameService` advances the game on requests such as `/game` polls, votes and
+sabotage. Under a `FOR UPDATE` room lock, it processes elapsed transitions from
+their persisted deadlines, so delayed polls catch up on the same timeline. Early
+transitions use server-validated actions, such as a completed challenge pair or
+discussion consensus. Shared gameplay updates increment `sessions.state_version`.
+The frontend polls `/game` every second, renders only snapshots at least as recent
+as the last accepted version, and sends its visible round with gameplay actions
+so stale requests can receive `409 STALE_STATE`. A throttled heartbeat records
+presence without pausing play when a seat disconnects.
 
-## Public allocation and voice signaling
+## Matchmaking, chat and voice
 
-Both entry modes persist sessions and seats in PostgreSQL and call the same
-game initializer. Public waiting-room polling renews a seat's lease and advances
-the ready countdown. The queue, countdown and credentials survive an API restart.
+Private rooms and public matches share the same game initializer. Public
+waiting-room polls renew the seat lease and advance the ready countdown. Public
+rooms can fill open seats with server-controlled bots. Queue state, countdowns and
+credentials persist in PostgreSQL.
 
-When a player joins voice, the browser opens a separate authenticated WebSocket that
-lasts across room screens. FastAPI checks persisted room membership and active status before forwarding
-any signaling. The room registry is local to one API process. Four peers
-use a full WebRTC audio mesh with up to three peer connections per browser and
-six links per room. The lower player UUID initiates each link to avoid competing
-offers. On restarts, browsers reconnect via signaling and rebuild the mesh.
-Closing voice stops microphone tracks and releases peer connections.
+The room layout keeps communication available across the lobby, role reveal,
+gameplay and results. Chat polls for messages after the last cursor and returns
+the caller’s permissions and a role-free roster. Chat writes take the exclusive
+room lock so committed message IDs are visible in order.
+
+Voice uses an authenticated WebSocket for signaling. FastAPI checks persisted
+room membership and active status before forwarding signals. Audio uses a WebRTC
+mesh with up to three peer connections per browser. The lower player UUID initiates
+each connection to avoid competing offers. The signaling registry lives in one
+API process. After a restart, browsers reconnect and rebuild the mesh. Leaving
+voice closes peers and stops microphone tracks.
 [Hosting and TURN configuration](DEPLOYMENT.md#online-matchmaking-and-voice)
