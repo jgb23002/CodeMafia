@@ -10,6 +10,7 @@
 | Backend (Pytest, real PostgreSQL) | 483 passed |
 | Frontend (Vitest) | 249 passed. TypeScript and production build passed. |
 | Playwright | 16 passed: standard 8, public bots 1, role abilities 3, room communication 3, synthetic-audio voice 1 |
+| **Total automated tests** | **748 passed** |
 | Migrations | 001–011 applied to a fresh database, rolled back to 010 and upgraded again. 10 development challenges seeded. |
 | Dependency audits | `pip-audit` found no known vulnerabilities. `npm audit` found 0. |
 | Documentation | 124 internal links resolved |
@@ -17,13 +18,13 @@
 | Production | Frontend HTTP 200. API health `ok` at schema 11. |
 
 The voice scenario uses synthetic audio in Chromium. Physical microphones and audio across
-separate networks were not part of this verification.
+separate networks were outside this run. The [QA checklist](QA_CHECKLIST.md#public-matchmaking-and-voice)
+covers those checks and physical mobile input.
 
 ## Integrated release
 
 This section records the original release gate. Its counts and limitations apply
-to that revision. See the [current project overview](../README.md) and
-[QA checklist](QA_CHECKLIST.md) for the final application.
+to that revision.
 
 [PR #27](https://github.com/jgb23002/CodeMafia/pull/27) merged at `66963e2`. All
 three checks passed on the merged commit:
@@ -37,8 +38,9 @@ in Chromium, Firefox and WebKit. The four-match check used independent browser
 seats and direct local HTTP for selected actions. All four results and scores
 remained readable after a backend restart, including from Match History.
 
-See the [QA checklist and issue log](QA_CHECKLIST.md) for browser-specific
-results, manual checks and the Windows setup.
+The four matches exercised escape at eight solves, Mafia elimination, the round
+limit and Mafia parity. See the [complete-match checks](QA_CHECKLIST.md#complete-matches-and-saved-results)
+to reproduce them.
 
 ## MVP requirements → evidence
 
@@ -49,7 +51,7 @@ results, manual checks and the Windows setup.
 | 3 | Server-owned phases SABOTAGE→CHALLENGE→DISCUSSION→VOTING→ROUND_RESULTS ×5 | `test_round_timeline_follows_server_deadlines`, `test_mafia_wins_when_round_five_ends_without_escape` |
 | 4 | Every browser sees the same state; late polls catch up | `test_every_browser_sees_the_same_synchronized_state`, `test_one_late_poll_catches_up_from_persisted_deadlines`, `game.spec.ts` |
 | 5 | Concurrency: simultaneous polls/votes apply exactly once | `test_simultaneous_polls_at_a_deadline_apply_one_transition`, `test_concurrent_votes_are_serialized_and_close_voting_once` |
-| 6 | Challenges: server-checked answers, 3 tries, −15 s penalty, unique solves, 8-of-10 escape | `test_challenges.py`, `test_challenge_postgres.py`, `test_wrong_answers_shorten_the_shared_challenge_deadline` |
+| 6 | Challenges: server-checked answers, 3 tries by default, −15 s penalty, unique solves, 8-of-10 escape | `test_challenges.py`, `test_challenge_postgres.py`, `test_wrong_answers_shorten_the_shared_challenge_deadline` |
 | 7 | Sabotage: Mafia only, 1/round, 3/match, REDUCE_TIME and HIDE_CLUE effects, secret during SABOTAGE | `test_sabotage.py`, `test_reduce_time_…`, `test_hide_clue_…`, `test_sabotage_is_limited_to_three_per_match`, `game.spec.ts` |
 | 8 | Voting: one immutable vote, no self-votes, majority rule from round 3, ties eliminate nobody | `test_resolve_votes_*`, `test_voting_validation_and_stale_rejection`, `test_rounds_one_and_two_…` |
 | 9 | Eliminated players cannot act | `test_eliminated_player_cannot_act_and_mafia_wins_at_parity` |
@@ -74,33 +76,6 @@ results, manual checks and the Windows setup.
   version, so polling clients could miss GAME_OVER. Fixed, with a test.
 - **The vote and result screens were placeholders.** They are now implemented, and
   `/room/:code/vote` redirects to the integrated game screen.
-
-## Manual checks before the demo
-
-- [ ] Four separate browsers/profiles on the demo machine(s) complete a full game.
-- [ ] Phone-width layout of the game screen (no horizontal scroll).
-- [ ] Kill and restart the backend mid-round: clients show "Connection lost", then
-      resume in the correct phase.
-- [ ] Mock mode (`VITE_USE_MOCK_API=true`) runs the backup demo.
-
-## Complete match verification
-
-To repeat the four-match check on a disposable database, use the demo phase
-timings and start four separate rooms. Use four isolated browser profiles in
-each room. In rounds 1–2, cast suspicion votes with no elimination. Reopen
-each completed room from a retained seat after restarting the backend.
-
-| Match | How to finish | Expected result |
-|---|---|---|
-| Escape | Solve both challenges in rounds 1–4 | Immediate NON_MAFIA / ESCAPED at eight solves |
-| Mafia vote | Use three votes to eliminate the Mafia in round 3 | NON_MAFIA / MAFIA_ELIMINATED |
-| Round limit | Do not reach eight solves or eliminate the Mafia by the end of round 5 | MAFIA / ROUND_LIMIT |
-| Parity | Vote out one non-Mafia player in round 3 and another in round 4 | MAFIA / MAFIA_PARITY |
-
-For each case confirm the winning reason and four roles across all clients.
-Check each winner's 100-point bonus and every first solver's 10 points per
-challenge. Confirm that a seat from another room cannot read the result.
-Hosted and teammate manual checks remain open.
 
 ## Known limits recorded for the original MVP
 
@@ -227,12 +202,44 @@ Automated, in `backend/tests/test_game_rules.py`. Run against PostgreSQL: **78 p
 - The Playwright e2e specs (`npm run test:e2e`, 3 specs) passed locally against the same PostgreSQL. The first run of the day had one failure in `challenges.spec.ts` that did not reproduce in three later runs, so it was probably the dev server's cold start.
 
 
-## Online multiplayer extension
+### Week 14 challenge QA and presentation
+
+Gabriella’s [PR #25](https://github.com/jgb23002/CodeMafia/pull/25) records the
+answer-normalization work and challenge QA. Her [Windows browser results](QA_CHECKLIST.md#historical-windows-browser-results)
+and [issue log](QA_CHECKLIST.md#issue-log) preserve the local run, fixes and retests.
+She prepared the classroom challenge walkthrough (CM-14-GA-3) to demonstrate the
+shared wrong-answer penalty, normalized answers, teammate solves and early phase
+advancement. Its evidence is in the [PostgreSQL challenge tests](../backend/tests/test_challenge_postgres.py),
+[answer-matching tests](../backend/tests/test_answer_matching.py),
+[challenge screen tests](../frontend/src/pages/ChallengePage.test.tsx),
+[browser scenario](../frontend/e2e/challenges.spec.ts) and
+[build check](../frontend/scripts/check-no-answers.mjs).
+
+## Post-MVP verification
 
 Public matchmaking and discussion voice extend the original MVP acceptance
 criteria. The PostgreSQL regression suite covers concurrent allocation,
 cancellation and restart, migration from historical scores, authenticated
 signaling and report persistence. The Chromium integration suite exercises
-four sessions against the real API, and the hosted checks in the
-[QA checklist](QA_CHECKLIST.md#public-matchmaking-and-voice) cover real devices,
-network traversal and browser microphone permissions.
+four sessions against the real API.
+
+At the role-ability development milestone ([PR #34](https://github.com/jgb23002/CodeMafia/pull/34)),
+473 backend and 249 frontend tests passed locally. The baseline had 450 backend,
+245 frontend and nine Chromium scenarios. The [peer feedback verification](PEER_FEEDBACK_IMPLEMENTATION.md#verification-and-performance)
+records the earlier comparison and its performance measurements.
+
+### Challenge formats follow-up
+
+Gabriella’s [PR #41](https://github.com/jgb23002/CodeMafia/pull/41) merged on
+December 9, 2026 at `173a1bb`. Its Backend, Frontend and Integration checks passed
+on the PR. She reported a passing local Windows backend run against PostgreSQL and
+test fakes, 256 passing Vitest tests, clean type checking and a passing production
+build with its answer scan. The guarded upgrade tests passed 17/17 after closing
+pgAdmin. Her browser evidence for this follow-up came from CI.
+
+[Backend tests](../backend/tests/test_challenge_formats.py) cover deck validation,
+answer redaction and reveal, hidden clues, invalid formats without a penalty, bot
+attempts, both try rules and unique completion. [Frontend tests](../frontend/src/pages/ChallengePage.test.tsx)
+cover number and choice inputs, line-numbered code, hints, explanations, and
+shared-try and already-solved states. The optional deck and proposed shared-tries
+setting are exercised in the [QA guide](QA_CHECKLIST.md#optional-challenge-formats-and-shared-tries).

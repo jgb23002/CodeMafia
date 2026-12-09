@@ -1,13 +1,13 @@
 # Team contributions and AI-use summary
 
-CSE 4095 — Agentic Programming. Compiled from git history, pull requests and the
-coursework evidence below. Nothing here is claimed on someone's behalf.
+CSE 4095 — Agentic Programming. This record draws on Git history, pull requests
+and teammate reports.
 
-**Confirmation status (checked December 8, 2026):** members are invited to confirm or
-correct their own row, a team convention that the course syllabus does not require. No
-member has posted such a confirmation. Teammates' own descriptions of their work are in
-the PRs they wrote (#1, #2, #18, #19, #20, #24, #25, #26). Each row is checked against
-Git below.
+**Contribution confirmations.** Gabriella updated her own record in commit
+`35db917`, merged in [PR #41](https://github.com/jgb23002/CodeMafia/pull/41) on
+December 9, 2026. The December 8 check recorded no individual confirmations
+before that update. Confirming a contribution row is a team convention. Teammates’
+own descriptions are also in PRs #1, #2, #18, #19, #20, #24, #25 and #26.
 
 ## Original four-week plan
 
@@ -22,7 +22,7 @@ updated, so completion is verified from Git and pull requests instead.
 |---|---|---|
 | Jiya | Rules and contracts, sessions, GitHub setup (CM-11-JI); secret roles, role UI and tests (CM-12-JI); integration, reconnect and cross-review of Michael (CM-13-JI); release, demo and documentation (CM-14-JI) | All planned areas, in PRs #17, #22, #23, #27, #28 and #36 |
 | Priyanshi | Frontend foundation, lobby UI and UI tests (CM-11-PR); round engine, voting and round UI (CM-12-PR); round integration, rules tests and cross-review of Jiya (CM-13-PR); UX polish, regression and demo (CM-14-PR) | Week 11 in PR #2; round and voting UI with rules tests in #24; final-vote display and 4→3→2 tests in #26; cross-review comment on #23. She reported in #24 that she built her own engine, which the team replaced with Jiya's. |
-| Gabriella | Schema and migrations, challenge seeds and data tests (CM-11-GA); challenge engine, UI and tests (CM-12-GA); challenge integration, edge-case tests and cross-review of Priyanshi (CM-13-GA); challenge polish, QA and demo walkthrough (CM-14-GA) | Week 12 in PRs #19 and #20. Week 14 challenge polish, answer-rule change, local cross-browser QA and demo walkthrough in #25, which reached `main` through c6a6bba with Gabriella as co-author. Challenge section update (multiple-choice/number formats, shared-tries setting, challenge deck) in #41. Week 11 items (schema and migrations, ten challenges with seed, data tests) completed on Dec 2, 2026 in [gel22008/Agentics_Final_Proj_Redo](https://github.com/gel22008/Agentics_Final_Proj_Redo) (commit 29874a8), after the Week 11 due date was moved earlier with less than 48 hours' notice; see also the Git verification note. |
+| Gabriella | Schema and migrations, challenge seeds and data tests (CM-11-GA); challenge engine, UI and tests (CM-12-GA); challenge integration, edge-case tests and cross-review of Priyanshi (CM-13-GA); challenge polish, QA and demo walkthrough (CM-14-GA) | Week 12 in PRs #19 and #20. Week 14 challenge polish, answer-rule change, local cross-browser QA and demo walkthrough in #25, which reached `main` through `c6a6bba` with Gabriella as co-author. She reported completing the Week 11 schema, seed and data test tasks on December 2, 2026 in commit `29874a8` of her standalone project, after the due date was moved earlier with less than 48 hours’ notice. [Standalone project and tests](https://github.com/gel22008/Agentics_Final_Proj_Redo) · [Challenge follow-up PR #41](https://github.com/jgb23002/CodeMafia/pull/41) |
 | Michael | FastAPI foundation, CI and environments, deployment path (CM-11-MI); sabotage engine, results and sabotage UI (CM-12-MI); sabotage integration, full-match E2E and cross-review of Gabriella (CM-13-MI); production deployment, reliability and DEPLOYMENT.md (CM-14-MI) | Backend CI in PR #1. Winner evaluation, result timestamps, results API and sabotage validation in #18. Git shows no commits from him for the Week 13–14 tasks. |
 
 The planned MVP acceptance criteria were met by the integrated release, as recorded in
@@ -49,23 +49,21 @@ deployment and documentation.
   #30, #32), and the Render and Neon configuration itself sits outside Git.
 
 Priyanshi added the phase indicator, voting and spectator UX in #24, and the
-final vote display and rules tests in #26. Gabriella contributed challenge
-normalization and local browser QA in #25. Her later Windows setup and results
-are linked in the QA checklist. Michael's result and sabotage contributions
-are recorded in #18.
+final vote display and rules tests in #26. See Gabriella’s [Windows QA evidence](QA_CHECKLIST.md#historical-windows-browser-results).
 
 **Git verification.** The commits and PRs listed for Priyanshi (Phase 1, #24, #26),
 Gabriella (Week 12, #25) and Michael (backend CI, Week 12 in #18) exist under their own
 names. Git does not show separately authored commits for Gabriella's Phase 1 schema,
 migrations and seeds, or for Michael's Phase 1 FastAPI foundation and deployment notes.
-That code entered `main` in Jiya's Phase 1 consolidation commit 0d0abb1 (PR #17). Work
-shared outside Git cannot be seen here, so Gabriella and Michael should confirm or correct
-these items in their rows.
+That code entered `main` in Jiya's Phase 1 consolidation commit `0d0abb1` (PR #17).
+Gabriella’s confirmation above identifies her separately authored Week 11 work
+in her standalone repository. The consolidated CodeMafia commit provides the
+integration evidence for those areas.
 
 ## Work beyond the original plan
 
-After the MVP (PR #23, merged December 1), Jiya authored and merged the following pull
-requests. The [AI-use records](#ai-use-records) records the AI assistance for each.
+After the MVP (PR #23, merged December 1), Jiya authored and merged the following
+pull requests. See the [AI-use records](#ai-use-records) for assistance by task.
 
 | Stage | PRs | Verified changes |
 |---|---|---|
@@ -77,6 +75,11 @@ requests. The [AI-use records](#ai-use-records) records the AI assistance for ea
 
 The proposal kept the MVP to shared non-Mafia abilities and external discussion. It
 listed special character abilities and real-time chat as optional features.
+
+Gabriella’s follow-up added numeric and multiple-choice formats, an optional development
+deck and the proposed shared-tries setting. It uses the existing schema and defaults
+to three tries per player per challenge.
+[PR #41](https://github.com/jgb23002/CodeMafia/pull/41) · [Verification](MVP_VERIFICATION.md#challenge-formats-follow-up)
 
 ## Recorded reviews and CI
 
@@ -93,9 +96,6 @@ on every PR. Branch protection on `main` currently requires zero approvals.
 | Gabriella → Priyanshi (CM-13-GA-3) | Review of #24 and #26 ([comment](https://github.com/jgb23002/CodeMafia/pull/26#issuecomment-7530092771), Dec 8, 2026), linked from #24 |
 | Michael → Gabriella (CM-13-MI-3) | Not recorded |
 
-Automated CI and human review are recorded separately. Passing checks do not mean a
-teammate reviewed the change.
-
 | Evidence | Who | Date | Link |
 |---|---|---|---|
 | Approving review of the Week 12 challenge engine (#19) | Jiya | Nov 20, 2026 | [PR #19](https://github.com/jgb23002/CodeMafia/pull/19) |
@@ -104,12 +104,12 @@ teammate reviewed the change.
 | Cross-browser QA results comment (CM-14-GA-2) | Gabriella | Dec 1, 2026 | [PR #25 comment](https://github.com/jgb23002/CodeMafia/pull/25#issuecomment-7326137736) |
 | Week 13 cross-review of session, roles and game flow (CM-13-PR-3) | Priyanshi | Dec 2, 2026 | [PR #23 comment](https://github.com/jgb23002/CodeMafia/pull/23#issuecomment-7335407782) |
 
-No other PR has a recorded GitHub review. Jiya merged every PR from #17 onward, including
-teammates' PRs, as integration lead. Her own PRs #23 and #27–#38 have no approval from
-another member, an exception to the team's review policy. Backend, Frontend and
-Integration tests passed on PRs #33–#38. That is automated verification, not human review.
-PR #37 removed the Claude Code co-author lines from five PR #32 commit messages and left the code unchanged. That AI use remains disclosed under [AI-use records](#ai-use-records).
-GitHub marked it merged when `main` was updated.
+Jiya merged the coursework PRs from #17 through #41 as integration lead. Her own
+PRs #23 and #27–#38 have no independent approval recorded, an exception to the team’s
+review policy. Backend, Frontend and Integration tests passed on PRs #33–#38.
+GitHub marked PR #37 merged when `main` was updated. The change was limited to
+removing Claude Code co-author lines from five PR #32 commit messages. The AI
+assistance is documented in the [AI-use records](#ai-use-records).
 
 ## Week 11 foundation issue register
 
@@ -244,6 +244,8 @@ voice across separate networks were not covered.
 | Responsive gameplay layout ([PR #35](https://github.com/jgb23002/CodeMafia/pull/35)) | OpenAI Codex | Diagnosed layout overlap, implemented responsive gameplay and communication panels, and ran local and GitHub checks | Jiya reported the layout issues and authorized integration. |
 | Final submission preparation (#36–#39) | OpenAI Codex, then Claude Code (Claude Opus 5.5) | Repository review and cleanup, README and screenshots, browser and security verification, layout-test fix, contribution and evidence records, and this disclosure | Jiya requested each step, set the restrictions and approved each merge |
 | Cross-browser QA results comment on PR #25 (Gabriella) | Claude Code, per the comment's footer | Drafting the posted results summary | Gabriella ran the browser checks on her own computer and posted the results |
+| Challenge formats and contribution confirmation (Gabriella, [PR #41](https://github.com/jgb23002/CodeMafia/pull/41)) | Claude Opus 5.5, recorded as co-author on `d3d1e1f`, `c119f37` and `35db917` | Challenge and API contract update, test and contribution record edits | Gabriella authored the PR, supplied the local verification results and updated her own contribution record |
+| Final documentation simplification | OpenAI Codex | Consolidated technical documentation and coursework evidence, checked references and prepared the documentation pull request | Jiya specified the scope, evidence to preserve and merge conditions |
 | Pull request descriptions | Claude Code | Several PR bodies (#17–#22) were drafted with AI | Authors checked them before merging |
 | Other work (Phase 1 frontend, schema, CI, foundation) | **To be confirmed by each member** | — | Add a row if you used AI assistance |
 

@@ -77,11 +77,14 @@ rows on the second run; changed existing definitions require a reviewed migratio
 The frontend does not import the seed file and public OpenAPI does not expose it.
 Production uses a private challenge file of the same shape. Startup verifies that the database matches it. [Private seed setup](docs/DEPLOYMENT.md)
 
-To try the escape-themed deck, run `python -m backend.app.db seed --development-deck escape`
-against a fresh, migrated local database ending in `_test`. This development option
-uses `backend/data/challenges-escape.json` and the same fixed IDs and answer checker.
-Keep each deck in its own database so an existing history always refers to the
-original questions. Production continues to use the approved private file.
+Against a fresh, migrated local database ending in `_test`, run
+`python -m backend.app.db seed --development-deck escape` for the escape-themed
+deck or `python -m backend.app.db seed --development-deck gabriella` for the deck
+with numeric and multiple-choice examples. Both decks reuse the standard IDs,
+rounds and kinds. The additional formats live inside `answer_key`, using the
+existing schema. Keep each deck in a separate database so saved history still
+refers to its original puzzles. Use the approved private file in production.
+[Optional-format QA](docs/QA_CHECKLIST.md#optional-challenge-formats-and-shared-tries)
 
 ## Transactions and persistence
 
