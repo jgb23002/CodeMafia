@@ -1,47 +1,68 @@
-# Frontend development
+# CodeMafia Frontend
 
-The browser client uses React 18, TypeScript, Vite, and React Router 7. Follow the [root setup](../README.md#run-locally) for Node 22+, dependencies and the live API.
+The CodeMafia frontend is built using React 18, TypeScript, Vite, and React Router 7. It provides a responsive multiplayer gaming interface with real-time game-state synchronization, private roles, challenges, voting, matchmaking, and communication features.
 
-| Script | Purpose |
+## Getting Started
+
+Requirements:
+
+- Node.js 22 or newer
+- npm
+- Running CodeMafia backend for live multiplayer
+
+```bash
+npm ci
+npm run dev
+```
+
+See the [main README](../README.md#run-locally) for complete application setup.
+
+## Available Commands
+
+| Command | Description |
 |---|---|
-| `npm run dev` | Start the Vite development server |
-| `npm run typecheck` | Check TypeScript without building |
-| `npm run build` | Type-check, build `dist/` and check it for development answer markers |
-| `npm test` | Run Vitest once |
-| `npm run test:watch` | Watch tests |
-| `npm run coverage` | Run Vitest with a v8 coverage report in `coverage/` |
-| `npm run test:e2e` | Run the [real four-player browser checks](../docs/QA_CHECKLIST.md) |
+| `npm run dev` | Start the development server |
+| `npm run typecheck` | Check TypeScript |
+| `npm run build` | Create and validate the production build |
+| `npm test` | Run frontend tests |
+| `npm run test:watch` | Run tests in watch mode |
+| `npm run coverage` | Generate a test coverage report |
+| `npm run test:e2e` | Run Playwright browser tests |
 
-## API configuration
+## Environment Configuration
 
-The [API factory](src/api/index.ts) selects a [GameApi](src/api/types.ts) adapter at startup. Restart Vite after changing local environment settings. Hosted builds take these values at build time.
-
-| Variable | Example default | Behavior |
+| Variable | Default | Purpose |
 |---|---|---|
-| `VITE_API_URL` | `http://127.0.0.1:8000` | Local example for the [live HTTP adapter](src/api/httpApi.ts) |
-| `VITE_USE_MOCK_API` | `false` | `true` selects the [browser-only demo](src/api/mockApi.ts) |
-| `VITE_MOCK_BOTS` | `false` | In mock mode, adds simulated players at roughly 1.5-second intervals |
+| `VITE_API_URL` | `http://127.0.0.1:8000` | Backend API URL |
+| `VITE_USE_MOCK_API` | `false` | Enable browser-only demonstration mode |
+| `VITE_MOCK_BOTS` | `false` | Enable simulated players in mock mode |
 
-The live frontend origin must match the backend’s CORS configuration.
-The [API contract](../API.md) documents the wire format. During a match, leaving
-clears the active tab's seat and keeps a recent seat for reconnect. Leaving
-before the start releases the waiting seat.
+Restart the development server after changing environment variables. Production builds use environment values configured at build time.
 
-### Offline demo
+The frontend origin must match the backend CORS configuration.
 
-Open four tabs in one browser profile with mock bots disabled. Tabs share mock room state through `localStorage`. Clear the site’s local storage to reset the mock. All mock roles and credentials are visible in the browser, so use the live API to test privacy.
+## Project Structure
 
-| Mock code | Behavior |
+| Directory | Purpose |
 |---|---|
-| `PACKED` | Full room |
-| `EXPRD9` | Expired room, a mock-only state |
-| `STARTD` | Already started |
-| Other unused valid code | Room missing |
+| `src/api/` | API adapters, types, and error handling |
+| `src/components/` | Reusable interface components |
+| `src/pages/` | Application screens |
+| `src/styles/` | Styling and design system |
+| `src/hooks/` | API requests and state synchronization |
+| `src/session/` | Player identity, reconnection, and saved room credentials |
+| `src/test/` | Frontend testing utilities |
+| `e2e/` | Playwright browser integration tests |
 
-## Source map
+## Offline Demo
 
-- `src/api/` holds adapters, API types and normalized errors.
-- `src/components/`, `src/pages/` and `src/styles/` hold the UI and design tokens.
-- `src/hooks/` handles requests and polling. The lobby polls every two seconds and the game every second.
-- `src/session/` keeps the current tab's seat and up to four recent seats for reconnect and history. Live bearer tokens travel in authorization headers. The role screen checks the identity from `/state` and conceals the role again on reload.
-- `src/test/` has [render helpers](src/test/renderApp.tsx) that inject a fake `GameApi` for unit tests. `e2e/` exercises the real backend.
+Mock mode allows browser-only gameplay without a running backend. It uses local browser storage and simulated game state.
+
+Use the live backend for multiplayer, authorization, role privacy, and database persistence testing.
+
+## Documentation
+
+- [Main README](../README.md)
+- [API Documentation](../API.md)
+- [QA and Testing Guide](../docs/QA_CHECKLIST.md)
+- [Deployment Guide](../docs/DEPLOYMENT.md)

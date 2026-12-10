@@ -1,27 +1,31 @@
-# Game and technical decisions
+# Game and Technical Decisions
 
-The [specification](../SPECIFICATION.md) defines the game rules. This record explains
-decisions that changed or refined the original proposal.
+The [specification](../SPECIFICATION.md) defines the game rules and technical requirements. This document explains the key decisions made during development, including changes and improvements to the original project proposal.
 
-| Decision | Current behavior and reason |
+| Decision | Current Behavior and Reason |
 |---|---|
-| Server authority | The server assigns roles, checks answers, counts votes and declares winners. Clients poll one `/game` snapshot, so every browser follows the same timeline and stale clients cannot override it. |
-| Challenge window | 120 seconds, replacing the original 180-second proposal to match Gabriella's challenge engine. |
-| Phase advancement | The server applies elapsed transitions from persisted deadlines. This replaces the proposed host-only advance action and keeps staggered clients on one timeline. |
-| Answer matching | The December 1 Week 14 decision replaced exact spelling with normalization of case, spacing, numeric values and comma-separated lists. |
-| Simultaneous win reasons | If the winner evaluator receives both eight or more unique solves and an eliminated Mafia, it returns `NON_MAFIA / ESCAPED` because it checks the solve threshold first. Normal play evaluates escape during Challenge and elimination during Voting. [Evaluator](../backend/app/matches.py) · [Precedence tests](../backend/tests/test_matches.py) |
-| Early sabotage close | The full window remains available so players cannot infer an action from an early transition. |
-| Eliminated roles | Held private until the match ends. |
-| Challenge attempts | The default remains three attempts per player per challenge. Gabriella's optional shared-tries proposal limits each player to one try to discourage guessing every choice and reduce the time one player can cost the team. It is off by default until the team decides. [Challenge API](../API.md#challenge-formats-and-the-proposed-shared-tries-rule-gabriella-dec-2026) |
-| Challenge decks | Production puzzles stay in a private file outside Git. Gabriella's Data Lab challenges have public answers in this repository, so they form a separate deck that hosts can choose only for private rooms. Public matchmaking always uses the Classic deck. [Challenge decks](../DATABASE.md#challenge-decks) |
-| Optional features | Role abilities, room chat and voice were optional in the proposal and were added after the MVP, behind the same server checks as the core game. |
-| Retention and hosting | Ingress rate limits, token expiry and a retention schedule remain operator decisions. See the [public release checklist](DEPLOYMENT.md#public-release-checklist). |
+| **Server Authority** | The server assigns roles, validates answers, counts votes, and determines winners. Clients regularly request a shared `/game` snapshot, ensuring that all players follow the same game timeline and that outdated client states cannot override server decisions. |
+| **Challenge Window** | The challenge timer was reduced from the originally proposed 180 seconds to 120 seconds to align with the implemented challenge engine and maintain an engaging gameplay experience. |
+| **Phase Advancement** | The server automatically advances game phases based on persisted deadlines. This replaces the originally proposed host-only advancement mechanism and keeps all players synchronized regardless of when their clients retrieve updates. |
+| **Answer Matching** | Answer validation uses normalization of case, spacing, numeric values, and comma-separated lists instead of requiring exact textual matches. This improves usability while maintaining server-side validation. |
+| **Simultaneous Win Conditions** | If both the eight-challenge completion threshold and Mafia elimination conditions are satisfied when the winner is evaluated, the system prioritizes the escape condition and declares a non-Mafia victory. During normal gameplay, escape conditions are evaluated during the Challenge phase, while elimination conditions are evaluated during the Voting phase. |
+| **Sabotage Window** | The full sabotage window remains available to prevent players from identifying Mafia activity based on an early phase transition. This helps maintain role secrecy and gameplay fairness. |
+| **Eliminated Player Roles** | The identities of eliminated players remain private until the match ends, preserving uncertainty and encouraging continued strategic discussion. |
+| **Challenge Attempts** | By default, each player receives three attempts per challenge. An optional shared-tries setting proposed by Gabriella limits each player to one attempt to discourage excessive guessing and reduce unnecessary time penalties. This setting remains disabled by default. |
+| **Challenge Decks** | The application supports two challenge decks: Classic and Data Lab. Private production challenges for the Classic deck are stored securely outside the Git repository. Since the Data Lab answer keys are publicly available in the repository, Data Lab is restricted to private rooms. Public matchmaking always uses the Classic deck. |
+| **Optional Features** | Unique role abilities, room text chat, and voice communication were optional features in the original proposal. These were implemented to improve collaboration, strategic gameplay, and the overall multiplayer experience, with appropriate authorization and room-access controls. |
+| **Retention and Hosting** | The application supports persistent game records and cloud-based deployment. Ingress rate limiting, authentication token expiration, and data retention policies remain operational decisions for future production improvements. See the [deployment checklist](DEPLOYMENT.md#public-release-checklist). |
 
-**Team agreement.** The tracker asked all four members to agree to the voting, winning and
-round rules (CM-11-JI-1) but did not set a format. No written sign-off of the
-specification is recorded. Each member implemented or tested against the shared rules:
-Jiya wrote the specification and API contract; Michael implemented winner evaluation and
-sabotage limits (#18); Gabriella implemented the 8-of-10 and penalty rules (#19, #20) and
-recorded the December 1 answer-rule decision in `931bc03`; Priyanshi tested majorities,
-ties, suspicion-only rounds and early wins (#24, #26) and noted in #24 that the team kept
-Jiya's rules.
+## Team Agreement
+
+The project was developed around a shared set of gameplay rules, technical requirements, and API contracts. Each team member contributed to implementing or testing different aspects of the shared specification.
+
+Jiya defined the game specification, API contracts, and system architecture. Michael contributed winner evaluation and sabotage validation. Gabriella implemented challenge completion and penalty rules and contributed to answer-validation decisions. Priyanshi developed tests for voting majorities, ties, suspicion-only rounds, and early winning conditions.
+
+Although formal written approval from every team member was not recorded, team members implemented and tested their respective components against the shared gameplay specification. This helped maintain consistency across the integrated application.
+
+## Development Approach
+
+Throughout development, technical and gameplay decisions were refined based on implementation requirements, integration challenges, testing results, and peer feedback. The team prioritized gameplay fairness, role privacy, multiplayer synchronization, usability, reliability, and maintainability.
+
+Additional features were introduced beyond the original MVP while preserving the core gameplay objectives. These decisions helped transform the initial proposal into a more complete, interactive, and accessible multiplayer application.

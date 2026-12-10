@@ -1,19 +1,32 @@
 # Contributing to CodeMafia
 
-## Branches and review
+## Development Workflow
 
-- Start a topic branch from the latest `main`. Coordinate ownership and API, schema or rule changes with the affected teammates.
-- Open a focused PR into `main` and link the relevant issue. For coursework, aim to open by Thursday and coordinate independent review by Friday or the weekend. Use the issue and PR templates to record the owner, reviewer, acceptance criteria and evidence.
-- All three required checks must pass: **Backend tests**, **Frontend tests**, and **Integration tests**. Request an independent teammate review on GitHub. Use an ordinary merge commit when available to preserve attribution.
-- Preserve existing team branches and published history.
-- Keep the [specification](SPECIFICATION.md), [API contract](API.md) and tests aligned when changing a rule. Record rule changes in the [decision record](docs/DECISIONS.md).
+- Create a feature or fix branch from the latest `main`.
+- Coordinate changes that affect gameplay rules, API contracts, or database schemas.
+- Submit a pull request with a clear description of changes and testing evidence.
+- Request an independent review when possible.
+- Ensure all three required CI checks pass: Backend, Frontend, and Integration.
+- Preserve existing branches, commit history, and contributor attribution.
+- Keep documentation and tests consistent with application changes.
 
-## Evidence and review checklist
+## Testing and Code Quality
 
-1. Follow the [local verification steps](README.md#testing) and run the relevant [browser checks](docs/QA_CHECKLIST.md) against a disposable database.
-2. Report exact test results and distinguish mocks from real PostgreSQL. Record skips, unresolved issues and the head commit associated with the evidence.
-3. Review authorization, errors, migrations, dependency changes and integration boundaries. Document a release or rollback plan when a change affects deployment.
-4. Scan the diff with `git diff --check`. Stage the intended files and keep credentials, private puzzle content, browser artifacts and caches out of Git.
-5. Preserve author attribution and record AI use in the [contribution record](docs/CONTRIBUTIONS_AND_AI_USE.md).
+Before submitting changes:
 
-See the [database guide](DATABASE.md) for migrations and [deployment guide](docs/DEPLOYMENT.md) for release checks.
+- Run relevant backend, frontend, and browser tests.
+- Use a disposable database for database testing.
+- Review authorization, validation, security, and integration behavior.
+- Run `git diff --check` to identify formatting issues.
+- Keep credentials, private challenge answers, temporary files, and caches out of Git.
+- Document significant changes and accurately disclose AI-assisted development.
+
+## Related Documentation
+
+- [Game Specification](SPECIFICATION.md)
+- [API Documentation](API.md)
+- [Database Documentation](DATABASE.md)
+- [Quality Assurance and Testing](docs/QA_CHECKLIST.md)
+- [Deployment Guide](docs/DEPLOYMENT.md)
+- [Game and Technical Decisions](docs/DECISIONS.md)
+- [Team Contributions and AI Use](docs/CONTRIBUTIONS_AND_AI_USE.md)
