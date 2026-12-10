@@ -205,6 +205,10 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
           text: `Not quite — ${result.data.penaltySeconds || 15} seconds lost.`,
         });
       }
+    } else if (result.error.code === 'INVALID_ANSWER' && answerType !== 'TEXT') {
+      // The server refused the format before counting it: say what it expects.
+      submit.reset();
+      setFeedback({ kind: 'wrong', text: FORMAT_HINTS[answerType] });
     } else if (['CHALLENGE_RESOLVED', 'TIME_EXPIRED', 'WRONG_PHASE', 'ATTEMPT_LIMIT', 'ALREADY_TRIED', 'STALE_STATE', 'CHALLENGE_NOT_FOUND'].includes(result.error.code)) {
       // The board changed under us: fetch the latest state.
       onStale();
@@ -301,6 +305,12 @@ function ChallengeCard({ code, token, round, challenge, timeUp, onResult, onStal
     </article>
   );
 }
+
+/** Shown when the server refuses an answer's format. No try is used and no time is lost. */
+const FORMAT_HINTS = {
+  NUMBER: 'Enter a number, for example 6 or 6.5. That didn’t use a try.',
+  CHOICE: 'Pick one of the options. That didn’t use a try.',
+} as const;
 
 /** One line telling players the rules of the challenge phase (team rule, the default). */
 export const CHALLENGE_INSTRUCTIONS =

@@ -60,10 +60,12 @@ test('private game controls fit and stay vertically ordered at all supported wid
       const description = element.querySelector('p')!;
       const [create, join] = element.querySelectorAll('button');
       const divider = element.querySelector('.console__divider')!;
-      const label = element.querySelector('label')!;
+      const label = element.querySelector('label[for="room-code"]')!;
+      // The challenge deck picker appears only when the server offers more than one deck.
+      const picker = element.querySelector('.deck-picker');
       const input = element.querySelector<HTMLInputElement>('#room-code')!;
       const rect = (node: Element) => node.getBoundingClientRect();
-      const ordered = [heading, description, create!, divider, label, input, join!].map(rect);
+      const ordered = [heading, description, ...(picker ? [picker] : []), create!, divider, label, input, join!].map(rect);
       const privateBounds = rect(element);
       const publicBounds = rect(publicCard);
       const oneLine = (button: HTMLButtonElement) => {

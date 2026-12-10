@@ -146,4 +146,50 @@ describe('HomePage', () => {
     expect(screen.getByRole('heading', { name: 'The Mafia wins' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reveal the hidden role' })).toBeInTheDocument();
   });
+
+  describe('challenge deck', () => {
+    const DECKS = [
+      { id: 'STANDARD', name: 'Classic', description: 'The original CodeMafia challenges.' },
+      { id: 'DATA_LAB', name: 'Data Lab', description: 'Multiple-choice and number puzzles, by Gabriella.' },
+    ];
+    const created = async () => ({ ...JOINED, playerId: 'p1', playerToken: 'token-p1', isHost: true, playerCount: 1 });
+
+    it('offers no choice when the server has only the Classic deck', async () => {
+      const api = fakeApi({ listChallengeDecks: async () => [DECKS[0]!], createRoom: created, getRoom: neverLoads });
+      renderApp('/', api);
+      await screen.findByRole('button', { name: 'Create Private Room' });
+      expect(api.listChallengeDecks).toHaveBeenCalled();
+      expect(screen.queryByRole('group', { name: 'Challenge deck' })).not.toBeInTheDocument();
+    });
+
+    it('creates a Classic room by default and a Data Lab room when chosen', async () => {
+      const api = fakeApi({ listChallengeDecks: async () => DECKS, createRoom: created, getRoom: neverLoads });
+      renderApp('/', api);
+      const user = userEvent.setup();
+      const picker = await screen.findByRole('group', { name: 'Challenge deck' });
+      expect(screen.getByRole('radio', { name: /Classic/ })).toBeChecked();
+      expect(picker).toHaveTextContent('Multiple-choice and number puzzles, by Gabriella.');
+
+      await user.type(screen.getByLabelText('Your name'), 'Alice');
+      await user.click(screen.getByRole('radio', { name: /Data Lab/ }));
+      await user.click(screen.getByRole('button', { name: 'Create Private Room' }));
+
+      expect(await screen.findByText('Loading room…')).toBeInTheDocument();
+      expect(api.createRoom).toHaveBeenCalledWith('Alice', expect.any(String), 'DATA_LAB');
+    });
+
+    it('still lets hosts create a room when the deck list cannot load', async () => {
+      const api = fakeApi({
+        listChallengeDecks: () => Promise.reject(new Error('offline')),
+        createRoom: created,
+        getRoom: neverLoads,
+      });
+      renderApp('/', api);
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText('Your name'), 'Alice');
+      await user.click(screen.getByRole('button', { name: 'Create Private Room' }));
+      expect(await screen.findByText('Loading room…')).toBeInTheDocument();
+      expect(api.createRoom).toHaveBeenCalledWith('Alice');
+    });
+  });
 });
