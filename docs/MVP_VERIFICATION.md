@@ -1,88 +1,67 @@
 # MVP verification
 
-## Final submission release
+This record maps the final functionality to its verification. Results for earlier
+revisions are kept below and labeled with their commit.
 
-[PR #36](https://github.com/jgb23002/CodeMafia/pull/36) was verified locally on December 7–8,
-2026, against disposable PostgreSQL databases. Its commit is `f57a8b9` on `main`.
+## Current release
+
+Commit `0c607ec` on `main` (after [PR #43](https://github.com/jgb23002/CodeMafia/pull/43)),
+verified locally on December 9, 2026 against disposable PostgreSQL 16 databases.
 
 | Check | Result |
 |---|---|
-| Backend (Pytest, real PostgreSQL) | 483 passed |
-| Frontend (Vitest) | 249 passed. TypeScript and production build passed. |
-| Playwright | 16 passed: standard 8, public bots 1, role abilities 3, room communication 3, synthetic-audio voice 1 |
-| **Total automated tests** | **748 passed** |
-| Migrations | 001–011 applied to a fresh database, rolled back to 010 and upgraded again. 10 development challenges seeded. |
-| Dependency audits | `pip-audit` found no known vulnerabilities. `npm audit` found 0. |
-| Documentation | 124 internal links resolved |
-| GitHub Actions | Backend, Frontend and Integration tests passed on the PR and on `main` |
-| Production | Frontend HTTP 200. API health `ok` at schema 11. |
+| Backend (Pytest, real PostgreSQL) | 515 passed. Ruff check and format clean. |
+| Frontend (Vitest) | 265 passed. Type checking and production build passed; the answer-leak check found no answers. |
+| Playwright (Chromium) | 17 passed: default suite 9, public bots 1, role abilities 3, room communication 3, synthetic-audio voice 1 |
+| **Total automated tests** | **797 passed** |
+| Migrations | 001–012 tested from a fresh database, including rollback and the guarded production upgrade. A rehearsal with the private release file left every existing row unchanged. |
+| GitHub Actions | Backend, Frontend and Integration checks passed on the PR and on `main` |
+| Dependency audits | Last run at `f57a8b9` (no known vulnerabilities). Dependency files have not changed since. |
+| Production | See [current production status](DEPLOYMENT.md#current-production-status) |
 
-The voice scenario uses synthetic audio in Chromium. Physical microphones and audio across
-separate networks were outside this run. The [QA checklist](QA_CHECKLIST.md#public-matchmaking-and-voice)
-covers those checks and physical mobile input.
+Synthetic audio covers browser signaling and audio flow. Physical microphones, audio
+across separate networks and phone keyboards need the [hosted checks](QA_CHECKLIST.md#hosted-checks).
 
-## Integrated release
+## Requirements and verification
 
-This section records the original release gate. Its counts and limitations apply
-to that revision.
+"Proposal" rows are the MVP from the team proposal and tracker. "Optional" rows were
+listed as optional features in the proposal. "Feedback" rows came from peer evaluations.
 
-[PR #27](https://github.com/jgb23002/CodeMafia/pull/27) merged at `66963e2`. All
-three checks passed on the merged commit:
-[Backend](https://github.com/jgb23002/CodeMafia/actions/runs/46926491175),
-[Frontend](https://github.com/jgb23002/CodeMafia/actions/runs/46926491222), and
-[Integration](https://github.com/jgb23002/CodeMafia/actions/runs/46926491335).
+| # | Requirement | Source | Automated evidence | Manual or hosted evidence |
+|---|---|---|---|---|
+| 1 | Create a private room, join by code, exactly four players, host-only start | Proposal | `test_session_api.py`, `test_session_transactions.py`, `lobby.spec.ts` | Week 13 four-browser scenarios (below) |
+| 2 | One of each secret role; each player sees only their own | Proposal | `test_private_roles.py`, `test_postgres_private_roles.py`, `game.spec.ts` | Week 12 and 13 browser runs |
+| 3 | Five server-owned phases per round, at most five rounds | Proposal | `test_game_engine.py`, `test_game_rules.py` | Week 13 scenarios A3, A5, B2 |
+| 4 | Every browser sees the same state; late clients catch up; simultaneous actions apply once | Proposal | `test_game_engine.py` (synchronized state, late poll, simultaneous polls and votes), `game.spec.ts` | — |
+| 5 | Coding and escape challenge each round, server-checked answers, three tries, −15 s penalty, 8-of-10 escape | Proposal | `test_challenges.py`, `test_challenge_postgres.py`, `test_answer_matching.py`, `challenges.spec.ts` | Gabriella's [Windows results](QA_CHECKLIST.md#historical-windows-browser-results) |
+| 6 | Mafia sabotage: one per round, three per match, reduce time or hide clue | Proposal | `test_sabotage.py`, `test_game_engine.py`, `game.spec.ts` | — |
+| 7 | Suspicion-only voting in rounds 1–2, strict majority from round 3, ties eliminate nobody | Proposal | `test_game_rules.py`, `test_game_engine.py` | Week 13 scenarios A4, A6, B1 |
+| 8 | Eliminated players cannot act | Proposal | `test_game_rules.py`, `test_game_engine.py` | Week 13 scenario A7 |
+| 9 | All four win conditions, stored atomically; roles revealed only at game over | Proposal | `test_matches.py`, `test_results_api.py`, `test_public_bots.py` (every win condition), `GamePage.test.tsx` | Four complete matches at PR #27 (below) |
+| 10 | Progress, results and saved match history survive restarts | Proposal | `test_postgres_session_repository.py`, `test_results_api.py`, `MatchHistoryPage.test.tsx`, `public-bots.spec.ts` | Restart check at PR #27 (below) |
+| 11 | Reload and rejoin keep the seat; stale clients cannot override the server | Proposal | `game.spec.ts`, `GamePage.test.tsx`, stale-state tests in `test_game_engine.py` | Week 13 scenarios A8, A9 |
+| 12 | Privacy and safe errors: no tokens, answer keys, other roles or individual votes in responses | Proposal | `test_validation.py`, `test_application.py`, `test_game_engine.py`, `check-no-answers.mjs`, `challenges.spec.ts` | — |
+| 13 | Deployed on the Internet | Course | `/health` readiness check | Hosted matches passed; [production status](DEPLOYMENT.md#current-production-status) |
+| 14 | Public matchmaking and bot filling | Feedback | `test_online_modes.py`, `test_public_bots.py`, `online.spec.ts`, `public-bots.spec.ts` | Hosted solo bot match passed |
+| 15 | Room chat, whole-match voice, Skip Discussion and Skip Vote, moderation | Optional and feedback | `test_chat_and_skips.py`, `test_room_communication.py`, `test_managed_turn.py`, `room-communication.spec.ts`, real-media scenario | Physical microphones and cross-network voice not tested |
+| 16 | Detective, Hacker and Civilian abilities | Optional | `test_role_abilities.py`, `RoleAbilityPanel.test.tsx`, `role-abilities.spec.ts` | — |
+| 17 | Tutorial and practice, avatars, remembered names, solve notifications | Feedback | `PeerFeedback.test.tsx`, `HomePage.test.tsx`, `onboarding.spec.ts`, `feedback.spec.ts` | — |
+| 18 | Responsive layout from 320 to 2560 px | Feedback | `layout.spec.ts`, `room-layout.spec.ts` | Physical phones not tested |
+| 19 | Number and multiple-choice challenges; selectable Data Lab deck for private rooms | Gabriella's follow-up | `test_challenge_formats.py`, `test_challenge_decks.py`, `ChallengePage.test.tsx`, `challenge-decks.spec.ts` | Hosted Classic and Data Lab matches passed |
 
-Local release verification passed 393 backend tests with PostgreSQL, 218 frontend
-tests, type checking, the production build and three Playwright scenarios each
-in Chromium, Firefox and WebKit. The four-match check used independent browser
-seats and direct local HTTP for selected actions. All four results and scores
-remained readable after a backend restart, including from Match History.
+## Historical release results
 
-The four matches exercised escape at eight solves, Mafia elimination, the round
-limit and Mafia parity. See the [complete-match checks](QA_CHECKLIST.md#complete-matches-and-saved-results)
-to reproduce them.
+These results apply only to the commit named.
 
-## MVP requirements → evidence
-
-| # | Requirement | Evidence |
+| Release | Commit | Result |
 |---|---|---|
-| 1 | Create room, join with code, exactly four players, host-only start | `test_session_api.py`, `test_session_transactions.py`, `lobby.spec.ts` |
-| 2 | Exactly one of each secret role; each player sees only their own | `test_private_roles.py`, `test_postgres_private_roles.py`, `game.spec.ts` (four distinct roles, no roles in roster) |
-| 3 | Server-owned phases SABOTAGE→CHALLENGE→DISCUSSION→VOTING→ROUND_RESULTS ×5 | `test_round_timeline_follows_server_deadlines`, `test_mafia_wins_when_round_five_ends_without_escape` |
-| 4 | Every browser sees the same state; late polls catch up | `test_every_browser_sees_the_same_synchronized_state`, `test_one_late_poll_catches_up_from_persisted_deadlines`, `game.spec.ts` |
-| 5 | Concurrency: simultaneous polls/votes apply exactly once | `test_simultaneous_polls_at_a_deadline_apply_one_transition`, `test_concurrent_votes_are_serialized_and_close_voting_once` |
-| 6 | Challenges: server-checked answers, 3 tries by default, −15 s penalty, unique solves, 8-of-10 escape | `test_challenges.py`, `test_challenge_postgres.py`, `test_wrong_answers_shorten_the_shared_challenge_deadline` |
-| 7 | Sabotage: Mafia only, 1/round, 3/match, REDUCE_TIME and HIDE_CLUE effects, secret during SABOTAGE | `test_sabotage.py`, `test_reduce_time_…`, `test_hide_clue_…`, `test_sabotage_is_limited_to_three_per_match`, `game.spec.ts` |
-| 8 | Voting: one immutable vote, no self-votes, majority rule from round 3, ties eliminate nobody | `test_resolve_votes_*`, `test_voting_validation_and_stale_rejection`, `test_rounds_one_and_two_…` |
-| 9 | Eliminated players cannot act | `test_eliminated_player_cannot_act_and_mafia_wins_at_parity` |
-| 10 | All four win reasons, stored atomically, results reveal roles only at GAME_OVER | `test_matches.py`, `test_results_api.py`, engine win tests, `GamePage.test.tsx` |
-| 11 | Reload keeps seat and state; closed tab can rejoin its own seat; no duplicate registration | `game.spec.ts` (reload + close/reopen + "Rejoin as Guest 2"), `lobby.spec.ts`, `GamePage.test.tsx` "Reconnect" |
-| 12 | Outdated client state cannot override the server | STALE_STATE tests (answers, votes, sabotage) in backend and `game.spec.ts`; `never rolls back to an older snapshot` |
-| 13 | Invalid actions rejected safely with stable codes and no input echo | `test_validation.py`, `test_game_http_contract`, `test_application.py` |
-| 14 | Privacy: no tokens, answer keys, others' roles or individual votes in responses | `test_snapshot_never_leaks_…`, `test_board_contract_has_no_private_fields`, `lobby.spec.ts` |
-| 15 | Disconnects never pause the game; presence is visible | `test_presence_marks_quiet_players_disconnected_without_pausing` |
-| 16 | Data survives restarts / new connections | `test_postgres_session_repository.py`, `test_completed_results_survive_a_new_application_connection` |
+| Final submission ([PR #36](https://github.com/jgb23002/CodeMafia/pull/36)), Dec 7–8, 2026 | `f57a8b9` | 748 tests: 483 backend, 249 frontend, 16 Playwright. Migrations 001–011 with rollback. `pip-audit` and `npm audit` found no known vulnerabilities. Production API at schema 11. |
+| Challenge formats ([PR #41](https://github.com/jgb23002/CodeMafia/pull/41)), Dec 9, 2026 | `173a1bb` | CI passed. Gabriella reported a passing local Windows backend run, 256 Vitest tests, a clean build and 17/17 guarded-upgrade tests. Her browser evidence came from CI. |
+| Role abilities ([PR #34](https://github.com/jgb23002/CodeMafia/pull/34)) | — | 473 backend and 249 frontend tests. Earlier peer-feedback figures are in the [peer feedback record](PEER_FEEDBACK_IMPLEMENTATION.md#verification). |
+| Integrated release ([PR #27](https://github.com/jgb23002/CodeMafia/pull/27)) | `66963e2` | 393 backend and 218 frontend tests; three Playwright scenarios each in Chromium, Firefox and WebKit. Four complete matches exercised escape, Mafia elimination, the round limit and Mafia parity, and all results and scores were readable after a backend restart. [CI runs](https://github.com/jgb23002/CodeMafia/actions/runs/46926491175) |
 
-## Week 13 integration fixes
-
-- **No round engine existed.** A started game stayed in SABOTAGE forever, so challenges
-  could never open in a real game. Added `backend/app/game` (engine, `/game`, `/votes`,
-  `/sabotage`) and migration 003.
-- **Sabotage validation was not connected to anything** (no endpoint, no persistence or
-  effects). Wired `validate_sabotage` into the engine; implemented both effects.
-- **Time-zone-dependent deadlines.** The challenge deadline came back in the database
-  server's local offset (failed off-CI). Database sessions now run in UTC.
-- **`MatchRepository.record_result`** did not clear the phase deadline or bump the state
-  version, so polling clients could miss GAME_OVER. Fixed, with a test.
-- **The vote and result screens were placeholders.** They are now implemented, and
-  `/room/:code/vote` redirects to the integrated game screen.
-
-## Known limits recorded for the original MVP
-
-Single application server and its UTC clock. Ingress rate limits and a retention
-policy remain deployment decisions. Discussion uses an external channel. Saved-seat
-history works on this browser and administrators can preview or clean up completed
-rooms. Hosted smoke testing remains pending.
+The original MVP was limited to a single server, external discussion and same-browser
+history. Hosted smoke testing was not recorded at that time.
 
 ## Historical coursework verification
 
@@ -100,7 +79,7 @@ Recorded on November 17, 2026. These results cover the foundation that landed in
   PostgreSQL instance. Authenticated lobby, four roles, ten challenges and an
   internal match-result fixture remained available afterward.
 - Python lint and formatting passed; no production credentials are committed.
-- GitHub: [12 issues, #5–#16](CONTRIBUTIONS_AND_AI_USE.md#week-11-foundation-issue-register)
+- GitHub: [12 issues, #5–#16](CONTRIBUTIONS_AND_AI_USE.md#workflow-reviews-and-ci)
   were assigned to the original owners. The protection recorded at the time
   required the three CI checks, an up-to-date branch, an independent approval
   and resolved conversations. It applied to admins and disabled force-push and deletion.
@@ -148,6 +127,17 @@ Branch `jiya`, built on `main` at 4161fdf (PRs #18 and #22 merged). Local run on
 | Frontend unit | `npm test` | **180 passed** in 10 files |
 | Frontend types + build | `npm run build` | passed |
 | Browser, four real Chromium contexts | `npm run test:e2e` | **2 passed** (lobby/roles; full first round), stable over 3 consecutive runs |
+
+### Week 13 integration fixes
+
+- **No round engine existed.** A started game stayed in SABOTAGE forever. Added
+  `backend/app/game` (engine, `/game`, `/votes`, `/sabotage`) and migration 003.
+- **Sabotage validation was not connected** (no endpoint, persistence or effects).
+  Wired it into the engine and implemented both effects.
+- **Time-zone-dependent deadlines.** Database sessions now run in UTC.
+- **`MatchRepository.record_result`** did not clear the phase deadline or bump the state
+  version, so polling clients could miss GAME_OVER. Fixed, with a test.
+- **The vote and result screens were placeholders.** They are now implemented.
 
 ### Week 13 browser and rules scenarios (Priyanshi)
 
@@ -214,32 +204,3 @@ advancement. Its evidence is in the [PostgreSQL challenge tests](../backend/test
 [challenge screen tests](../frontend/src/pages/ChallengePage.test.tsx),
 [browser scenario](../frontend/e2e/challenges.spec.ts) and
 [build check](../frontend/scripts/check-no-answers.mjs).
-
-## Post-MVP verification
-
-Public matchmaking and discussion voice extend the original MVP acceptance
-criteria. The PostgreSQL regression suite covers concurrent allocation,
-cancellation and restart, migration from historical scores, authenticated
-signaling and report persistence. The Chromium integration suite exercises
-four sessions against the real API.
-
-At the role-ability development milestone ([PR #34](https://github.com/jgb23002/CodeMafia/pull/34)),
-473 backend and 249 frontend tests passed locally. The baseline had 450 backend,
-245 frontend and nine Chromium scenarios. The [peer feedback verification](PEER_FEEDBACK_IMPLEMENTATION.md#verification-and-performance)
-records the earlier comparison and its performance measurements.
-
-### Challenge formats follow-up
-
-Gabriella’s [PR #41](https://github.com/jgb23002/CodeMafia/pull/41) merged on
-December 9, 2026 at `173a1bb`. Its Backend, Frontend and Integration checks passed
-on the PR. She reported a passing local Windows backend run against PostgreSQL and
-test fakes, 256 passing Vitest tests, clean type checking and a passing production
-build with its answer scan. The guarded upgrade tests passed 17/17 after closing
-pgAdmin. Her browser evidence for this follow-up came from CI.
-
-[Backend tests](../backend/tests/test_challenge_formats.py) cover deck validation,
-answer redaction and reveal, hidden clues, invalid formats without a penalty, bot
-attempts, both try rules and unique completion. [Frontend tests](../frontend/src/pages/ChallengePage.test.tsx)
-cover number and choice inputs, line-numbered code, hints, explanations, and
-shared-try and already-solved states. The optional deck and proposed shared-tries
-setting are exercised in the [QA guide](QA_CHECKLIST.md#optional-challenge-formats-and-shared-tries).

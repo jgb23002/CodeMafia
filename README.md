@@ -182,7 +182,7 @@ backend, frontend and integration checks on each pull request. [Release evidence
 
 ## Deployment
 
-Production runs on Render: a static site for the frontend and a web service for the API, backed by Neon PostgreSQL at schema version 11. This release adds schema 012 (challenge decks), which the [deployment guide](docs/DEPLOYMENT.md#add-the-data-lab-deck-schema-012) applies with a guarded upgrade. The [deployment guide](docs/DEPLOYMENT.md) is the authoritative source for build settings, environment configuration, protected challenge content, the guarded schema upgrade procedure, and hosted smoke tests.
+Production runs on Render: a static site for the frontend and a web service for the API, backed by Neon PostgreSQL. On December 9, 2026 the production API reported schema 12 (challenge decks) and listed both decks; see the [current production status](docs/DEPLOYMENT.md#current-production-status). The [deployment guide](docs/DEPLOYMENT.md) is the authoritative source for build settings, environment configuration, protected challenge content, the guarded schema upgrade procedure, and hosted smoke tests.
 
 ## Peer evaluation
 
@@ -204,14 +204,14 @@ In response, the team added guided practice, avatars and saved preferences, clea
 - Saved seats and match history live in one browser; there are no accounts or cross-device recovery.
 - The API runs as a single instance, and clients poll for state instead of using push updates.
 - Direct WebRTC connections can expose network addresses to peers. Relay-only TURN reduces this, and strict server-side media revocation would require a media server.
-- Voice depends on microphone permission, a compatible browser, and network conditions. Physical-device and cross-network checks are tracked in the [QA guide](docs/QA_CHECKLIST.md#public-matchmaking-and-voice).
+- Voice depends on microphone permission, a compatible browser, and network conditions. Physical-device and cross-network checks are tracked in the [QA guide](docs/QA_CHECKLIST.md#hosted-checks).
 - Ingress rate limits, token expiry, and data retention remain deployment decisions, as recorded in the [decision record](docs/DECISIONS.md).
 
 ## Supporting documentation
 
 | Topic | Document |
 | --- | --- |
-| Game rules | [Specification](SPECIFICATION.md) · [Role abilities](docs/ROLE_ABILITIES.md) · [Decisions and sign-off](docs/DECISIONS.md) |
+| Game rules | [Specification](SPECIFICATION.md) · [Role abilities](docs/ROLE_ABILITIES.md) · [Decisions](docs/DECISIONS.md) |
 | Implementation | [Architecture](docs/ARCHITECTURE.md) · [API contract](API.md) · [Database](DATABASE.md) · [Frontend](frontend/README.md) |
 | Operations | [Deployment](docs/DEPLOYMENT.md) · [QA checklist](docs/QA_CHECKLIST.md) |
 | Evidence | [MVP verification](docs/MVP_VERIFICATION.md) · [Peer feedback](docs/PEER_FEEDBACK_IMPLEMENTATION.md) |
@@ -221,4 +221,4 @@ In response, the team added guided practice, avatars and saved preferences, clea
 
 CodeMafia was built by Team 10 for CSE 4095 at the University of Connecticut. We thank our classmates who playtested the game and submitted peer evaluations.
 
-AI coding assistants were used throughout development, including Claude Code and OpenAI Codex, for code and test generation, debugging, documentation, and pull request drafting. Team members directed the scope of every AI-assisted change and were responsible for reviewing, testing, and merging it. The [contributions and AI-use record](docs/CONTRIBUTIONS_AND_AI_USE.md) lists each use by feature, tool, and responsible team member.
+AI tools (ChatGPT, OpenAI Codex and Claude Code) were used throughout development for planning, code and test generation, debugging, documentation and pull request drafting. AI agents generated a substantial share of the code, tests and documentation. Team members set the requirements, evaluated the results through testing and play, and decided what to merge. The [contributions and AI-use record](docs/CONTRIBUTIONS_AND_AI_USE.md#ai-assisted-development) describes the method and lists AI use by activity and team member.

@@ -4,8 +4,8 @@ CSE 4095 — Agentic Programming. Team: Jiya Gorasiya, Priyanshi Sitlani,
 Gabriella Luciani and Michael Garcia.
 
 The rules below describe the original MVP and the online multiplayer extensions. The
-[team agreement record](docs/DECISIONS.md#required-agreement-record) documents
-the project tracker’s agreement goal and the evidence of shared rules.
+[decision record](docs/DECISIONS.md) explains later rule changes and the team's
+agreement to the shared rules.
 
 ## Scope and implementation status
 
@@ -223,5 +223,5 @@ Automated evidence covers unit and real-PostgreSQL backend tests (engine timelin
 catch-up, concurrency, voting, sabotage, every win reason, privacy), frontend unit tests,
 and the [Playwright suites](docs/QA_CHECKLIST.md#a-automated-pass-playwright-real-backend--postgresql).
 See [release evidence](docs/MVP_VERIFICATION.md) for the original MVP and later changes.
-The [deployment guide](docs/DEPLOYMENT.md) and [decision record](docs/DECISIONS.md#required-agreement-record)
-track hosted checks and coursework sign-off.
+The [deployment guide](docs/DEPLOYMENT.md#public-release-checklist) and [QA checklist](docs/QA_CHECKLIST.md#hosted-checks)
+track the remaining hosted checks.

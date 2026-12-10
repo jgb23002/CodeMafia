@@ -4,9 +4,9 @@
 
 - Start a topic branch from the latest `main`. Coordinate ownership and API, schema or rule changes with the affected teammates.
 - Open a focused PR into `main` and link the relevant issue. For coursework, aim to open by Thursday and coordinate independent review by Friday or the weekend. Use the issue and PR templates to record the owner, reviewer, acceptance criteria and evidence.
-- All three required checks must pass: **Backend tests**, **Frontend tests**, and **Integration tests**. Record independent teammate review on GitHub. Use an ordinary merge commit when available to preserve attribution.
+- All three required checks must pass: **Backend tests**, **Frontend tests**, and **Integration tests**. Request an independent teammate review on GitHub. Use an ordinary merge commit when available to preserve attribution.
 - Preserve existing team branches and published history.
-- Keep the [specification](SPECIFICATION.md), [API contract](API.md) and tests aligned when changing a rule. Record each teammate’s own rulebook approval in the [decision record](docs/DECISIONS.md#required-agreement-record).
+- Keep the [specification](SPECIFICATION.md), [API contract](API.md) and tests aligned when changing a rule. Record rule changes in the [decision record](docs/DECISIONS.md).
 
 ## Evidence and review checklist
 
