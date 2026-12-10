@@ -84,7 +84,7 @@ Gabriella's initial database foundation and Michael's initial backend foundation
 incorporated in Jiya's Phase 1 consolidation commit `0d0abb1` (PR #17). They are credited
 according to the team development record, although Git does not show them as separately
 authored commits. Gabriella's separately authored Week 11 work is in her standalone
-project. She reported completing it on December 2, 2026, after the due date
+project. She completed it on December 2, 2026, after the due date
 was moved earlier with less than 48 hours' notice.
 
 Jiya coordinated the integration of individual contributions into the final application.
