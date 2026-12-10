@@ -1,4 +1,4 @@
-# CodeMafia: Escape the System — MVP specification
+# CodeMafia: Escape the System - MVP specification
 
 CSE 4095 — Agentic Programming. Team: Jiya Gorasiya, Priyanshi Sitlani,
 Gabriella Luciani and Michael Garcia.
