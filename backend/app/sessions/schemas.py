@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from backend.app.decks import DECK_IDS, STANDARD
+
 from .repository import DEFAULT_AVATAR, AvatarId, Phase, Role
 
 
@@ -24,6 +26,29 @@ class PlayerInput(BaseModel):
                 "Display name must not contain control or format characters."
             )
         return value
+
+
+class CreateRoomInput(PlayerInput):
+    challenge_deck: str = STANDARD
+
+    @field_validator("challenge_deck")
+    @classmethod
+    def validate_deck(cls, value: str) -> str:
+        if value not in DECK_IDS:
+            raise ValueError("Unknown challenge deck.")
+        return value
+
+
+class ChallengeDeck(BaseModel):
+    id: str
+    name: str
+    description: str
+
+
+class ChallengeDecks(BaseModel):
+    """Decks a host can choose for a private room. Public matches always use STANDARD."""
+
+    decks: list[ChallengeDeck]
 
 
 class StartInput(BaseModel):
@@ -56,6 +81,8 @@ class Lobby(BaseModel):
     players: list[LobbyPlayer]
     player_count: int
     capacity: Literal[4]
+    challenge_deck: str = STANDARD
+    challenge_deck_name: str = "Classic"
 
 
 class StartedGame(BaseModel):

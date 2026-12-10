@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
-import { MAX_PLAYERS } from '../api/types';
+import { MAX_PLAYERS, STANDARD_DECK } from '../api/types';
 import { Banner } from '../components/Banner';
 import { Button } from '../components/Button';
 import { ErrorState } from '../components/ErrorState';
@@ -150,6 +150,11 @@ function PrivateLobby() {
           {copied ? 'Copied!' : 'Copy code'}
         </Button>
         <p className="field__hint">Share this code with the other players.</p>
+        {room.challengeDeck && room.challengeDeck.id !== STANDARD_DECK && (
+          <p className="lobby__deck">
+            Challenge deck: <strong>{room.challengeDeck.name}</strong>
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="players-heading">

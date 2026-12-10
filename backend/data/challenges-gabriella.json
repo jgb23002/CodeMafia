@@ -2,7 +2,7 @@
   "schema_version": 1,
   "challenges": [
     {
-      "id": "CM01",
+      "id": "DL01",
       "kind": "CODING",
       "round": 1,
       "prompt": "The team wants 80% of the 250 students for training and 20% for testing, but the output is: train: (50, 7). Which line has the bug? Enter the line number.",
@@ -20,7 +20,7 @@
       }
     },
     {
-      "id": "CM02",
+      "id": "DL02",
       "kind": "ESCAPE",
       "round": 1,
       "prompt": "Your data has empty cells. I fill each one with the middle value of its column. What am I?",
@@ -55,7 +55,7 @@
       }
     },
     {
-      "id": "CM03",
+      "id": "DL03",
       "kind": "CODING",
       "round": 2,
       "prompt": "What does line 7 print?",
@@ -91,7 +91,7 @@
       }
     },
     {
-      "id": "CM04",
+      "id": "DL04",
       "kind": "ESCAPE",
       "round": 2,
       "prompt": "My values are labels, not amounts: None, Some, Strong. You can't average me, so OneHotEncoder turns me into 0s and 1s. What am I?",
@@ -126,7 +126,7 @@
       }
     },
     {
-      "id": "CM05",
+      "id": "DL05",
       "kind": "CODING",
       "round": 3,
       "prompt": "What number does line 9 print? Enter the number.",
@@ -144,7 +144,7 @@
       }
     },
     {
-      "id": "CM06",
+      "id": "DL06",
       "kind": "ESCAPE",
       "round": 3,
       "prompt": "The vault screen shows WDUJHW. A sticky note says: \"Shift each letter BACK in the alphabet by the number of letters in the error metric you can explain directly in exam points.\" What is the hidden word?",
@@ -179,7 +179,7 @@
       }
     },
     {
-      "id": "CM07",
+      "id": "DL07",
       "kind": "CODING",
       "round": 4,
       "prompt": "In HW3, the correlation between study_hours_per_week and exam_score was 0.516. Which statement is best supported?",
@@ -214,7 +214,7 @@
       }
     },
     {
-      "id": "CM08",
+      "id": "DL08",
       "kind": "ESCAPE",
       "round": 4,
       "prompt": "Put these cards in the right order. L: Load the dataset. S: Split into train/test. P: Preprocess (impute, scale, encode), learning only from the training data. F: Fit the model. E: Evaluate with MAE/RMSE/R2.",
@@ -249,7 +249,7 @@
       }
     },
     {
-      "id": "CM09",
+      "id": "DL09",
       "kind": "CODING",
       "round": 5,
       "prompt": "You are about to retrain the model WITHOUT commute_minutes. Pick the best hypothesis: \"I expect R2 to ___ because ___.\"",
@@ -285,7 +285,7 @@
       }
     },
     {
-      "id": "CM10",
+      "id": "DL10",
       "kind": "ESCAPE",
       "round": 5,
       "prompt": "Someone changed random_state in split.py and now nobody's results match. Ada, Bash, Cy and Dot each edited exactly one different file: data.csv, model.py, split.py, plot.py. Clue 1: Ada only edited data; she never touched a .py file. Clue 2: Dot was in charge of the charts. Clue 3: Bash did not touch split.py. Who changed random_state?",

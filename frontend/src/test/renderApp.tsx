@@ -51,6 +51,7 @@ export function fakeApi(overrides: Partial<GameApi> = {}): GameApi {
     sendChat: vi.fn(overrides.sendChat ?? unexpected),
     sabotage: vi.fn(overrides.sabotage ?? unexpected),
     getResults: vi.fn(overrides.getResults ?? unexpected),
+    ...(overrides.listChallengeDecks ? { listChallengeDecks: vi.fn(overrides.listChallengeDecks) } : {}),
   };
 }
 

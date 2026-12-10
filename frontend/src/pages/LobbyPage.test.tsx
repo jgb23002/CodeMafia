@@ -232,4 +232,22 @@ describe('LobbyPage', () => {
       expect(codeEl.querySelector('[aria-hidden="true"]')!.textContent).toBe('ABC234');
     });
   });
+
+  describe('challenge deck', () => {
+    it('tells everyone in the room which deck the host chose', async () => {
+      renderApp(LOBBY, fakeApi({
+        getRoom: async () => makeRoom(2, { challengeDeck: { id: 'DATA_LAB', name: 'Data Lab' } }),
+      }), NON_HOST_SEAT);
+      expect(await screen.findByText('Data Lab')).toBeInTheDocument();
+      expect(screen.getByText(/Challenge deck:/)).toBeInTheDocument();
+    });
+
+    it('keeps the Classic lobby unchanged', async () => {
+      renderApp(LOBBY, fakeApi({
+        getRoom: async () => makeRoom(2, { challengeDeck: { id: 'STANDARD', name: 'Classic' } }),
+      }), SEAT);
+      await screen.findByText('2 of 4 players');
+      expect(screen.queryByText(/Challenge deck:/)).not.toBeInTheDocument();
+    });
+  });
 });

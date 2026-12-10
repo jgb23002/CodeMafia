@@ -8,6 +8,7 @@ import type {
   ApiErrorBody,
   AnswerType,
   ChallengeBoard,
+  ChallengeDeck,
   ChallengeStatus,
   ChallengeType,
   TryRule,
@@ -67,6 +68,8 @@ interface LobbyWire {
   players: (AvatarWire & { player_id: string; display_name: string; is_host: boolean; is_active: boolean; is_bot?: boolean })[];
   player_count: number;
   capacity: number;
+  challenge_deck?: string;
+  challenge_deck_name?: string;
 }
 
 interface MatchStatusWire {
@@ -352,6 +355,9 @@ function toRoom(w: LobbyWire): Room {
     })),
     maxPlayers: MAX_PLAYERS,
     expiresAt: null,
+    ...(w.challenge_deck && w.challenge_deck_name
+      ? { challengeDeck: { id: w.challenge_deck, name: w.challenge_deck_name } }
+      : {}),
   };
 }
 
@@ -413,16 +419,18 @@ function toAnswerResult(w: AnswerResultWire): AnswerResult {
 // ---- Client ----
 
 export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch): GameApi {
-  const root = `${baseUrl.replace(/\/+$/, '')}/api/sessions`;
+  const apiRoot = `${baseUrl.replace(/\/+$/, '')}/api`;
+  const root = `${apiRoot}/sessions`;
 
-  async function request<T>(path: string, init: { method: string; body?: unknown; token?: string }): Promise<T> {
+  /** `path` is relative to /api/sessions; pass `url` instead for other API routes. */
+  async function request<T>(path: string, init: { method: string; body?: unknown; token?: string; url?: string }): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
     if (init.token) headers.Authorization = `Bearer ${init.token}`;
 
     let res: Response;
     try {
-      res = await fetchImpl(`${root}${path}`, {
+      res = await fetchImpl(init.url ?? `${root}${path}`, {
         method: init.method,
         headers,
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -481,8 +489,14 @@ export function createHttpApi(baseUrl: string, fetchImpl: typeof fetch = fetch):
         method: 'POST', body: { player_id: playerId, category, channel }, token,
       });
     },
-    async createRoom(name, avatarId) {
-      return toJoinResult(await request<RegistrationWire>('', { method: 'POST', body: playerInput(name, avatarId) }));
+    async createRoom(name, avatarId, challengeDeck) {
+      const body = { ...playerInput(name, avatarId), ...(challengeDeck ? { challenge_deck: challengeDeck } : {}) };
+      return toJoinResult(await request<RegistrationWire>('', { method: 'POST', body }));
+    },
+    async listChallengeDecks() {
+      // Not under /api/sessions: loading the home page never touches session routes.
+      const wire = await request<{ decks: ChallengeDeck[] }>('', { method: 'GET', url: `${apiRoot}/challenge-decks` });
+      return wire.decks.map(({ id, name, description }) => ({ id, name, description }));
     },
     async joinRoom(code, name, token, avatarId) {
       return toJoinResult(

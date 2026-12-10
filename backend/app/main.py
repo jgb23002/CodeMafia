@@ -32,7 +32,11 @@ from backend.app.matchmaking import (
 )
 from backend.app.middleware import RequestLimitsMiddleware
 from backend.app.results import ResultsService, create_results_router
-from backend.app.sessions import SessionService, create_session_router
+from backend.app.sessions import (
+    SessionService,
+    create_deck_router,
+    create_session_router,
+)
 from backend.app.sessions.postgres import PostgresRepository
 from backend.app.voice import create_voice_router
 
@@ -82,6 +86,7 @@ def create_app(
         bot_delays=settings.public_bot_delays if settings.public_bots_enabled else (),
     )
     app.include_router(create_session_router(lambda: session_service, admission_limit))
+    app.include_router(create_deck_router(lambda: session_service))
     app.include_router(create_matchmaking_router(matchmaking, admission_limit))
     app.include_router(create_voice_router(database, settings))
     app.include_router(create_challenge_router(lambda: challenge_service))

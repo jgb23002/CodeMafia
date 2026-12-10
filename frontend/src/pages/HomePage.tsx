@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/ApiProvider';
 import { ApiError } from '../api/errors';
-import type { JoinResult } from '../api/types';
+import { STANDARD_DECK } from '../api/types';
+import type { ChallengeDeck, JoinResult } from '../api/types';
 import { Button } from '../components/Button';
 import { Avatar } from '../components/Avatar';
 import { ExitDoor } from '../components/ExitDoor';
@@ -48,8 +49,19 @@ export function HomePage() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
 
-  const create = useMutation((playerName: string) => avatarId === DEFAULT_AVATAR
-    ? api.createRoom(playerName) : api.createRoom(playerName, avatarId));
+  const [decks, setDecks] = useState<ChallengeDeck[]>([]);
+  const [deck, setDeck] = useState(STANDARD_DECK);
+  useEffect(() => {
+    let active = true;
+    // Without the list (older server, mock API, network error) hosts simply get Classic.
+    api.listChallengeDecks?.().then((list) => { if (active) setDecks(list); }, () => {});
+    return () => { active = false; };
+  }, [api]);
+
+  const create = useMutation((playerName: string) => {
+    if (deck !== STANDARD_DECK) return api.createRoom(playerName, avatarId, deck);
+    return avatarId === DEFAULT_AVATAR ? api.createRoom(playerName) : api.createRoom(playerName, avatarId);
+  });
   const join = useMutation((roomCode: string, playerName: string) => avatarId === DEFAULT_AVATAR
     ? api.joinRoom(roomCode, playerName) : api.joinRoom(roomCode, playerName, undefined, avatarId));
   const searchToken = useRef<string | null>(null);
@@ -258,6 +270,21 @@ export function HomePage() {
                 <h2 id="private-game-heading">Private Game</h2>
                 <p>Play with friends using a private room code.</p>
                 <form className="entry-mode__form" onSubmit={handleCreate} aria-label="Create a room" noValidate>
+                  {decks.length > 1 && (
+                    <fieldset className="deck-picker" disabled={pending}>
+                      <legend>Challenge deck</legend>
+                      {decks.map((option) => (
+                        <label key={option.id} className="deck-picker__option">
+                          <input type="radio" name="challenge-deck" value={option.id} checked={deck === option.id}
+                            onChange={() => { setDeck(option.id); create.reset(); }} />
+                          <span className="deck-picker__text">
+                            <span className="deck-picker__name">{option.name}</span>
+                            <span className="deck-picker__description">{option.description}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
                   <Button type="submit" loading={create.pending} loadingText="Creating…" disabled={pending}>
                     Create Private Room
                   </Button>

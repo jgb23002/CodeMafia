@@ -17,6 +17,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode, string> = {
   NOT_ROOM_MEMBER: 'You’re not a player in this room. Join it with the room code first.',
   UNAUTHORIZED: 'Your seat in this room is no longer valid. Join the room again with its code.',
   PUBLIC_MATCH_ONLY: 'Use Find a Match to join a public game.',
+  DECK_UNAVAILABLE: 'That challenge deck is not available right now. Choose another deck.',
   QUEUE_ENDED: 'Your matchmaking seat ended. Start a new search.',
   MATCHMAKING_DISABLED: 'Public matchmaking is unavailable right now.',
   MATCHMAKING_UNAVAILABLE: 'Could not find a match. Try again.',

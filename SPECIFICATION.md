@@ -94,7 +94,11 @@ someone polled, so one late poll catches up deterministically. CHALLENGE closes 
 both round challenges are solved; DISCUSSION closes early when every active human is
 ready; VOTING closes early when every active player has voted or skipped. A NEXT_ROUND phase is never stored, and GAME_OVER is terminal.
 
-**Challenges.** Rounds 1–5 use pairs CM01/02 … CM09/10. Answers are compared with
+**Challenges.** Each room plays one deck of ten challenges, one coding and one escape
+challenge per round, fixed when the room is created. Public matches and rooms without a
+choice use the standard deck (pairs CM01/02 … CM09/10, or the private release set in
+production). A private-room host may choose Gabriella's Data Lab deck (DL01/02 …
+DL09/10) when the server has it seeded. Every rule below applies to both decks. Answers are compared with
 server-only keys after normalizing both sides: capitals ignored, extra spaces ignored,
 numbers compared by value (12 = 12.0), comma lists item by item (agreed by the team
 Dec 1, Week 14; see backend/app/challenges/matching.py). Submitted code is never

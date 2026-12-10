@@ -408,6 +408,11 @@
   }
 }
 
+/* Multiple choice: Submit goes under the options instead of stretching beside them. */
+.challenge-card__form:has(> .challenge-choices) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .challenge-card__input {
   min-width: 0;
   font-size: 1rem;
@@ -772,7 +777,11 @@
 
 .challenge-code__line {
   display: block;
-  white-space: pre;
+  /* Wrap long lines under their own number (hanging indent) so nothing is hidden. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-left: 4ch;
+  text-indent: -4ch;
 }
 
 .challenge-code__number {

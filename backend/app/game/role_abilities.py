@@ -149,7 +149,9 @@ def options(
         return AbilityOptions(dict.fromkeys(actions, Availability.CHALLENGE_CLOSED))
     solved = tx.completed_challenges(sid)
     open_challenges = [
-        c for c in tx.round_challenges(room.round) if c.challenge_id not in solved
+        c
+        for c in tx.round_challenges(room.round, room.challenge_deck)
+        if c.challenge_id not in solved
     ]
     if not open_challenges:
         return AbilityOptions(dict.fromkeys(actions, Availability.CHALLENGE_CLOSED))

@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from backend.app.challenges.repository import ChallengeRecord
 from backend.app.db.seeds import load_challenges
+from backend.app.decks import DECK_FILES
 from backend.app.sessions.repository import Phase, StateConflict
 from backend.tests.fakes import FakeRepository, FakeTransaction
 
@@ -19,6 +20,20 @@ class FakeChallengeRepository(FakeRepository):
             )
             for row in load_challenges()
         }
+        # Optional decks, as `seed-deck` stores them next to STANDARD.
+        for deck, path in DECK_FILES.items():
+            self.decks.add(deck)
+            self.challenges |= {
+                row["id"]: ChallengeRecord(
+                    row["id"],
+                    row["kind"],
+                    row["round"],
+                    row["prompt"],
+                    row["answer_key"],
+                    deck,
+                )
+                for row in load_challenges(path)
+            }
         self.attempts: list[dict] = []
         self.completions: dict[str, dict[str, str]] = {}
         self.timers: dict[tuple[str, int], object] = {}
@@ -69,9 +84,13 @@ class FakeChallengeRepository(FakeRepository):
 
 
 class FakeChallengeTransaction(FakeTransaction):
-    def round_challenges(self, round_number):
+    def round_challenges(self, round_number, deck="STANDARD"):
         return sorted(
-            (c for c in self.repo.challenges.values() if c.round == round_number),
+            (
+                c
+                for c in self.repo.challenges.values()
+                if c.round == round_number and c.deck == deck
+            ),
             key=lambda c: (c.kind, c.challenge_id),
         )
 

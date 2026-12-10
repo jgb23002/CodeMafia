@@ -292,6 +292,20 @@ describe('ChallengePage: challenge formats', () => {
     expect(within(cm01).getByText('Hint')).toBeInTheDocument();
   });
 
+  it('a number answer in the wrong format says what to enter and that no try was used', async () => {
+    const api = fakeApi({
+      getChallenges: async () => formatBoard(),
+      submitAnswer: () => Promise.reject(new ApiError('INVALID_ANSWER', 422)),
+    });
+    renderApp(PAGE, api, SEAT);
+    const cm01 = await card('CM01');
+    fireEvent.change(within(cm01).getByRole('textbox'), { target: { value: 'six' } });
+    fireEvent.click(within(cm01).getByRole('button', { name: 'Submit' }));
+    expect(await within(cm01).findByText(/Enter a number, for example 6 or 6\.5\. That didn’t use a try\./)).toBeInTheDocument();
+    expect(within(cm01).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(cm01).getByText('3 of 3 tries left')).toBeInTheDocument();
+  });
+
   it('shows the correct answer and explanation once a challenge is closed', async () => {
     const closed: Challenge = {
       ...CHOICE_CARD,

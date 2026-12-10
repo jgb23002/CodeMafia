@@ -94,6 +94,10 @@ def upgrade_to_011(database: Database, puzzle_file: Path, *, expected_database: 
     return _guarded_upgrade(database, puzzle_file, expected_database, 11)
 
 
+def upgrade_to_012(database: Database, puzzle_file: Path, *, expected_database: str):
+    return _guarded_upgrade(database, puzzle_file, expected_database, 12)
+
+
 def _guarded_upgrade(
     database: Database, puzzle_file: Path, expected_database: str, target: int
 ):
@@ -139,6 +143,7 @@ def _guarded_upgrade(
                 9: "007 or 008",
                 10: "007, 008 or 009",
                 11: "007, 008, 009 or 010",
+                12: "007, 008, 009, 010 or 011",
             }[target]
             raise UpgradeRefused(f"Expected exactly migrations 001 through {expected}.")
         if start >= 8:
@@ -149,8 +154,10 @@ def _guarded_upgrade(
         if start >= 10:
             connection.execute("LOCK TABLE role_ability_uses IN ACCESS EXCLUSIVE MODE")
             tables += ("role_ability_uses",)
+        # From schema 012, optional decks sit next to the private STANDARD set.
         puzzles = connection.execute(
             "SELECT id, kind, round, prompt, answer_key FROM challenges"
+            + (" WHERE deck = 'STANDARD'" if start >= 12 else "")
         ).fetchall()
         if {row["id"]: row for row in puzzles} != expected_puzzles:
             raise UpgradeRefused(
@@ -162,13 +169,16 @@ def _guarded_upgrade(
             new_columns["players"] = ("avatar_id",)
         if start < 10 <= target:
             new_columns["sabotage_actions"] = ("time_removed_seconds",)
-        if target == 11:
+        if start < 11 <= target:
             new_columns["chat_messages"] = (
                 "sender_name",
                 "sender_avatar",
                 "sender_is_bot",
             )
             new_columns["voice_reports"] = ("channel", "reporter_name", "reported_name")
+        if start < 12 <= target:
+            new_columns["challenges"] = ("deck",)
+            new_columns["sessions"] = ("challenge_deck",)
         before = _fingerprints(connection, tables, new_columns)
         if migrate_in_transaction(connection, target=target) != list(
             range(start + 1, target + 1)

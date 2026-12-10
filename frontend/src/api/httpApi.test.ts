@@ -47,6 +47,44 @@ describe('httpApi', () => {
     });
   });
 
+  it('createRoom sends the chosen challenge deck only when one is given', async () => {
+    const { api, lastCall } = setup(jsonResponse(201, registration));
+    await api.createRoom('Alice', 'pulse', 'DATA_LAB');
+    expect(JSON.parse(lastCall().init.body as string)).toEqual({
+      display_name: 'Alice',
+      avatar_id: 'pulse',
+      challenge_deck: 'DATA_LAB',
+    });
+  });
+
+  it('lists challenge decks without credentials', async () => {
+    const decks = [
+      { id: 'STANDARD', name: 'Classic', description: 'Original.' },
+      { id: 'DATA_LAB', name: 'Data Lab', description: 'By Gabriella.' },
+    ];
+    const { api, lastCall } = setup(jsonResponse(200, { decks }));
+    expect(await api.listChallengeDecks!()).toEqual(decks);
+    expect(lastCall().url).toBe('http://api.test/api/challenge-decks');
+    expect(lastCall().init.method).toBe('GET');
+    expect(lastCall().headers.Authorization).toBeUndefined();
+  });
+
+  it('maps the lobby challenge deck', async () => {
+    const { api } = setup(
+      jsonResponse(200, {
+        room_code: 'AB7K9Q',
+        phase: 'WAITING',
+        host_player_id: 'p1',
+        players: [],
+        player_count: 0,
+        capacity: 4,
+        challenge_deck: 'DATA_LAB',
+        challenge_deck_name: 'Data Lab',
+      }),
+    );
+    expect((await api.getRoom('AB7K9Q', 'secret-token')).challengeDeck).toEqual({ id: 'DATA_LAB', name: 'Data Lab' });
+  });
+
   it('getRoom sends the token only in the Authorization header and maps the lobby', async () => {
     const { api, lastCall } = setup(
       jsonResponse(200, {

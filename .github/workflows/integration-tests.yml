@@ -37,6 +37,7 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - run: python -m backend.app.db migrate up
       - run: python -m backend.app.db seed
+      - run: python -m backend.app.db seed-deck DATA_LAB
       - run: npm ci
         working-directory: frontend
       - run: npx playwright install --with-deps chromium

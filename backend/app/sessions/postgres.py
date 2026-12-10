@@ -53,17 +53,29 @@ class PostgresTransaction:
         if host.player_id != room.host_player_id or host.session_id != room.session_id:
             raise RepositoryError()
         self.connection.execute(
-            "INSERT INTO sessions (id, room_code, host_player_id, mode) VALUES (%s, %s, %s, %s)",
-            (room.session_id, room.room_code, room.host_player_id, room.mode),
+            "INSERT INTO sessions (id, room_code, host_player_id, mode, challenge_deck) VALUES (%s, %s, %s, %s, %s)",
+            (
+                room.session_id,
+                room.room_code,
+                room.host_player_id,
+                room.mode,
+                room.challenge_deck,
+            ),
         )
         self._insert_player(host)
+
+    def challenge_decks(self) -> set[str]:
+        return {
+            row["id"]
+            for row in self.connection.execute("SELECT id FROM challenge_decks")
+        }
 
     def get_room(self, code: str, *, lock: str) -> Room | None:
         if lock not in {"shared", "exclusive"}:
             raise ValueError("Unknown lock mode.")
         suffix = "FOR UPDATE" if lock == "exclusive" else "FOR SHARE"
         row = self.connection.execute(
-            "SELECT id, room_code, host_player_id, phase, round, mode FROM sessions WHERE room_code = %s "
+            "SELECT id, room_code, host_player_id, phase, round, mode, challenge_deck FROM sessions WHERE room_code = %s "
             + suffix,
             (code,),
         ).fetchone()
@@ -78,6 +90,7 @@ class PostgresTransaction:
             Phase(row["phase"]),
             row["round"],
             row["mode"],
+            row["challenge_deck"],
         )
 
     @staticmethod

@@ -22,12 +22,13 @@ that needs a migration, use the [guarded upgrade below](#upgrade-the-existing-re
    ```sh
    python -m backend.app.db migrate up
    python -m backend.app.db seed
+   python -m backend.app.db seed-deck DATA_LAB   # optional: Gabriella's Data Lab deck
    python -m backend.app.db check
    ```
 
 5. Start `python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port 8000`.
    Use the platform’s assigned port when applicable. Set the readiness path to
-   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 11`.
+   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 12`.
 
 Startup checks the schema version and matches the database puzzle records to the
 private file. The release loader requires that file and rejects reused
@@ -63,7 +64,9 @@ For a frontend-only release, check that the hosted API is healthy and serves
 the same contract. Deploy the reviewed commit to `codemafia-web` and keep the
 existing API and database running. Documentation-only changes need no application deploy.
 
-The steps below apply when the deployed API requires the schema 11 upgrade.
+The steps below apply when the deployed API requires the schema 11 upgrade. For the
+schema 12 upgrade (challenge decks), follow them with `upgrade-production-012` and the
+notes in [Add the Data Lab deck](#add-the-data-lab-deck-schema-012).
 
 1. In the existing `codemafia-api` and `codemafia-web` services, turn **Auto-Deploy**
    off. Record the currently deployed commits and confirm the Neon restore window
@@ -118,6 +121,44 @@ The steps below apply when the deployed API requires the schema 11 upgrade.
    separate Neon branch and account for any writes made after it.
    [Render rollbacks](https://render.com/docs/rollbacks)
    [Neon instant restore](https://neon.com/docs/postgres/backup-restore/branch-restore)
+
+## Add the Data Lab deck (schema 012)
+
+Migration 012 lets a private-room host choose Gabriella's Data Lab deck. It only adds a
+deck registry and a deck column to `challenges` and `sessions`. Existing puzzles, matches,
+scores and history stay as they are, and every existing room and puzzle joins the
+`STANDARD` deck. No Render environment variable changes, and the private challenge file
+is unchanged.
+
+An API build with migration 012 refuses to start until Neon is at schema 012, and the
+schema 011 API refuses to start once Neon is at 012. Keep **Auto-Deploy** off and
+deploy the API immediately after the upgrade.
+
+1. Follow steps 1–2 of [Upgrade the existing Render services](#upgrade-the-existing-render-services)
+   with `upgrade-production-012` in place of `upgrade-production-011`. The guard
+   accepts a starting schema of 007–011, refuses if the stored puzzles differ from the
+   private file, and confirms that every existing record is unchanged.
+2. In the same shell, with the same variables, add the deck. This inserts ten rows and
+   changes nothing else. Running it again inserts nothing.
+
+   ```bash
+   .venv/bin/python -m backend.app.db seed-deck DATA_LAB
+   .venv/bin/python -m backend.app.db check
+   ```
+
+   Skip this step to keep the upgrade schema-only. Hosts then see no deck choice, and
+   the deck can be added later the same way.
+3. Resume and deploy the API, check `/health` for `schema_version: 12`, then deploy
+   `codemafia-web`, as in step 3 above. `https://codemafia-api.onrender.com/api/challenge-decks`
+   should list Classic and Data Lab. Create a private room with each deck and confirm
+   that public matches still use Classic.
+4. To roll back, deploy the previous API build only after
+   `migrate down --allow-data-loss` on a verified Neon branch. The 012 rollback stops if
+   any room played the Data Lab deck, so prefer a forward fix.
+
+The Data Lab answers are in this public repository. That is why the deck is offered
+only for private rooms and is never part of the private release set. Production
+startup accepts it only when its rows match the reviewed file exactly.
 
 ## Online matchmaking and voice
 

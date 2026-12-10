@@ -31,6 +31,8 @@ class FakeRepository:
         self.lock = RLock()
         self.fail_at: str | None = None
         self.transactions = 0
+        # Seeded challenge decks; STANDARD always exists (migration 012).
+        self.decks: set[str] = {"STANDARD"}
 
     def fail(self, point):
         if self.fail_at == point:
@@ -85,6 +87,9 @@ class FakeTransaction:
         self.repo.fail("after_room")
         self.repo.players[host.player_id] = host
         self.repo.fail("after_host")
+
+    def challenge_decks(self):
+        return set(self.repo.decks)
 
     def get_room(self, code, *, lock):
         assert lock in ("shared", "exclusive")

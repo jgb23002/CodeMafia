@@ -44,9 +44,11 @@ def test_ten_deterministic_challenges_have_known_answers():
 
 @pytest.mark.postgres
 def test_migrations_upgrade_idempotently_and_rollback_cleanly(pg_database):
-    assert current_version(pg_database) == 11
+    assert current_version(pg_database) == 12
     assert migrate(pg_database) == []
     seed_challenges(pg_database)
+    assert migrate(pg_database, down=True) == [12]
+    assert current_version(pg_database) == 11
     assert migrate(pg_database, down=True) == [11]
     assert current_version(pg_database) == 10
     assert migrate(pg_database, down=True) == [10]
@@ -76,7 +78,7 @@ def test_migrations_upgrade_idempotently_and_rollback_cleanly(pg_database):
             ]
             is None
         )
-    assert migrate(pg_database) == list(range(1, 12))
+    assert migrate(pg_database) == list(range(1, 13))
     assert seed_challenges(pg_database) == 10
 
 

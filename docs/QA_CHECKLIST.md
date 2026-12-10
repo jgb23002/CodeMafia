@@ -108,10 +108,12 @@ Phone width: DevTools → device toolbar (Ctrl+Shift+M) → width 360.
 
 ### Optional challenge formats and shared tries
 
-On a fresh, migrated `_test` database, run
-`python -m backend.app.db seed --development-deck gabriella` with the local
-database URL set. Round 1 has a number question with line-numbered code (blank
-lines are numbered) and a multiple-choice escape card. Submit a malformed answer
+With the local database URL set, run `python -m backend.app.db seed-deck DATA_LAB`
+and restart the API. On the home page, choose **Data Lab** under Challenge deck before
+creating a private room, and confirm every guest sees "Challenge deck: Data Lab" in the
+lobby. Round 1 has a number question with line-numbered code (blank lines are numbered,
+long lines wrap under their number) and a multiple-choice escape card. Typing `six` in
+the number card shows "Enter a number" and keeps 3 of 3 tries. Submit a malformed answer
 through the authenticated answers endpoint and confirm it uses no attempt or time.
 Solve one card and confirm that only the resolved card can show the correct answer
 and explanation while the phase stays open. Verify **Hide clue** also hides the

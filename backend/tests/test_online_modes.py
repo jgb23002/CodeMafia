@@ -254,13 +254,15 @@ def test_upgrade_preserves_preexisting_match_and_scores(
             return [
                 connection.execute(statement).fetchall()
                 for statement in (
-                    "SELECT * FROM sessions ORDER BY id",
+                    "SELECT to_jsonb(s) - 'challenge_deck' AS session FROM sessions s ORDER BY id",
                     "SELECT to_jsonb(p) - 'is_bot' - 'avatar_id' AS player FROM players p ORDER BY id",
                     "SELECT * FROM results ORDER BY session_id",
                     "SELECT * FROM final_scores ORDER BY session_id, player_id",
-                    "SELECT * FROM challenges ORDER BY id",
+                    "SELECT to_jsonb(c) - 'deck' AS challenge FROM challenges c ORDER BY id",
                 )
             ]
+
+    assert migrate(pg_database, down=True) == [12]
 
     assert migrate(pg_database, down=True) == [11]
     assert migrate(pg_database, down=True) == [10]
@@ -270,14 +272,24 @@ def test_upgrade_preserves_preexisting_match_and_scores(
     previous_data = snapshot()
     assert all(previous_data)
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [7, 8, 9, 10, 11]
+    assert migrate(pg_database) == [7, 8, 9, 10, 11, 12]
     assert snapshot() == previous_data
+    with pg_database.connect() as connection:
+        # Migration 012: every existing room and challenge belongs to the STANDARD deck.
+        assert (
+            connection.execute(
+                """SELECT (SELECT count(*) FROM sessions WHERE challenge_deck <> 'STANDARD')
+                    + (SELECT count(*) FROM challenges WHERE deck <> 'STANDARD') AS other"""
+            ).fetchone()["other"]
+            == 0
+        )
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
         members = connection.execute(
             "SELECT is_bot FROM players WHERE session_id = %s", (host.session_id,)
         ).fetchall()
         assert members == [{"is_bot": False}] * 4
+    assert migrate(pg_database, down=True) == [12]
     assert migrate(pg_database, down=True) == [11]
     assert migrate(pg_database, down=True) == [10]
     assert migrate(pg_database, down=True) == [9]
@@ -285,7 +297,7 @@ def test_upgrade_preserves_preexisting_match_and_scores(
     assert migrate(pg_database, down=True) == [7]
     assert migrate(pg_database, down=True) == [6]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
-    assert migrate(pg_database) == [6, 7, 8, 9, 10, 11]
+    assert migrate(pg_database) == [6, 7, 8, 9, 10, 11, 12]
     assert MatchRepository(pg_database).read_result(host.session_id) == original
     with pg_database.connect() as connection:
         assert (

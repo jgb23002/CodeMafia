@@ -57,6 +57,7 @@ def test_real_application_create_join_start_contract(pg_client):
     assert set(schema["paths"]) == {
         "/health",
         "/api/sessions",
+        "/api/challenge-decks",
         "/api/sessions/{code}",
         "/api/sessions/{code}/join",
         "/api/sessions/{code}/start",

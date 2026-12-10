@@ -49,6 +49,18 @@ export interface Room {
   maxPlayers: typeof MAX_PLAYERS;
   /** PROPOSED, not in backend: ISO timestamp when an unstarted room expires. Always null from the real API. */
   expiresAt: string | null;
+  /** Challenge deck the host chose. Absent from servers before decks existed (Classic). */
+  challengeDeck?: { id: string; name: string };
+}
+
+/** The original deck. Every public match and every room without a choice plays it. */
+export const STANDARD_DECK = 'STANDARD';
+
+/** A challenge deck a host can choose for a private room. */
+export interface ChallengeDeck {
+  id: string;
+  name: string;
+  description: string;
 }
 
 /** Returned by create and join. The token is private to this tab: never log it or put it in a URL. */
@@ -69,6 +81,7 @@ export interface StartResult {
 export type ApiErrorCode =
   // Backend session codes (API.md)
   | 'PUBLIC_MATCH_ONLY'
+  | 'DECK_UNAVAILABLE'
   | 'QUEUE_ENDED'
   | 'MATCHMAKING_DISABLED'
   | 'MATCHMAKING_UNAVAILABLE'
@@ -367,7 +380,10 @@ export interface GameApi {
   leaveWaitingRoom?(code: string, token: string): Promise<void>;
   voiceUrl?(code: string): string;
   reportVoice?(code: string, token: string, playerId: string, category: VoiceReportCategory, channel?: 'TEXT' | 'VOICE'): Promise<void>;
-  createRoom(name: string, avatarId?: AvatarId): Promise<JoinResult>;
+  /** `challengeDeck` is a deck ID from listChallengeDecks; omitted means the Classic deck. */
+  createRoom(name: string, avatarId?: AvatarId, challengeDeck?: string): Promise<JoinResult>;
+  /** Decks available for private rooms. Optional: without it, only Classic is offered. */
+  listChallengeDecks?(): Promise<ChallengeDeck[]>;
   joinRoom(code: string, name: string, token?: string, avatarId?: AvatarId): Promise<JoinResult>;
   getRoom(code: string, token: string): Promise<Room>;
   getPrivateState(code: string, token: string): Promise<PrivateState>;

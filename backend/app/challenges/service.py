@@ -145,7 +145,7 @@ class ChallengeService:
             shared = self.try_rule == TEAM_SHARED
             team_used = tx.challenge_attempt_counts(room.session_id) if shared else {}
             challenges = []
-            for challenge in tx.round_challenges(room.round):
+            for challenge in tx.round_challenges(room.round, room.challenge_deck):
                 cid = challenge.challenge_id
                 mine = attempts.get(cid, 0)
                 limit = self._team_tries(challenge)
@@ -273,7 +273,11 @@ class ChallengeService:
                 403, "PLAYER_ELIMINATED", "Eliminated players cannot answer."
             )
         challenge = tx.get_challenge(challenge_id)
-        if challenge is None or challenge.round != room.round:
+        if (
+            challenge is None
+            or challenge.round != room.round
+            or challenge.deck != room.challenge_deck
+        ):
             raise SessionError(
                 404, "CHALLENGE_NOT_FOUND", "That challenge is not in this round."
             )
