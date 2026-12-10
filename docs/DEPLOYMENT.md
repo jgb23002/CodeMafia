@@ -1,258 +1,542 @@
 # Deployment
 
-Deploy a reviewed commit on `main`. The Render static site uses a separate Render
-API backed by Neon PostgreSQL. [Frontend](https://codemafia-web.onrender.com) ·
-[API readiness](https://codemafia-api.onrender.com/health) ·
-[Local setup](../README.md#run-locally)
+CodeMafia is deployed using Render for frontend and backend hosting and Neon PostgreSQL for persistent database storage. The application uses separate frontend and backend services, allowing independent deployment and maintenance.
 
-## Current production status
+- [Live Application](https://codemafia-web.onrender.com)
+- [Backend API Health](https://codemafia-api.onrender.com/health)
+- [Local Development Setup](../README.md#run-locally)
 
-Checked on December 9, 2026, after PR #43, without changing production settings or data:
+## Current Production Status
+
+Production deployment was verified on December 9, 2026, without changing production configuration or existing application records. Hosted gameplay verification created isolated QA test matches.
 
 | Check | Result |
 |---|---|
-| API readiness (`/health`) | HTTP 200, `database: "ok"`, `schema_version: 12` |
-| `/api/challenge-decks` | Lists Classic and Data Lab |
-| Frontend | HTTP 200 over HTTPS; HTTP redirects to HTTPS (301). The live bundle hashes (`index-YM3SOSK1.js`, `index-BnOQJGnG.css`) are identical to a local production build of `0c607ec`. |
-| API build | Serves the PR #43 deck endpoint at schema 12. No backend change follows `0c607ec` on `main`. The exact Render commit is shown under the service's **Events** tab. |
-| Challenge records | Production startup succeeds only when the Classic puzzles match the private release file and the Data Lab rows match the reviewed file, so both decks are intact. |
-| Hosted matches | Scripted API clients played three isolated matches with players named `QA Test`: Classic private (Mafia voted out in round 3, 45 checks), Data Lab private (escape at 8 solves in round 4, 57 checks) and a solo public match with three labelled bots (escape in round 5, 9 checks). All passed. A browser check of the deck picker and page width at 360–1920 px passed 11 of 11. See the [hosted checks](QA_CHECKLIST.md#hosted-checks). |
+| API readiness | HTTP 200, database connected, schema version 12 |
+| Challenge decks | Classic and Data Lab available |
+| Frontend availability | HTTP 200 over HTTPS, with HTTP automatically redirected to HTTPS |
+| Frontend build | The deployed JavaScript and CSS bundle hashes match the locally verified production build |
+| Backend API | Supports both challenge decks and operates with database schema version 12. The exact deployed backend commit can be verified through the Render service's Events tab. |
+| Challenge records | Production startup validates the private Classic challenges and the reviewed Data Lab challenge definitions against the database. |
+| Classic private multiplayer | 45/45 hosted checks passed |
+| Data Lab private multiplayer | 57/57 hosted checks passed |
+| Public matchmaking and bots | 9/9 hosted checks passed |
+| Responsive browser interface | 11/11 checks passed across screen widths from 360 to 1920 pixels |
+| Total hosted verification | 122/122 checks passed |
 
-The guarded upgrade output was not kept. Its checks of existing matches, scores and
-history are therefore not recorded; the puzzle checks above are verified on every startup.
+Hosted verification included three isolated matches using QA test players. The Classic private match ended with Mafia elimination in round three, the Data Lab private match achieved eight successful challenge solves in round four, and the public match with three automated bots achieved an escape in round five.
 
-## Backend setup
+The original guarded database upgrade output was not retained. Therefore, preservation of pre-existing matches, scores, and history during that upgrade was not independently recorded. Challenge integrity is verified during production startup.
 
-Use this procedure when provisioning a new database. For an existing database
-that needs a migration, use the [guarded upgrade below](#upgrade-the-existing-render-services).
+Additional verification details are available in the [QA Checklist](QA_CHECKLIST.md#hosted-checks).
 
-1. Use the reviewed release, Python 3.11+ and PostgreSQL 16. Install
-   `backend/requirements.txt` from the repository root.
-2. Provision a dedicated database and role. Set `CODEMAFIA_DATABASE_URL` in the
-   backend secret store. Back up existing data before a migration.
-3. Set `CODEMAFIA_ENV=production`, `CODEMAFIA_CORS_ORIGINS` to the exact frontend
-   HTTPS origin, and `CODEMAFIA_RELEASE_CHALLENGES_FILE` to a readable private
-   JSON file outside the checkout on the backend host.
-4. Run the database commands before starting the service.
+## Backend Setup
 
-   ```sh
-   python -m backend.app.db migrate up
-   python -m backend.app.db seed
-   python -m backend.app.db seed-deck DATA_LAB   # optional: Gabriella's Data Lab deck
-   python -m backend.app.db check
-   ```
+The backend uses Python, FastAPI, and PostgreSQL.
 
-5. Start `python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port 8000`.
-   Use the platform’s assigned port when applicable. Set the readiness path to
-   `/health` and verify HTTP 200 with `database: "ok"` and `schema_version: 12`.
+The following procedure applies when provisioning a new production database. Existing databases requiring schema changes should use the guarded database upgrade procedures described later in this document.
 
-Startup checks the schema version and matches the database puzzle records to the
-private file. The release loader requires that file and rejects reused
-development answers. Migrations run explicitly. Use a fresh production database
-if the existing one contains development fixtures. The seeder refuses to
-overwrite different puzzle definitions.
+### Installation and Configuration
 
-`CODEMAFIA_CHALLENGE_TRY_RULE` defaults to `PER_PLAYER`. The proposed `TEAM_SHARED`
-rule can be exercised in local QA pending team agreement. [Challenge testing](QA_CHECKLIST.md#optional-challenge-formats-and-shared-tries)
+1. Use the reviewed application release, Python 3.11 or newer, and PostgreSQL 16 or a compatible supported version.
 
-### Private puzzle content
+2. Install backend dependencies from the repository root using `backend/requirements.txt`.
 
-Use the shape of the [public development fixture](../backend/data/challenges.json),
-with the same ten challenge IDs, rounds and kinds and fresh prompts and answers.
-Review the private definitions with the team and mount the file through the
-backend secret store. Keep release solutions, tokens and database credentials
-out of Git, frontend builds and demo material.
+3. Provision a dedicated PostgreSQL database and database role.
 
-## Frontend setup
+4. Configure the following environment variables in the backend hosting service.
 
-1. Use Node 22+ and the `frontend/` working directory. Run
-   `npm ci` followed by `npm run build`.
-2. Before building, set `VITE_USE_MOCK_API=false`, `VITE_MOCK_BOTS=false` and
-   `VITE_API_URL` to the final HTTPS API origin.
-3. Publish `frontend/dist` only. Configure the site to return `index.html` on
-   room and history routes to support direct navigation and refresh.
-4. Verify the final HTTPS URL, CORS and room and history deep links. Follow the
-   [hosted multiplayer checks](QA_CHECKLIST.md#hosted-checks).
+| Environment Variable | Purpose |
+|---|---|
+| `CODEMAFIA_DATABASE_URL` | Secure PostgreSQL database connection string |
+| `CODEMAFIA_ENV` | Set to `production` |
+| `CODEMAFIA_CORS_ORIGINS` | Exact HTTPS origin of the deployed frontend |
+| `CODEMAFIA_RELEASE_CHALLENGES_FILE` | Path to the private production challenge JSON file |
 
-## Upgrade the existing Render services
+Database credentials and private challenge definitions must remain outside the public repository.
 
-For a frontend-only release, check that the hosted API is healthy and serves
-the same contract. Deploy the reviewed commit to `codemafia-web` and keep the
-existing API and database running. Documentation-only changes need no application deploy.
+5. Run database migrations and seed the required challenge content before starting the backend.
 
-The steps below apply when the deployed API requires the schema 11 upgrade. For the
-schema 12 upgrade (challenge decks), follow them with `upgrade-production-012` and the
-notes in [Add the Data Lab deck](#add-the-data-lab-deck-schema-012).
+```bash
+python -m backend.app.db migrate up
+python -m backend.app.db seed
+python -m backend.app.db seed-deck DATA_LAB
+python -m backend.app.db check
+```
 
-1. In the existing `codemafia-api` and `codemafia-web` services, turn **Auto-Deploy**
-   off. Record the currently deployed commits and confirm the Neon restore window
-   and a tested backup before the maintenance window. Let active games finish.
-2. After approval and merge, verify that the clean checkout matches the full `main`
-   SHA approved for deployment. Suspend the existing API service,
-   confirm it is unavailable over HTTPS, and close other Neon clients to stop
-   writes. In Neon's production branch **Connect** panel, record the host with
-   pooling disabled. From the repository root, run this in Bash with the existing
-   private challenge file. Use the path to that file if it differs from the example.
+The Data Lab seeding command is required for deployments offering both Classic and Data Lab. It may be omitted for a Classic-only deployment.
 
-   ```bash
-   (
-     set -eu
-     read -r -p 'Approved full main SHA: ' release_sha
-     test "$(git rev-parse HEAD)" = "$release_sha"
-     test -z "$(git status --porcelain)"
-     read -r -p 'Direct Neon production hostname: ' production_host
-     read -r -s -p 'Direct Neon production URI: ' CODEMAFIA_DATABASE_URL
-     printf '\n'
-     export CODEMAFIA_DATABASE_URL CODEMAFIA_ENV=production
-     export CODEMAFIA_RELEASE_CHALLENGES_FILE="$HOME/.local/share/codemafia/production/codemafia-release-challenges.json"
-     test -r "$CODEMAFIA_RELEASE_CHALLENGES_FILE"
-     .venv/bin/python -m backend.app.db upgrade-production-011 --neon-host "$production_host"
-   )
-   ```
+6. Start the FastAPI application.
 
-   The upgrader validates the endpoint, schema history, existing private puzzles
-   and tracked rows in one transaction. It applies the pending migrations through
-   011 from schema 007, 008, 009, or 010. Seats upgraded from before 009 receive
-   the default avatar. Migration 010 adds a private ability ledger and sabotage
-   amount. Migration 011 preserves chat and report sender details and adds
-   system messages. The guard preserves inactive matches. An old in-progress time
-   sabotage with no recorded amount cannot be restored if that match is resumed.
-   If the guard reports a different starting schema, confirm the deployed release
-   and review the prerequisite upgrade before continuing. Existing production puzzles
-   remain in place and this procedure requires no seeding.
-3. Keep the existing production settings, including the private puzzle file.
-   Resume `codemafia-api`, deploy the approved commit and check
-   `https://codemafia-api.onrender.com/health` for HTTP 200 and
-   `{"status":"ok","database":"ok","schema_version":11}`. Then deploy the
-   same commit to `codemafia-web` and test `https://codemafia-web.onrender.com`.
-   Reopen existing history, then run the [hosted multiplayer checks](QA_CHECKLIST.md#hosted-checks)
-   and [role-ability checks](QA_CHECKLIST.md#role-abilities-and-room-communication).
-   [Render deploy controls](https://render.com/docs/deploys)
-4. If the API fails after the migration, check startup logs for database connectivity,
-   schema or private puzzle validation failures. Keep the database at schema 011
-   while investigating. Repair the configuration or deploy a
-   reviewed build compatible with 011. Previous API builds may reject the new
-   schema at startup. A Render rollback changes only the service
-   build. For database recovery, first verify the pre-upgrade restore point on a
-   separate Neon branch and account for any writes made after it.
-   [Render rollbacks](https://render.com/docs/rollbacks)
-   [Neon instant restore](https://neon.com/docs/postgres/backup-restore/branch-restore)
+```bash
+python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port 8000
+```
 
-## Add the Data Lab deck (schema 012)
+Use the hosting platform's assigned port when applicable.
 
-Migration 012 lets a private-room host choose Gabriella's Data Lab deck. It only adds a
-deck registry and a deck column to `challenges` and `sessions`. Existing puzzles, matches,
-scores and history stay as they are, and every existing room and puzzle joins the
-`STANDARD` deck. No Render environment variable changes, and the private challenge file
-is unchanged.
+7. Configure `/health` as the readiness endpoint and confirm the expected response:
 
-An API build with migration 012 refuses to start until Neon is at schema 012, and the
-schema 011 API refuses to start once Neon is at 012. Keep **Auto-Deploy** off and
-deploy the API immediately after the upgrade.
+```json
+{
+  "status": "ok",
+  "database": "ok",
+  "schema_version": 12
+}
+```
 
-1. Follow steps 1–2 of [Upgrade the existing Render services](#upgrade-the-existing-render-services)
-   with `upgrade-production-012` in place of `upgrade-production-011`. The guard
-   accepts a starting schema of 007–011, refuses if the stored puzzles differ from the
-   private file, and confirms that every existing record is unchanged.
-2. In the same shell, with the same variables, add the deck. This inserts ten rows and
-   changes nothing else. Running it again inserts nothing.
+Production startup validates the database schema and challenge records. The release loader requires the private production challenge file and rejects reused development answers.
 
-   ```bash
-   .venv/bin/python -m backend.app.db seed-deck DATA_LAB
-   .venv/bin/python -m backend.app.db check
-   ```
+Database migrations must be applied explicitly. The seeding process refuses to overwrite existing challenge definitions that differ from the expected content.
 
-   Skip this step to keep the upgrade schema-only. Hosts then see no deck choice, and
-   the deck can be added later the same way.
-3. Resume and deploy the API, check `/health` for `schema_version: 12`, then deploy
-   `codemafia-web`, as in step 3 above. `https://codemafia-api.onrender.com/api/challenge-decks`
-   should list Classic and Data Lab. Create a private room with each deck and confirm
-   that public matches still use Classic.
-4. To roll back, deploy the previous API build only after
-   `migrate down --allow-data-loss` on a verified Neon branch. The 012 rollback stops if
-   any room played the Data Lab deck, so prefer a forward fix.
+Use a separate production database if an existing database contains development fixtures.
 
-The Data Lab answers are in this public repository. That is why the deck is offered
-only for private rooms and is never part of the private release set. Production
-startup accepts it only when its rows match the reviewed file exactly.
+### Challenge Attempt Configuration
 
-## Online matchmaking and voice
+The default challenge attempt rule is:
 
-1. Keep the API at one Render instance and one Uvicorn worker while signaling is
-   in memory. Starting at the repository root, run
-   `python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port "$PORT" --workers 1 --ws-max-size 12288`.
-   Render uses `wss` on the same public service port as HTTP. An idle free service
-   may need to wake before readiness succeeds. Instance replacement closes signaling
-   sockets. Wait for readiness and use
-   **Reconnect voice** if a socket drops and the automatic retries give up.
-   [Render WebSockets](https://render.com/docs/websocket)
-   [Render free-service limits](https://render.com/docs/free)
-2. Start with private voice. Set `CODEMAFIA_VOICE_ENABLED=true`,
-   `CODEMAFIA_VOICE_RELAY_ONLY=false`, `CODEMAFIA_VOICE_PUBLIC_ENABLED=false` and
-   `CODEMAFIA_VOICE_PUBLIC_RELAY_ONLY=true`. Set `CODEMAFIA_VOICE_STUN_URLS` to
-   `stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302`.
-   Leave TURN settings unset for this rollout. Direct WebRTC can expose network
-   addresses to the other players and can fail on restrictive networks. STUN
-   helps discover addresses. Microphone capture requires consent on HTTPS or localhost.
-   [Google WebRTC validator](https://developers.home.google.com/tools/webrtc-validator)
-   [Browser microphone requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia)
-3. For a public voice pilot, confirm the provider's current traffic allowance
-   and overage terms. To use Turnix, set the API token in Render's backend
-   as `CODEMAFIA_VOICE_TURNIX_TOKEN`.
-   Eligible relay-only participants receive 30-minute ICE credentials, enough for a full match. When
-   the provider rejects requests at its quota, gameplay continues and public
-   voice stays unavailable.
-   [Turnix pricing](https://turnix.io/#pricing)
-   [Turnix limits](https://turnix.io/docs/concepts/usage-limits)
-   [Turnix ICE credentials](https://turnix.io/docs/api-reference/credentials)
+```text
+CODEMAFIA_CHALLENGE_TRY_RULE=PER_PLAYER
+```
 
-   For existing coturn hosting, use `CODEMAFIA_VOICE_TURN_URLS` and the backend
-   `CODEMAFIA_VOICE_TURN_SECRET` with the Turnix token unset. Configure coturn
-   with `use-auth-secret`, the matching `static-auth-secret`, a public address,
-   TLS and a bounded relay port range. Use a separate TURN host with public relay
-   ports. Optional `CODEMAFIA_VOICE_STUN_URLS` contains comma-separated STUN URLs
-   for discovery. STUN cannot relay media.
-   [coturn configuration](https://github.com/coturn/coturn/wiki/turnserver)
-   [Render port binding](https://render.com/docs/web-services#port-binding)
-4. Keep `CODEMAFIA_VOICE_PUBLIC_RELAY_ONLY=true` for public play. Direct peer
-   connections can expose network addresses. Relay-only requires TURN and sends
-   all audio through the relay. Check the selected route in browser WebRTC stats
-   during the [four-device voice smoke test](QA_CHECKLIST.md#hosted-checks).
-   For a coordinated private relay check, temporarily set
-   `CODEMAFIA_VOICE_RELAY_ONLY=true`. Once two-way relay audio passes across
-   separate networks, restore it to `false`, set `CODEMAFIA_VOICE_PUBLIC_ENABLED=true`
-   and repeat the public smoke test. Production rejects direct public voice.
-5. The browser derives the secure signaling URL from the existing HTTPS
-   `VITE_API_URL`. Voice changes require only backend settings. Confirm `/health`
-   returns HTTP 200 and the expected schema version after redeploying the API.
+Each player receives three attempts per challenge.
 
-### Reviewing room reports
+The optional `TEAM_SHARED` rule can be exercised during local quality assurance. It remains disabled by default pending team agreement.
 
-The project operator reviews reports through a read-only Neon console query.
-Check channel, category and participant names before taking action. Text reports
-can be reviewed alongside the room's saved chat. Audio is never recorded. A report
-records an allegation and stays with the room even if an individual waiting seat
-leaves. Room deletion removes its chat and reports. Keep the records private.
+See the [challenge testing documentation](QA_CHECKLIST.md#optional-challenge-formats-and-shared-tries).
+
+### Private Challenge Content
+
+Production Classic challenges must be stored in a private JSON file outside the repository.
+
+The private challenge file follows the structure of the [public development fixture](../backend/data/challenges.json), using the same ten challenge identifiers, rounds, and challenge types, but with separate production prompts and answers.
+
+Private challenge definitions should be reviewed before deployment and mounted through the backend hosting service's secret storage.
+
+The following must never be included in Git commits, frontend builds, AI prompts, or public demonstration materials:
+
+- Private production challenge answers.
+- Database credentials.
+- Player authentication tokens.
+- API credentials.
+- Private environment configuration.
+- Voice service credentials.
+
+## Frontend Setup
+
+The frontend uses React, TypeScript, and Vite.
+
+1. Use Node.js 22 or newer and navigate to the frontend directory.
+
+```bash
+cd frontend
+npm ci
+```
+
+2. Configure the production environment variables before building.
+
+| Environment Variable | Production Value |
+|---|---|
+| `VITE_USE_MOCK_API` | `false` |
+| `VITE_MOCK_BOTS` | `false` |
+| `VITE_API_URL` | `https://codemafia-api.onrender.com` |
+
+3. Build the frontend.
+
+```bash
+npm run build
+```
+
+4. Publish the generated `frontend/dist` directory through Render's static site hosting.
+
+5. Configure a single-page application rewrite so that direct navigation to room, gameplay, and history routes returns `index.html`.
+
+6. Verify frontend availability, HTTPS, CORS configuration, backend connectivity, and direct navigation to room and history pages.
+
+Follow the [hosted multiplayer checks](QA_CHECKLIST.md#hosted-checks) after deployment.
+
+## Database Upgrade Procedures
+
+The current production database operates at schema version 12.
+
+The following procedures are retained for historical reference, controlled upgrades of older compatible databases, and future maintenance.
+
+**Do not rerun completed migrations against the current production database.**
+
+For frontend-only changes, verify that the existing backend is healthy and continues to support the required API contract. Deploy the reviewed frontend build without modifying the backend or database.
+
+Documentation-only changes do not require application redeployment.
+
+### Preparing for a Database Upgrade
+
+Before performing any production database migration:
+
+1. Disable automatic deployment for the existing `codemafia-api` and `codemafia-web` Render services.
+2. Record the currently deployed application commits.
+3. Confirm the Neon restore window and verify that a usable backup or restore point exists.
+4. Allow active matches to finish.
+5. Confirm that the local checkout matches the reviewed release.
+6. Suspend the existing backend service and verify that it is unavailable over HTTPS.
+7. Close other database clients to prevent concurrent writes.
+8. Obtain the direct Neon production connection hostname and connection URI with connection pooling disabled.
+9. Confirm that the private production challenge file is available.
+
+### Guarded Upgrade to Schema 011
+
+This procedure applies only to compatible older databases requiring schema version 11.
+
+Run the following from the repository root using Bash:
+
+```bash
+(
+  set -eu
+
+  read -r -p 'Approved full main SHA: ' release_sha
+  test "$(git rev-parse HEAD)" = "$release_sha"
+  test -z "$(git status --porcelain)"
+
+  read -r -p 'Direct Neon production hostname: ' production_host
+  read -r -s -p 'Direct Neon production URI: ' CODEMAFIA_DATABASE_URL
+  printf '\n'
+
+  export CODEMAFIA_DATABASE_URL
+  export CODEMAFIA_ENV=production
+
+  export CODEMAFIA_RELEASE_CHALLENGES_FILE="$HOME/.local/share/codemafia/production/codemafia-release-challenges.json"
+
+  test -r "$CODEMAFIA_RELEASE_CHALLENGES_FILE"
+
+  .venv/bin/python -m backend.app.db upgrade-production-011 --neon-host "$production_host"
+)
+```
+
+Use the actual location of the private challenge file if it differs from the example.
+
+The guarded upgrade validates the database endpoint, migration history, existing private challenge content, and tracked database records within a transaction.
+
+It supports compatible starting schemas 007, 008, 009, and 010.
+
+The migrations introduce player avatar persistence, private role-ability tracking, sabotage recovery information, room communication, moderation records, and system messages.
+
+Existing production challenges remain unchanged. The procedure does not require reseeding the Classic challenge deck.
+
+An older in-progress time sabotage without a recorded sabotage amount cannot be restored if that match is resumed.
+
+If the guard reports an unexpected starting schema or validation failure, stop and investigate before proceeding.
+
+### Deployment Following Schema 011 Upgrade
+
+This procedure requires an application build compatible with schema version 11.
+
+1. Resume the backend service.
+2. Deploy the reviewed compatible backend build.
+3. Verify that `/health` returns HTTP 200 with schema version 11.
+4. Deploy the compatible frontend build.
+5. Verify gameplay, existing match history, role abilities, and communication functionality.
+
+A database operating at schema version 11 must not be paired with an application build requiring schema version 12.
+
+See the [Render deployment documentation](https://render.com/docs/deploys).
+
+## Challenge Deck Integration — Schema 012
+
+Schema version 12 introduces support for multiple challenge decks, allowing private-room hosts to select either Classic or Data Lab.
+
+The migration adds a challenge deck registry and deck associations to existing challenges and sessions. Existing rooms and Classic challenges are associated with the `STANDARD` deck.
+
+The migration is designed to preserve existing puzzles, matches, scores, and history. It does not require changes to the existing Render environment variables or the private Classic challenge file.
+
+The backend application requiring schema version 12 will not start against schema version 11. Likewise, the earlier schema 11 backend is incompatible with schema version 12.
+
+Keep automatic deployment disabled during a controlled database upgrade.
+
+### Guarded Upgrade to Schema 012
+
+After completing the database upgrade preparation steps, run the following from the repository root.
+
+The migration, Data Lab seeding, and database verification commands are intentionally executed within the same guarded subshell so that they use the same explicitly configured production database connection and environment variables.
+
+```bash
+(
+  set -eu
+
+  read -r -p 'Approved full main SHA: ' release_sha
+  test "$(git rev-parse HEAD)" = "$release_sha"
+  test -z "$(git status --porcelain)"
+
+  read -r -p 'Direct Neon production hostname: ' production_host
+  read -r -s -p 'Direct Neon production URI: ' CODEMAFIA_DATABASE_URL
+  printf '\n'
+
+  export CODEMAFIA_DATABASE_URL
+  export CODEMAFIA_ENV=production
+
+  export CODEMAFIA_RELEASE_CHALLENGES_FILE="$HOME/.local/share/codemafia/production/codemafia-release-challenges.json"
+
+  test -r "$CODEMAFIA_RELEASE_CHALLENGES_FILE"
+
+  .venv/bin/python -m backend.app.db upgrade-production-012 --neon-host "$production_host"
+
+  .venv/bin/python -m backend.app.db seed-deck DATA_LAB
+
+  .venv/bin/python -m backend.app.db check
+)
+```
+
+The guarded upgrade accepts compatible starting schemas 007 through 011 and rejects the operation if the stored private challenge definitions differ from the private release file.
+
+The Data Lab seeding command inserts ten challenge records. Repeating the seeding command does not create duplicate records.
+
+For a Classic-only deployment, omit the Data Lab seeding command. The Data Lab deck can be added later using the same explicitly verified database configuration.
+
+Environment variables exported inside the guarded subshell are not retained after it exits.
+
+### Deployment Following Schema 012 Upgrade
+
+1. Resume the existing Render backend service.
+2. Deploy the reviewed application build compatible with schema version 12.
+3. Verify that the API readiness endpoint returns:
+
+```json
+{
+  "status": "ok",
+  "database": "ok",
+  "schema_version": 12
+}
+```
+
+4. Deploy the corresponding frontend build.
+5. Verify that the challenge deck endpoint lists both Classic and Data Lab:
+
+https://codemafia-api.onrender.com/api/challenge-decks
+
+6. Create a private match using Classic.
+7. Create a private match using Data Lab.
+8. Confirm that public matchmaking continues to use Classic.
+9. Verify existing match history, scoring, and gameplay functionality.
+10. Complete the hosted multiplayer verification checklist.
+
+### Challenge Deck Security
+
+Classic challenges use private production answer definitions that are stored outside the public Git repository.
+
+The Data Lab challenges were authored by Gabriella Luciani and contain publicly available answer definitions. Therefore, Data Lab is restricted to private rooms to preserve fairness in public matchmaking.
+
+Public matchmaking always uses the Classic challenge deck.
+
+Production startup validates the Data Lab records against their reviewed challenge definitions.
+
+## Online Matchmaking and Voice Communication
+
+CodeMafia supports public matchmaking, automatic bot filling, text communication, and WebRTC voice communication.
+
+### Backend Configuration
+
+While voice signaling is maintained in memory, the API should run using one Render instance and one Uvicorn worker.
+
+Start the backend using:
+
+```bash
+python -m uvicorn backend.app.main:create_app --factory --host 0.0.0.0 --port "$PORT" --workers 1 --ws-max-size 12288
+```
+
+Render supports secure WebSocket connections using the same public service port as HTTP.
+
+An idle free hosting service may require time to restart before readiness checks succeed. Instance replacement closes existing signaling connections.
+
+Players can use the voice reconnection functionality if automatic reconnection attempts are unsuccessful.
+
+See [Render WebSocket documentation](https://render.com/docs/websocket).
+
+### Private Voice Configuration
+
+The recommended initial configuration enables private-room voice communication while keeping public voice disabled until relay infrastructure is verified.
+
+| Environment Variable | Recommended Initial Value |
+|---|---|
+| `CODEMAFIA_VOICE_ENABLED` | `true` |
+| `CODEMAFIA_VOICE_RELAY_ONLY` | `false` |
+| `CODEMAFIA_VOICE_PUBLIC_ENABLED` | `false` |
+| `CODEMAFIA_VOICE_PUBLIC_RELAY_ONLY` | `true` |
+
+Configure STUN servers using:
+
+```text
+CODEMAFIA_VOICE_STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302
+```
+
+STUN assists browsers in discovering network addresses for peer-to-peer communication.
+
+Direct WebRTC connections may expose participant network addresses to other participants and may fail on restrictive networks.
+
+Microphone access requires user permission and a secure HTTPS connection or localhost.
+
+See the [browser microphone requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
+
+### Public Voice and TURN Configuration
+
+Public voice communication should use relay-only connections to avoid exposing participants' direct network addresses.
+
+Before enabling public voice, verify the TURN provider's current traffic allowances, usage limits, and potential costs.
+
+For Turnix integration, configure the backend secret:
+
+```text
+CODEMAFIA_VOICE_TURNIX_TOKEN
+```
+
+Eligible relay-only participants receive temporary ICE credentials with a 30-minute validity period.
+
+If the TURN provider rejects credential requests or reaches its usage limit, gameplay continues while public voice remains unavailable.
+
+For an independently hosted coturn service, configure:
+
+```text
+CODEMAFIA_VOICE_TURN_URLS
+CODEMAFIA_VOICE_TURN_SECRET
+```
+
+Leave the Turnix token unset when using coturn.
+
+Configure coturn with the appropriate authentication secret, public network address, TLS support, and a bounded relay port range.
+
+TURN requires a suitable relay host with accessible network ports. STUN alone cannot relay voice traffic.
+
+Additional resources:
+
+- [Turnix Documentation](https://turnix.io/docs/api-reference/credentials)
+- [Turnix Pricing](https://turnix.io/#pricing)
+- [coturn Configuration](https://github.com/coturn/coturn/wiki/turnserver)
+
+### Voice Verification
+
+Before enabling public voice:
+
+1. Keep public relay-only communication enabled.
+2. Configure and verify the TURN service.
+3. Temporarily enable relay-only communication for private-room testing.
+4. Test two-way microphone communication across separate physical devices and networks.
+5. Inspect browser WebRTC statistics to confirm that audio uses a relay connection.
+6. Restore the desired private-room voice configuration.
+7. Enable public voice only after relay testing succeeds.
+8. Repeat the public multiplayer voice verification.
+
+Production rejects direct public voice communication.
+
+The frontend derives its secure signaling endpoint from the existing HTTPS backend API configuration.
+
+Voice configuration changes require backend configuration updates and redeployment. Verify API readiness after applying these changes.
+
+Physical microphone communication across separate networks and production TURN relay behavior have not yet been independently verified.
+
+## Room Communication and Moderation
+
+Players can communicate using room text chat and supported voice functionality. Reporting and moderation features allow participants to report inappropriate communication.
+
+The project operator can review room reports using a read-only database query.
 
 ```sql
-SELECT session_id, channel, reporter_name, reported_name, category, created_at
+SELECT
+    session_id,
+    channel,
+    reporter_name,
+    reported_name,
+    category,
+    created_at
 FROM voice_reports
 ORDER BY created_at DESC;
 ```
 
-## Public release checklist
+Reports contain the reported channel, category, participant names, and submission timestamp.
 
-| Item | Status | Evidence or next step |
+Text-related reports may be reviewed alongside the saved room chat.
+
+Voice audio is not recorded.
+
+A report represents an allegation and remains associated with its room even when an individual waiting player leaves. Deleting a room also removes its associated chat and report records.
+
+Moderation records should remain private and should only be accessed by authorized project operators.
+
+## Security and Production Safeguards
+
+The deployment architecture incorporates several safeguards to protect gameplay integrity and application data.
+
+| Security Area | Implementation |
+|---|---|
+| HTTPS | Frontend and backend communication use secure HTTPS connections. |
+| Database credentials | Stored in the backend hosting service's secret configuration. |
+| Player authentication | Room-specific authentication tokens authorize player actions. |
+| Secret roles | Role visibility is controlled by the backend. |
+| Challenge answers | Private Classic answers remain outside frontend builds and the public repository. |
+| Answer validation | Challenge submissions are validated by the backend. |
+| Database migrations | Guarded procedures validate the production database before applying changes. |
+| Request limits | Request bodies and voice-signaling message sizes are limited. |
+| Communication limits | Public matchmaking and chat include rate-limiting controls. |
+| Voice privacy | Public voice requires relay-only communication. |
+| Dependency security | Dependency audits and automated build checks support release verification. |
+| Continuous integration | Backend, Frontend, and Integration checks are required before merging into the main branch. |
+
+These safeguards support the current application but do not replace ongoing monitoring, maintenance, independent security assessment, or future operational improvements.
+
+## Public Release Checklist
+
+The following checklist distinguishes verified deployment functionality from remaining operational improvements.
+
+| Item | Status | Evidence or Next Step |
 |---|---|---|
-| TLS and readiness | Done | The frontend and API are served over HTTPS, and HTTP redirects to HTTPS. `/health` checks the database and schema ([status](#current-production-status)). |
-| Monitoring | Open | No uptime alert is recorded. Optionally add a Render health-check notification or an external uptime monitor. |
-| Production log review | Open | No recorded check. Search the Render API logs for credentials, tokens and answer text after a hosted match. |
-| Ingress limits | Partly done | Request bodies (16 KB by default) and voice-signaling frames are size-limited. Public matchmaking and chat are rate-limited. A general per-client request limit is not configured; decide whether public play needs one. |
-| Database access, backup and restore | Open | Confirm the Neon restore window and that a pre-upgrade backup branch exists, and record both. Access uses one dedicated connection string in Render's secret store. |
-| Public waiting-seat expiry | Done | Waiting seats expire 35 seconds after their last heartbeat. Covered by `test_presence_expiry_and_waiting_leave`. |
-| Room retention | Open decision | The [cleanup command](../DATABASE.md#completed-session-retention) previews and removes completed rooms older than a chosen age (tested). No schedule or retention period has been chosen. |
-| Hosted browser, reconnect, privacy and restart results | Partly done | Scripted hosted matches covered roles, rounds, answers, scoring, saved results, reconnect and privacy ([results](QA_CHECKLIST.md#hosted-checks)). An API restart during a match and physical devices are not tested. |
+| HTTPS and API readiness | Completed | Frontend and backend are served over HTTPS. API health checks verify database connectivity and schema compatibility. |
+| Frontend production deployment | Completed | The live application is accessible and deployed frontend bundle hashes match the locally verified production build. |
+| Backend production deployment | Completed | The hosted API responds successfully and supports schema version 12 and both challenge decks. |
+| Classic multiplayer gameplay | Completed | Hosted Classic private match verification passed. |
+| Data Lab multiplayer gameplay | Completed | Hosted Data Lab private match verification passed. |
+| Public matchmaking and bots | Completed | Hosted public matchmaking and automated bot gameplay verification passed. |
+| Responsive interface | Completed | Browser verification passed across screen widths from 360 to 1920 pixels. |
+| Public waiting-seat expiry | Completed | Waiting seats expire 35 seconds after their most recent heartbeat. Covered by automated presence-expiry testing. |
+| Ingress rate limiting | Partially completed | Request bodies, signaling frames, matchmaking, and chat have limits. General per-client request rate limiting remains an operational decision. |
+| Production monitoring | Open | Configure uptime alerts or external monitoring if continued public operation requires it. |
+| Production log review | Open | Review hosted API logs for unintended exposure of credentials, authentication tokens, and private challenge answers. |
+| Database backup and restore | Open | Confirm and record the Neon restore window and availability of a verified pre-upgrade backup or restore point. |
+| Authentication token expiration | Open decision | Determine whether additional room-token expiration policies are required for long-term operation. |
+| Room retention | Open decision | A tested cleanup command is available, but a production retention schedule has not been established. |
+| Physical-device verification | Partially completed | Hosted browser and scripted multiplayer testing passed. Physical mobile-device and keyboard testing remain unverified. |
+| Voice communication verification | Partially completed | Voice functionality and signaling are implemented. Physical microphone testing across separate networks and TURN relay verification remain outstanding. |
+| Application restart recovery | Partially completed | Reconnection behavior has been tested. A production API restart during an active match has not been independently verified. |
 
-For rollback, restore a reviewed application release with a compatible schema.
-Review a database restore plan before undoing a production migration. The
-[database guide](../DATABASE.md) covers retention and disposable rollback checks.
+Additional information is available in the [QA Checklist](QA_CHECKLIST.md) and [Database Documentation](../DATABASE.md).
+
+## Rollback and Recovery
+
+Production recovery must account for both application versions and database schema compatibility.
+
+A Render application rollback changes the deployed application build but does not automatically reverse database migrations.
+
+If a production deployment fails:
+
+1. Review backend startup logs.
+2. Check database connectivity and environment configuration.
+3. Verify the expected database schema version.
+4. Confirm that private challenge definitions match the database.
+5. Identify whether the failure requires configuration repair, a compatible application build, or database recovery.
+
+Prefer a forward fix when possible rather than reversing a completed database migration.
+
+For database recovery, verify the pre-upgrade restore point on a separate Neon branch before making changes to production. Account for any application records created after that restore point.
+
+Schema 012 rollback requires particular care because rooms may already reference the Data Lab deck. The rollback procedure refuses to remove the deck structure when existing room records require it.
+
+Destructive migration rollback commands, including `migrate down --allow-data-loss`, must only be evaluated on an independently verified recovery or disposable database branch before any production recovery decision is made.
+
+Restore or deploy a reviewed application release that is compatible with the recovered database schema.
+
+Relevant resources:
+
+- [Render Rollback Documentation](https://render.com/docs/rollbacks)
+- [Neon Backup and Restore Documentation](https://neon.com/docs/postgres/backup-restore/branch-restore)
+- [Database Documentation](../DATABASE.md)
+
+## Deployment Summary
+
+CodeMafia is deployed as a full-stack multiplayer web application using Render and Neon PostgreSQL. The current production application supports private multiplayer rooms, public matchmaking, automated bots, multiple challenge decks, persistent scoring, match history, text communication, and configurable voice communication.
+
+The deployed application has passed hosted verification covering multiplayer gameplay, challenge deck selection, scoring, reconnection, public matchmaking, automated bots, and responsive browser layouts.
+
+The deployment procedures prioritize secure configuration, server-side validation, database integrity, controlled migrations, and reproducible application releases. Remaining operational improvements are documented separately to support transparent verification and future maintenance.

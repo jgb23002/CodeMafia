@@ -1,560 +1,1253 @@
-# CodeMafia — API and signaling contract
+# CodeMafia — API and Signaling Contract
 
-## Status, conventions, and types
+## Overview
 
-All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed by
-PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
-synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
-public matchmaking, room chat, role abilities, voice signaling and reports, and the
-challenge deck list. `GET /health` returns
-`{"status":"ok","database":"ok","schema_version":12}` after an
-actual SQL query, or a safe 503 error when the database/schema is unavailable.
-See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
+The CodeMafia backend is implemented using FastAPI and PostgreSQL. The API supports room management, player authentication, private roles, synchronized gameplay, challenges, voting, sabotage, role abilities, scoring, saved match results, public matchmaking, text communication, voice signaling, and challenge deck selection.
 
-Base path `/api`; JSON bodies; opaque UUID strings for IDs; UTC ISO 8601 timestamps
-for timestamps. Use HTTPS outside local development. Clients send
-`Authorization: Bearer <player_token>` for protected HTTP endpoints. For voice,
-the [signaling connection](#online-matchmaking-and-voice) receives the credential
-in its first frame. Keep tokens out of URLs. Room codes identify rooms, and the
-server derives role and host privileges from authenticated state.
-Frontend types must follow the response shape, not infer private database fields.
+The application entry point is `backend.app.main:create_app`.
+
+The production readiness endpoint is:
+
+`GET /health`
+
+Successful response:
+
+```json
+{
+  "status": "ok",
+  "database": "ok",
+  "schema_version": 12
+}
+```
+
+The readiness endpoint performs a database query and returns HTTP 503 when the required database or schema is unavailable.
+
+See the [Game Specification](SPECIFICATION.md) and [Game and Technical Decisions](docs/DECISIONS.md) for additional information.
+
+## API Conventions and Types
+
+- Base path: `/api`
+- Request and response format: JSON
+- Identifiers: UUID strings unless otherwise specified
+- Timestamps: UTC ISO 8601
+- Authentication: Room-specific bearer tokens
+- Production communication: HTTPS and secure WebSockets
+
+Protected HTTP endpoints require:
+
+```http
+Authorization: Bearer <player_token>
+```
+
+Voice signaling receives authentication through the first WebSocket message.
+
+Room codes identify rooms but do not authenticate players. Player identity, host permissions, and role privileges are determined by the server.
+
+Authentication tokens must not be included in URLs.
 
 | Type | Representation |
 |---|---|
-| Session/player ID | UUID string |
-| Challenge ID | Stable server string CM01 through CM10 |
-| RoomCode | Six ASCII uppercase letters/digits. Generated codes exclude I, O, 0 and 1. |
-| PlayerToken | 43 URL-safe characters encoding 32 random bytes; private, returned once |
-| DisplayName | Trimmed Unicode text, 1–40 characters, without control or format characters |
-| AvatarId | `orbit`, `circuit`, `pulse`, `signal`, `beacon`, or `wave`. Defaults to `orbit` |
-| Phase | WAITING, SABOTAGE, CHALLENGE, DISCUSSION, VOTING, ROUND_RESULTS, GAME_OVER |
-| Role | MAFIA, DETECTIVE, HACKER, CIVILIAN |
-| Round | 0 while waiting; 1–5 while playing |
-| Winner | NON_MAFIA, MAFIA, or null before completion |
+| Session ID | UUID string |
+| Player ID | UUID string |
+| Challenge ID | CM01–CM10 for Classic; DL01–DL10 for Data Lab |
+| Room Code | Six uppercase ASCII letters or digits. Generated codes exclude I, O, 0, and 1. |
+| Player Token | 43 URL-safe characters encoding 32 random bytes |
+| Display Name | Trimmed Unicode text containing 1–40 characters without control or format characters |
+| Avatar ID | `orbit`, `circuit`, `pulse`, `signal`, `beacon`, or `wave`; defaults to `orbit` |
+| Challenge Deck | `STANDARD` or `DATA_LAB` |
+| Phase | `WAITING`, `SABOTAGE`, `CHALLENGE`, `DISCUSSION`, `VOTING`, `ROUND_RESULTS`, `GAME_OVER` |
+| Role | `MAFIA`, `DETECTIVE`, `HACKER`, `CIVILIAN` |
+| Round | 0 while waiting; 1–5 during gameplay |
+| Winner | `NON_MAFIA`, `MAFIA`, or `null` before completion |
 
-Registration names are non-unique labels; identities are unique UUID/token pairs.
-Private room creation, private join and public search accept optional `avatar_id`.
-Lobby, game and result rosters expose it. The server treats it as a display
-preference independent of the caller's identity, authorization and role.
-Private registration POST retries create new identities. Public matchmaking retries use a client-generated search credential and return the same waiting seat.
-The frontend uses sessionStorage for the current tab's seat and localStorage
-for up to four recent seats. Reload and explicit rejoin reuse the original
-credential. See the [reconnect rules](SPECIFICATION.md#reconnect-synchronization-and-stale-clients).
+Display names are non-unique labels. Player identities are established through unique UUID and token pairs.
 
-Session bodies reject unknown fields, wrong types, missing required fields, and
-invalid names. Room codes are case sensitive; no silent lowercase conversion.
-All session responses, including errors, use `Cache-Control: no-store`.
+Room creation, private-room joining, and public matchmaking accept an optional `avatar_id`. Avatars are display preferences and do not affect player permissions or identity.
 
-## One error envelope
+Private registration requests can create new player identities. Public matchmaking retries reuse the same waiting seat through a client-generated search credential.
+
+The frontend stores the current tab's seat in `sessionStorage` and up to four recent seats in `localStorage` for reconnection and match history.
+
+Session requests reject unknown fields, incorrect types, missing required fields, and invalid names. Room codes are case-sensitive.
+
+Session responses use `Cache-Control: no-store`.
+
+JSON examples throughout this document use illustrative identifiers and credentials. Examples marked as abbreviated omit additional response fields for readability.
+
+## Error Handling
+
+API errors use a consistent response envelope.
 
 ```json
-{"error":{"code":"ROOM_FULL","message":"The room already has four players.","details":{}}}
+{
+  "error": {
+    "code": "ROOM_FULL",
+    "message": "The room already has four players.",
+    "details": {}
+  }
+}
 ```
 
-`code` is a stable string, `message` is safe human-readable text, `details` is an
-object. Validation details contain field locations/types, never supplied input.
-401 responses include `WWW-Authenticate: Bearer`. SQL, internal exception text,
-raw tokens, private roles, and answer keys must not appear in errors.
+The error response contains:
 
-| HTTP | Session error code(s) | Meaning |
+- `code`: Stable application error identifier.
+- `message`: Safe, human-readable explanation.
+- `details`: Additional validation information when applicable.
+
+Validation details do not include sensitive submitted values. Unauthorized responses include `WWW-Authenticate: Bearer`.
+
+Internal exceptions, SQL statements, private credentials, secret roles, and private answer keys must not appear in error responses.
+
+| HTTP Status | Error Codes | Meaning |
 |---|---|---|
-| 400 | HTTP_ERROR | Malformed HTTP/body encoding; sanitized protocol failure |
-| 401 | UNAUTHORIZED | Missing, malformed, unknown, or tampered player token |
-| 403 | NOT_ROOM_MEMBER, HOST_ONLY | Cross-room access or non-host start |
-| 404 | ROOM_NOT_FOUND | Validly formatted room code not found |
-| 409 | ROOM_FULL, ALREADY_JOINED, GAME_ALREADY_STARTED, FOUR_PLAYERS_REQUIRED, INACTIVE_PLAYERS, ROLES_ALREADY_ASSIGNED, STATE_CONFLICT | Capacity or lifecycle conflict |
-| 413 | REQUEST_TOO_LARGE | Body exceeds the configured limit, including streamed bodies |
-| 422 | INVALID_REQUEST, INVALID_ROOM_CODE | Invalid body or code format |
-| 500 | ROOM_CREATION_FAILED, IDENTITY_CREATION_FAILED, PERSISTENCE_ERROR, ROLE_UNAVAILABLE, INTERNAL_ERROR | Retry budget exhausted, persistence failure, or unexpected failure |
-| 503 | SERVICE_UNAVAILABLE | Health query or required schema is unavailable |
+| 400 | `HTTP_ERROR` | Malformed HTTP or request encoding |
+| 401 | `UNAUTHORIZED` | Missing, invalid, unknown, or tampered credentials |
+| 403 | `NOT_ROOM_MEMBER`, `HOST_ONLY` | Insufficient permissions |
+| 404 | `ROOM_NOT_FOUND` | Room does not exist |
+| 409 | `ROOM_FULL`, `ALREADY_JOINED`, `GAME_ALREADY_STARTED`, `FOUR_PLAYERS_REQUIRED`, `INACTIVE_PLAYERS`, `ROLES_ALREADY_ASSIGNED`, `STATE_CONFLICT` | Room or gameplay conflict |
+| 413 | `REQUEST_TOO_LARGE` | Request exceeds the configured size limit |
+| 422 | `INVALID_REQUEST`, `INVALID_ROOM_CODE` | Invalid request fields or room code |
+| 429 | Rate-limit errors | Request frequency exceeds the applicable limit |
+| 500 | `ROOM_CREATION_FAILED`, `IDENTITY_CREATION_FAILED`, `PERSISTENCE_ERROR`, `ROLE_UNAVAILABLE`, `INTERNAL_ERROR` | Internal application or persistence failure |
+| 503 | `SERVICE_UNAVAILABLE` | Required database or schema is unavailable |
 
-Gameplay errors use the same envelope: GAME_NOT_STARTED, WRONG_PHASE, STALE_STATE,
-PLAYER_ELIMINATED, CHALLENGE_NOT_FOUND, CHALLENGE_RESOLVED, TIME_EXPIRED,
-ATTEMPT_LIMIT, INVALID_ANSWER, CANDIDATE_NOT_FOUND, INELIGIBLE_CANDIDATE,
-DUPLICATE_VOTE, MAFIA_ONLY, SABOTAGE_LIMIT, INVALID_SABOTAGE, GAME_NOT_OVER,
-INVALID_MESSAGE (422) and CHAT_RATE_LIMITED (429).
-**STALE_STATE (409)** means the client acted for a round the server has already left;
-the client must refetch `/game` and never retry the old action automatically.
-400 is reserved for malformed HTTP/protocol requests; session body parsing uses
-HTTP_ERROR; the shared application also uses safe envelopes for 404/405/500.
+Gameplay-specific errors include:
 
-## 1. Create room — IMPLEMENTED
+- `GAME_NOT_STARTED`
+- `WRONG_PHASE`
+- `STALE_STATE`
+- `PLAYER_ELIMINATED`
+- `CHALLENGE_NOT_FOUND`
+- `CHALLENGE_RESOLVED`
+- `TIME_EXPIRED`
+- `ATTEMPT_LIMIT`
+- `INVALID_ANSWER`
+- `CANDIDATE_NOT_FOUND`
+- `INELIGIBLE_CANDIDATE`
+- `DUPLICATE_VOTE`
+- `MAFIA_ONLY`
+- `SABOTAGE_LIMIT`
+- `INVALID_SABOTAGE`
+- `GAME_NOT_OVER`
+- `INVALID_MESSAGE`
+- `CHAT_RATE_LIMITED`
 
-`POST /api/sessions` — public. Body:
+A `STALE_STATE` response indicates that the client attempted an action for a round the server has already left. The client must retrieve the latest game state rather than automatically retrying the outdated action.
 
-```json
-{"display_name":"Jiya","avatar_id":"pulse","challenge_deck":"DATA_LAB"}
-```
+## 1. Create Room
 
-`challenge_deck` is optional: omitted means `STANDARD` (the Classic deck). The deck is
-fixed for the room's whole match. Public matches always use `STANDARD`.
+`POST /api/sessions`
 
-201 response (`Registration`):
+Authentication: Not required.
+
+Request:
 
 ```json
 {
-  "session_id":"11111111-1111-4111-8111-111111111111",
-  "room_code":"AB7K9Q",
-  "player_id":"22222222-2222-4222-8222-222222222222",
-  "player_token":"<private token returned only to this client>",
-  "is_host":true,
-  "phase":"WAITING",
-  "player_count":1
+  "display_name": "Jiya",
+  "avatar_id": "pulse",
+  "challenge_deck": "DATA_LAB"
 }
 ```
 
-Token above is an illustrative placeholder, never a usable credential. Fields:
-IDs/code/token strings; `is_host` boolean; `phase` literal WAITING;
-`player_count` integer 1. Room+host persist in one transaction. The production
-unique index arbitrates code conflicts; the service retries bounded candidates.
-Errors: 422 INVALID_REQUEST (including an unknown deck ID); 409 DECK_UNAVAILABLE (a
-known deck that is not seeded on this server); 500
-ROOM_CREATION_FAILED/PERSISTENCE_ERROR/INTERNAL_ERROR.
+The challenge deck is optional. Omitting it selects `STANDARD`, displayed as Classic.
 
-### Challenge decks
+The selected challenge deck remains fixed throughout the match. Public matchmaking always uses Classic.
 
-`GET /api/challenge-decks` — public, no credentials. Lists the decks a host can choose,
-in display order. A deck appears only once it is seeded (see [DATABASE.md](DATABASE.md)).
-It lives outside `/api/sessions`, so loading the home page never touches session routes.
-
-```json
-{"decks":[
-  {"id":"STANDARD","name":"Classic","description":"The original CodeMafia challenges: short coding questions and escape clues."},
-  {"id":"DATA_LAB","name":"Data Lab","description":"Multiple-choice and number puzzles about data science, code and logic, by Gabriella."}
-]}
-```
-
-## 2. Join room — IMPLEMENTED
-
-`POST /api/sessions/{code}/join` — public registration, not reconnect. Body:
-
-```json
-{"display_name":"Priyanshi"}
-```
-
-201 response has exactly `Registration` fields:
+Successful response — HTTP 201:
 
 ```json
 {
-  "session_id":"11111111-1111-4111-8111-111111111111",
-  "room_code":"AB7K9Q",
-  "player_id":"44444444-4444-4444-8444-444444444444",
-  "player_token":"<new private token returned only to this client>",
-  "is_host":false,
-  "phase":"WAITING",
-  "player_count":2
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "room_code": "AB7K9Q",
+  "player_id": "22222222-2222-4222-8222-222222222222",
+  "player_token": "<private player token>",
+  "is_host": true,
+  "phase": "WAITING",
+  "player_count": 1
 }
 ```
 
-The response contains a new private token/player ID, the existing session/code,
-`is_host:false`, `phase:"WAITING"`, and count 2–4.
-No client can choose an identity, token, permissions, or role. Joining checks
-WAITING and capacity under the same exclusive room lock used for start.
-Errors: 422 input/code; 404 ROOM_NOT_FOUND; 409 ROOM_FULL/GAME_ALREADY_STARTED;
-500 IDENTITY_CREATION_FAILED/PERSISTENCE_ERROR/INTERNAL_ERROR. A full or started
-room never creates a partial player. Duplicate display names alone are permitted.
+The room and host identity are persisted within one database transaction. Unique room-code constraints prevent duplicate room creation.
 
-## 3. Lobby — IMPLEMENTED
+Errors include invalid requests, unavailable challenge decks, room creation failures, and persistence failures.
 
-`GET /api/sessions/{code}` — valid member token. No body. 200 response:
+An unknown challenge deck returns `422 INVALID_REQUEST`. A recognized deck that has not been seeded returns `409 DECK_UNAVAILABLE`.
+
+### Challenge Decks
+
+`GET /api/challenge-decks`
+
+Authentication: Not required.
+
+Returns the available challenge decks that hosts can select when creating private rooms.
 
 ```json
 {
-  "room_code":"AB7K9Q",
-  "phase":"WAITING",
-  "host_player_id":"22222222-2222-4222-8222-222222222222",
-  "players":[
-    {"player_id":"22222222-2222-4222-8222-222222222222","display_name":"Jiya","is_host":true,"is_active":true,"is_bot":false}
+  "decks": [
+    {
+      "id": "STANDARD",
+      "name": "Classic",
+      "description": "The original CodeMafia challenges: short coding questions and escape clues."
+    },
+    {
+      "id": "DATA_LAB",
+      "name": "Data Lab",
+      "description": "Multiple-choice and number puzzles about data science, code and logic, by Gabriella."
+    }
+  ]
+}
+```
+
+A challenge deck appears only when its required challenge content is available in the database.
+
+Classic uses challenge IDs `CM01`–`CM10`. Data Lab uses challenge IDs `DL01`–`DL10`.
+
+Data Lab challenge content was authored by Gabriella Luciani.
+
+## 2. Join Room
+
+`POST /api/sessions/{code}/join`
+
+Authentication: Not required for new registration.
+
+Request:
+
+```json
+{
+  "display_name": "Priyanshi"
+}
+```
+
+Successful response — HTTP 201:
+
+```json
+{
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "room_code": "AB7K9Q",
+  "player_id": "44444444-4444-4444-8444-444444444444",
+  "player_token": "<private player token>",
+  "is_host": false,
+  "phase": "WAITING",
+  "player_count": 2
+}
+```
+
+Joining creates a new player identity and private token. The server validates room availability, capacity, and waiting status before registration.
+
+Players cannot select their own identity, role, token, or permissions.
+
+Duplicate display names are permitted. A full or already-started room does not create a partial player record.
+
+Errors include `ROOM_NOT_FOUND`, `ROOM_FULL`, `GAME_ALREADY_STARTED`, `ALREADY_JOINED`, invalid requests, and persistence failures.
+
+Reconnecting to an existing seat does not require a new registration.
+
+## 3. Lobby
+
+`GET /api/sessions/{code}`
+
+Authentication: Valid room-member token.
+
+Successful response — HTTP 200.
+
+Abbreviated example:
+
+```json
+{
+  "room_code": "AB7K9Q",
+  "phase": "WAITING",
+  "host_player_id": "22222222-2222-4222-8222-222222222222",
+  "players": [
+    {
+      "player_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Jiya",
+      "avatar_id": "pulse",
+      "is_host": true,
+      "is_active": true,
+      "is_bot": false
+    }
   ],
-  "player_count":1,
-  "capacity":4,
-  "challenge_deck":"STANDARD",
-  "challenge_deck_name":"Classic"
+  "player_count": 1,
+  "capacity": 4,
+  "challenge_deck": "STANDARD",
+  "challenge_deck_name": "Classic"
 }
 ```
 
-`players` includes the listed public fields. Every member sees the room's deck. Counts are integers and capacity is
-literal 4. A consistent phase/member snapshot is required. Lobby
-works after start. Role revelation at GAME_OVER uses the results endpoint.
-Errors: 401, 403 NOT_ROOM_MEMBER, 404, 422, 500.
-Invalid credentials are rejected before looking up room existence.
+The lobby provides public player information, room capacity, host identity, current phase, and selected challenge deck.
 
-## 4. Start — IMPLEMENTED
+Player roles and authentication credentials are not included in the public roster.
 
-`POST /api/sessions/{code}/start` — host's valid member token. Required body:
+The lobby remains accessible to authenticated room members after the match begins.
+
+Invalid credentials are rejected before room existence is checked.
+
+## 4. Start Match
+
+`POST /api/sessions/{code}/start`
+
+Authentication: Private-room host.
+
+Request:
 
 ```json
 {}
 ```
 
-200 response:
-
-```json
-{"room_code":"AB7K9Q","phase":"SABOTAGE","round":1,"player_count":4,"my_role":"DETECTIVE"}
-```
-
-Phase/round/count are literal SABOTAGE/1/4; `my_role` is the host's own Role.
-Exactly four active players, WAITING, no preexisting roles, and host ownership
-are required. Securely shuffled assignments contain each role exactly once.
-Four role rows and the phase/round/status update commit together. Repeated start
-returns 409 and never reveals or reassigns roles. No other player role is sent.
-Every member retrieves their own role through the implemented `/state` route below.
-Errors: 401; 403 NOT_ROOM_MEMBER/HOST_ONLY; 404; 409 as listed; 422; 500.
-
-## 5. Caller-private state — IMPLEMENTED (CM-12-JI-1)
-
-`GET /api/sessions/{code}/state` — requires the requesting player's bearer token.
-There is no client-selectable player ID. Query/header identity hints never replace
-the authenticated identity. The server checks room membership and queries only
-that player's assignment while holding the shared session lock.
-
-200 after start:
-
-```json
-{"room_code":"AB7K9Q","phase":"SABOTAGE","round":1,"my_player_id":"22222222-2222-4222-8222-222222222222","my_role":"DETECTIVE"}
-```
-
-The five fields above are the complete current allowlist. Role is one of MAFIA,
-DETECTIVE, HACKER, CIVILIAN. While WAITING, `round` is 0 and `my_role` is null.
-After start it is that caller's immutable assignment. GET never registers another
-player, reassigns roles, or changes capacity; refresh/resume reuse the retained
-credential. A missing assignment after start is a safe 500 ROLE_UNAVAILABLE,
-never a fallback to another player's role. Database errors use PERSISTENCE_ERROR.
-
-Never include other player IDs/assignments, credentials, hashes or answer keys.
-This endpoint stays caller-private even at GAME_OVER. It returns no-store,
-Pragma: no-cache and Vary: Authorization (plus Origin when CORS requires it).
-Errors: 401 missing/malformed/unknown credential; 403 NOT_ROOM_MEMBER; 404
-ROOM_NOT_FOUND; 422 invalid room code; 500 unavailable role/persistence/internal.
-
-This five-field slice stays stable for compatibility; the full synchronized game
-state is `GET /game` (section 7).
-
-### Rejoin and duplicate join policy (CM-12-JI-3)
-
-Resume means reading the existing seat with its original bearer token, including
-a direct refresh of the role URL. The UI offers **Reconnect to a game** and routes a join
-for the same retained room back to that seat without posting a registration.
-If POST `/join` includes an existing same-room bearer credential, it returns
-409 ALREADY_JOINED before changing membership, even after start. Invalid provided
-credentials return 401; another room's credential returns 403. They never fall
-back to anonymous registration. Anonymous registration still creates a new
-identity, subject to capacity/phase checks. Display names remain non-unique;
-matching a name cannot authenticate a returning player or recover their role.
-Losing the tab's token is not account recovery and grants no private access.
-
-## 6. Challenges and answers — IMPLEMENTED COMPONENT (Gabriella, Week 12)
-
-`GET /api/sessions/{code}/challenges` — authenticated member of a started room.
-Serves only the current round's pair (CODING first, then ESCAPE). Responses omit
-answer keys and player submissions. The engine sets the shared deadline when
-CHALLENGE opens. Prompts are redacted outside that window, and the escape prompt
-is redacted during HIDE_CLUE.
-
-```json
-{"room_code":"AB7K9Q","phase":"CHALLENGE","round":1,"solved_count":0,
- "escape_target":8,"total_challenges":10,
- "deadline":"2026-11-19T18:02:00+00:00","seconds_remaining":120,
- "challenges":[{"challenge_id":"CM01","type":"CODING","prompt":"What integer...","status":"OPEN","attempts_left":3},
-               {"challenge_id":"CM02","type":"ESCAPE","prompt":"A Caesar cipher...","status":"OPEN","attempts_left":3}],
- "winner":null}
-```
-
-With the default try rule, `status` is SOLVED once anyone solves it, OPEN while
-CHALLENGE time remains, and CLOSED otherwise. `attempts_left` is the caller's
-own count. `deadline` and `seconds_remaining` are null before the round's CHALLENGE phase. `winner` is
-read from `results` only in GAME_OVER. Errors: 401; 403 NOT_ROOM_MEMBER;
-404 ROOM_NOT_FOUND; 409 GAME_NOT_STARTED; 422 INVALID_ROOM_CODE; 500.
-
-`POST /api/sessions/{code}/answers` — active authenticated member, CHALLENGE phase.
-
-```json
-{"challenge_id":"CM01","answer":"12","round":1}
-```
-
-`round` is optional; when sent and it differs from the server's round the answer is
-rejected with 409 STALE_STATE before any attempt is recorded.
-
-200 response:
-
-```json
-{"challenge_id":"CM01","correct":true,"solved_count":3,"escape_target":8,
- "attempts_left":2,"penalty_seconds":0,"deadline":"2026-11-19T18:02:00+00:00",
- "seconds_remaining":87,"phase":"CHALLENGE","winner":null}
-```
-
-Agreed policy (team, Dec 1): the answer is
-1–2000 characters and is compared after normalizing both sides (Week 14,
-`backend/app/challenges/matching.py`): capitals and extra spaces are ignored,
-numbers compare by value (`12` = `12.0` = `+12`), and comma lists compare item by
-item (`1, 2, 4` = `1,2,4`); at most three
-attempts per player per challenge; a wrong answer subtracts 15 seconds from the
-round's shared deadline, never earlier than now; a challenge is completed at most
-once per match; the eighth unique solve stores a NON_MAFIA result and moves the
-room to GAME_OVER in the same transaction. Submitted code is never executed.
-All answers serialize on the room's exclusive lock. Errors: 401;
-403 NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404 ROOM_NOT_FOUND/CHALLENGE_NOT_FOUND
-(unknown, or not in the current round); 409 GAME_NOT_STARTED/WRONG_PHASE/
-CHALLENGE_RESOLVED/TIME_EXPIRED/ATTEMPT_LIMIT/STATE_CONFLICT; 422 INVALID_ANSWER/
-INVALID_REQUEST/INVALID_ROOM_CODE; 500. No answer-key echo.
-
-Integration notes: the round engine (section 7) creates each round's shared timer
-when CHALLENGE opens (shortened by REDUCE_TIME) and closes CHALLENGE early when both
-challenges are solved. During a HIDE_CLUE window the board replaces the ESCAPE prompt
-with a placeholder and sets `clue_hidden_until` (UTC ISO timestamp, otherwise null).
-The game snapshot and gameplay actions drive ordinary round transitions. The
-answer endpoint can end the match immediately on the eighth solve.
-
-Each room plays the ten challenges of its deck: one CODING and one ESCAPE challenge per
-round. The board and answers only ever use the room's deck; a challenge ID from another
-deck returns 404 `CHALLENGE_NOT_FOUND`.
-
-### Challenge formats and the PROPOSED shared-tries rule (Gabriella, Dec 2026)
-
-**Formats (additive, no schema change).** A challenge's private `answer_key` may also hold
-`answer_type` (`TEXT` default, `NUMBER`, `CHOICE`), `options` (`[{id: "A", text}]`, CHOICE only),
-and display fields `title`, `background`, `code`, `hint`, `category`, `difficulty`, plus a private
-`explanation`. The seed loader validates them (`backend/app/challenges/formats.py`). Challenges
-without them (CM01–CM10, the private release set) are unchanged.
-
-While CHALLENGE is open, each board card adds (allow-listed; nothing else from `answer_key`):
-`answer_type`, `title`, `background`, `code`, `options`, `hint`, `category`, `difficulty`,
-`explanation` and `correct_answer`. The answer and explanation are available only
-for a SOLVED or CLOSED card while the challenge window is active. During HIDE_CLUE,
-the escape card's `background`, `hint` and `code` are also null. The board omits
-these display fields after the window ends, except for `answer_type`. Cards also
-include `tries_left` (null under `PER_PLAYER`) and `you_tried`. The board includes
-`try_rule` (`PER_PLAYER` | `TEAM_SHARED`).
-
-Answers: NUMBER answers compare by value; CHOICE answers are the option letter (capitals
-ignored). A wrong-format answer (`six` for a number, `E` for A–D) gets **422 INVALID_ANSWER**
-with a plain message: no attempt is recorded and no time is lost. (A bot's wrong guess is still
-recorded as a wrong answer, as before.) The answer response adds `tries_left` and
-`already_solved`.
-
-**Try rule (setting `CODEMAFIA_CHALLENGE_TRY_RULE`, default `PER_PLAYER`).**
-- `PER_PLAYER` (default): the team's agreed rule above, unchanged.
-- `TEAM_SHARED` (**PROPOSED, needs team agreement before it's turned on**): the whole team
-  shares 2 tries on CHOICE and 3 on other challenges, each player gets 1 try per challenge
-  (409 `ALREADY_TRIED`), the card closes when the team's tries are used (409 `ATTEMPT_LIMIT`),
-  and a correct answer to an already-solved challenge during the active window
-  returns 200 with `already_solved: true` and no additional penalty or completion.
-
-**Data Lab deck.** Gabriella's ten challenges (`backend/data/challenges-gabriella.json`,
-IDs DL01–DL10) use these formats. `python -m backend.app.db seed-deck DATA_LAB` adds them
-next to the standard deck, and hosts can then choose "Data Lab" for a private room. Their
-answers are in this public repository, so the deck is offered for private rooms only and
-is never the private release set.
-
-## 7. Synchronized game state — IMPLEMENTED (round engine)
-
-`GET /api/sessions/{code}/game` — authenticated member of a started room. Before the
-response is built, the server locks the room and applies every phase transition whose
-stored deadline has passed (see SPECIFICATION.md, "Engine model"). Polling every
-second is the intended client behaviour; the poll also records presence.
-
-```json
-{"room_code":"AB7K9Q","state_version":12,"phase":"VOTING","round":3,"final_round":5,
- "phase_started_at":"2026-11-30T18:09:05+00:00","phase_deadline":"2026-11-30T18:09:35+00:00",
- "seconds_remaining":21,"server_time":"2026-11-30T18:09:14+00:00",
- "solved_count":5,"escape_target":8,
- "solves":[{"challenge_id":"CM03","player_id":"2222…","points":10}],"chat_last_id":42,
- "me":{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"role":"DETECTIVE"},
- "players":[{"player_id":"2222…","display_name":"Jiya","is_host":true,"is_active":true,"connected":true,"is_bot":false}],
- "discussion":null,
- "voting":{"votes_cast":2,"eligible_voters":4,"has_voted":true,"my_vote":"4444…","can_eliminate":true,"threshold":3},
- "sabotage":null,
- "effects":{"time_reduced":false,"clue_hidden_until":null},
- "last_round":{"round":2,"votes_cast":3,"abstentions":1,"eliminated_player_id":null,"elimination_round":false},
- "result":null}
-```
-
-- `state_version` increases on gameplay changes. A private investigation leaves
-  the shared version alone. Clients ignore responses older than one already shown.
-- `me.role` is the caller's own role only. `players` never contains roles.
-- `voting` is present only in VOTING and contains counts plus the caller's own vote; who voted for
-  whom is never returned. `votes_cast` counts completed ballots, including abstentions.
-  `has_voted` with a null `my_vote` means the caller abstained.
-- `discussion` (`ready_count`, `eligible_players`, `is_ready`) is present only in DISCUSSION.
-- `solves` lists each validated first solve once. It has no answers and no roles.
-- `chat_last_id` is the room's newest message ID. The shared room panel also reads
-  the chat endpoint independently of the game screen.
-- `last_round.votes_cast` counts votes against a candidate; `abstentions` counts skipped votes.
-- `sabotage` (`remaining`, `used_this_round`, `can_act`) is present only for the Mafia.
-- `role_ability` is scoped to the caller. It carries `remaining`, action `options`
-  with eligibility codes, `eligible_target_ids` when an investigation can proceed,
-  and the caller's `last_use` receipt while active. For Mafia it is null.
-- `system_events` lists neutral public support and recovery events as
-  `{round, action}` without identities, private data, or client IDs.
-- `effects` are public once CHALLENGE starts. During SABOTAGE they are always false/null,
-  so nobody can tell whether the Mafia acted.
-- `phase_deadline`/`seconds_remaining` are null at GAME_OVER; `result` holds
-  `{"winner","reason"}` at GAME_OVER.
-
-Errors: 401; 403 NOT_ROOM_MEMBER; 404 ROOM_NOT_FOUND; 409 GAME_NOT_STARTED;
-422 INVALID_ROOM_CODE; 500 ROLE_UNAVAILABLE/PERSISTENCE_ERROR. Headers: no-store,
-Pragma no-cache, Vary Authorization.
-
-## 8. Voting — IMPLEMENTED
-
-`POST /api/sessions/{code}/votes` — active member in VOTING.
-
-```json
-{"round":3,"candidate_player_id":"44444444-4444-4444-8444-444444444444"}
-```
-
-To skip the vote, send `{"round":3,"abstain":true}`. A body with both a candidate and
-`abstain`, or with neither, is rejected with 422. An abstention is final, completes the
-caller's ballot and does not change the majority.
-
-200: `{"accepted":true,"round":3,"phase":"VOTING","state_version":13}`. `phase`
-is the phase after the vote: ROUND_RESULTS or GAME_OVER if this was the last vote.
-Rules: one immutable vote per voter per round; another active member only; rounds
-1–2 never eliminate; rounds 3–5 eliminate at floor(active/2)+1 votes; ties/insufficient
-votes eliminate nobody; missing votes abstain. Errors: 401; 403 NOT_ROOM_MEMBER/
-PLAYER_ELIMINATED; 404 CANDIDATE_NOT_FOUND/ROOM_NOT_FOUND; 409 GAME_NOT_STARTED/
-WRONG_PHASE/STALE_STATE/INELIGIBLE_CANDIDATE/DUPLICATE_VOTE; 422 INVALID_REQUEST
-(`round` must be an integer 1–5); 500.
-
-### Skip Discussion
-
-`POST /api/sessions/{code}/discussion/ready` — active member in DISCUSSION.
-Body: `{"round":3,"ready":true}` (`false` withdraws it; repeating is harmless).
-200: `{"accepted":true,"round":3,"ready":true,"phase":"DISCUSSION","state_version":13}`.
-`phase` is VOTING when this was the last active human to agree. Errors: 401; 403
-NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404; 409 GAME_NOT_STARTED/WRONG_PHASE/STALE_STATE; 422.
-
-### Room chat
-
-`GET /api/sessions/{code}/chat?after=<message_id>` — any authenticated member of the
-public or private room, from waiting through final results, including eliminated
-players. Returns up to 200 messages after the cursor, oldest first. Without a
-cursor it returns the newest 200. It also gives the caller's send permission,
-the room's voice flag and its roster without roles.
-
-```json
-{"messages":[{"message_id":42,"player_id":"2222…","display_name":"Jiya","avatar_id":"orbit","is_bot":false,"text":"Check CM04","sent_at":"2026-12-03T18:09:14+00:00"}],"players":[{"player_id":"2222…","display_name":"Jiya","avatar_id":"orbit","is_bot":false,"is_active":true}],"can_send":true,"voice_enabled":true}
-```
-
-System messages have null player ID, name, and avatar. Only the server can create
-them. Messages preserve the sender’s display details if that waiting seat leaves.
-
-`POST /api/sessions/{code}/chat` — active member in the room, including while waiting
-or after the game ends. Body:
-`{"client_id":"<UUID>","text":"Check CM04"}`. 201 returns the stored message. Repeating a
-`client_id` returns the original message instead of posting again. Whitespace is
-collapsed, control and text-direction override characters are removed, and 1–300
-characters must remain. The limit is five messages per player in ten seconds. Errors:
-401; 403 NOT_ROOM_MEMBER/PLAYER_ELIMINATED; 404; 422
-INVALID_MESSAGE/INVALID_REQUEST; 429 CHAT_RATE_LIMITED.
-
-## 9. Sabotage — IMPLEMENTED (Michael's validation + engine)
-
-`POST /api/sessions/{code}/sabotage` — active Mafia in SABOTAGE.
-
-```json
-{"round":2,"action":"HIDE_CLUE"}
-```
-
-200: `{"accepted":true,"round":2,"action":"HIDE_CLUE","remaining_sabotages":1,"state_version":7}`.
-Actions: REDUCE_TIME (−30 s on this round's challenge window, minimum 15 s) or
-HIDE_CLUE (escape prompt hidden for the first 30 s of this round's CHALLENGE). One
-per round, three per match; no action is a pass. The actor is never broadcast.
-Errors: 401; 403 MAFIA_ONLY/PLAYER_ELIMINATED/NOT_ROOM_MEMBER; 404; 409 WRONG_PHASE/
-STALE_STATE/SABOTAGE_LIMIT/GAME_NOT_STARTED; 422 INVALID_REQUEST (unknown action);
-500.
-
-### Investigation, recovery, and emergency support
-
-`POST /api/sessions/{code}/role-abilities` authenticates one room seat. Supply
-`round`, `action`, and a unique UUID `request_id`. Supply a UUID
-`target_player_id` only for `INVESTIGATE`. Valid actions are `INVESTIGATE`,
-`RECOVER_CLUE`, `RESTORE_TIME`, and `EXTEND_TIME`. The game engine chooses the
-current phase, actor, active target, and amount.
-
-The private 200 receipt includes `action`, `round`, `seconds_added` for timer
-changes, and `investigation` for the Detective only. An investigation contains
-`player_id`, `display_name`, and `is_mafia`. Retries with the same UUID and
-payload return the original receipt while the actor remains active in an
-ongoing match. A changed payload with the same UUID returns
-`ABILITY_REQUEST_CONFLICT` when the requested action belongs to that role.
-
-Errors include 401 for credentials, 403 for membership, wrong role or
-elimination, 409 for stale rounds, used abilities, invalid phases, targets,
-sabotage or closed clocks, and 422 for input fields that do not match the
-contract. All responses use `Cache-Control: no-store`. No public payload
-reports an investigation.
-
-## 10. Phase advancement — IMPLEMENTED INTERNALLY (no endpoint)
-
-There is no `/advance` endpoint. Phase changes happen inside `GameService` whenever
-any member reads `/game`, votes or sabotages, always from persisted deadlines under
-the room lock. Nobody, including the host, can skip a deadline
-alone. A discussion ends early only when every active human is ready. This replaces the
-earlier proposal of a host-only advance request.
-
-## 11. Results — IMPLEMENTED (Michael)
-
-`GET /api/sessions/{code}/results` — room member after GAME_OVER.
+Successful response — HTTP 200:
 
 ```json
 {
-  "session_id":"11111111-1111-4111-8111-111111111111","winner":"NON_MAFIA",
-  "reason":"MAFIA_ELIMINATED","solved_count":5,"final_round":3,
-  "completed_at":"2026-11-30T18:09:35Z",
-  "players":[
-    {"player_id":"22222222-2222-4222-8222-222222222222","role":"DETECTIVE","score":110,"is_bot":false},
-    {"player_id":"44444444-4444-4444-8444-444444444444","role":"MAFIA","score":0,"is_bot":true}
+  "room_code": "AB7K9Q",
+  "phase": "SABOTAGE",
+  "round": 1,
+  "player_count": 4,
+  "my_role": "DETECTIVE"
+}
+```
+
+Starting a private match requires:
+
+- Exactly four active players.
+- A room in the `WAITING` phase.
+- Valid host authentication.
+- No existing role assignments.
+
+The server securely assigns exactly one Mafia, Detective, Hacker, and Civilian.
+
+Role assignments and the initial game-state update are committed together.
+
+Repeated start requests are rejected and do not reassign roles.
+
+Public matchmaking uses readiness-based automatic start rather than manual host start.
+
+## 5. Caller-Private State
+
+`GET /api/sessions/{code}/state`
+
+Authentication: Valid room-member token.
+
+Successful response — HTTP 200:
+
+```json
+{
+  "room_code": "AB7K9Q",
+  "phase": "SABOTAGE",
+  "round": 1,
+  "my_player_id": "22222222-2222-4222-8222-222222222222",
+  "my_role": "DETECTIVE"
+}
+```
+
+The response contains only the five fields shown above.
+
+Before the match starts, the round is `0` and `my_role` is `null`.
+
+After the match begins, the endpoint returns only the authenticated player's assigned role.
+
+The server determines the caller's identity from the bearer token. Client-supplied identity information cannot override it.
+
+Refreshing or reconnecting does not register another player, change room capacity, or reassign roles.
+
+This endpoint remains caller-private even after the match ends.
+
+If a required role assignment is unavailable, the server returns `ROLE_UNAVAILABLE` rather than revealing or substituting another player's role.
+
+Responses use no-cache protections, including `Cache-Control: no-store` and `Vary: Authorization`.
+
+### Reconnection and Duplicate Join Policy
+
+Reconnection uses the original room-specific player token.
+
+The frontend retains recent player seats and allows users to reconnect without registering again.
+
+If a join request includes an existing valid same-room credential, the server returns `409 ALREADY_JOINED`.
+
+An invalid provided credential returns HTTP 401. A credential belonging to another room returns HTTP 403.
+
+A matching display name does not authenticate a returning player. Losing the original credential does not provide account recovery or access to another player's identity.
+
+## 6. Challenges and Answers
+
+### Retrieve Challenges
+
+`GET /api/sessions/{code}/challenges`
+
+Authentication: Valid member of a started room.
+
+The endpoint returns the two challenges assigned to the current round: one coding challenge and one escape challenge.
+
+Challenge responses do not expose raw answer-key objects or other players' submissions. Correct answers and explanations may be displayed for eligible resolved challenges during the active challenge window.
+
+Open challenge answers remain protected.
+
+Abbreviated response:
+
+```json
+{
+  "room_code": "AB7K9Q",
+  "phase": "CHALLENGE",
+  "round": 1,
+  "solved_count": 0,
+  "escape_target": 8,
+  "total_challenges": 10,
+  "deadline": "2026-12-09T18:02:00+00:00",
+  "seconds_remaining": 120,
+  "challenges": [
+    {
+      "challenge_id": "CM01",
+      "type": "CODING",
+      "prompt": "What integer...",
+      "status": "OPEN",
+      "attempts_left": 3
+    },
+    {
+      "challenge_id": "CM02",
+      "type": "ESCAPE",
+      "prompt": "Decode the displayed message...",
+      "status": "OPEN",
+      "attempts_left": 3
+    }
+  ],
+  "winner": null
+}
+```
+
+Challenge statuses:
+
+| Status | Meaning |
+|---|---|
+| `OPEN` | Available for eligible answer submissions |
+| `SOLVED` | Successfully completed by a player |
+| `CLOSED` | No longer available for submissions |
+
+Under the default attempt rule, `attempts_left` represents the authenticated player's remaining attempts.
+
+Challenge prompts are redacted outside the applicable challenge window. Escape clues are also redacted during an active hide-clue sabotage.
+
+### Submit Answer
+
+`POST /api/sessions/{code}/answers`
+
+Authentication: Active member during the `CHALLENGE` phase.
+
+Request:
+
+```json
+{
+  "challenge_id": "CM01",
+  "answer": "12",
+  "round": 1
+}
+```
+
+The round field is optional. If provided, it must match the current server round.
+
+An outdated round returns `409 STALE_STATE` without consuming an attempt.
+
+Abbreviated successful response:
+
+```json
+{
+  "challenge_id": "CM01",
+  "correct": true,
+  "solved_count": 1,
+  "escape_target": 8,
+  "attempts_left": 2,
+  "penalty_seconds": 0,
+  "deadline": "2026-12-09T18:02:00+00:00",
+  "seconds_remaining": 87,
+  "phase": "CHALLENGE",
+  "winner": null
+}
+```
+
+### Answer Validation Rules
+
+- Answers must contain between 1 and 2000 characters.
+- Supported differences in capitalization and spacing are normalized.
+- Numerical answers are compared by value.
+- Comma-separated lists are compared item by item.
+- Each player receives three attempts per challenge under the default rule.
+- A wrong answer removes 15 seconds from the shared challenge deadline.
+- The shared deadline cannot be reduced to a time earlier than the current server time.
+- Each challenge can be completed only once per match.
+- Submitted code is never executed.
+- The eighth unique successful solve immediately completes the match with a non-Mafia victory.
+
+Answer submissions are processed under the room's exclusive database lock to prevent duplicate completion, conflicting updates, and duplicate scoring.
+
+Solving both challenges advances the game before the challenge deadline when the applicable completion conditions are met.
+
+Each room uses only the ten challenges belonging to its selected deck. Submitting an identifier from another deck returns `404 CHALLENGE_NOT_FOUND`.
+
+### Challenge Formats and Optional Shared-Tries Rule
+
+The application supports three answer formats.
+
+| Format | Validation |
+|---|---|
+| `TEXT` | Normalized text comparison |
+| `NUMBER` | Numerical value comparison |
+| `CHOICE` | Case-insensitive option identifier comparison |
+
+Challenge definitions can include the following additional fields:
+
+- `answer_type`
+- `title`
+- `background`
+- `code`
+- `options`
+- `hint`
+- `category`
+- `difficulty`
+- `explanation`
+- `correct_answer`
+
+Display fields are exposed through an explicit response allowlist. Raw private answer-key objects are not returned.
+
+Correct answers and explanations are available only for eligible solved or closed cards while the challenge window remains active.
+
+During hide-clue sabotage, the escape challenge's background, hint, and code are also concealed.
+
+Cards include `tries_left` and `you_tried`. The board includes the active `try_rule`.
+
+Malformed numerical or multiple-choice submissions return `422 INVALID_ANSWER` without consuming an attempt or applying a time penalty.
+
+The answer response also supports `tries_left` and `already_solved`.
+
+### Challenge Attempt Configuration
+
+The default configuration is:
+
+```text
+CODEMAFIA_CHALLENGE_TRY_RULE=PER_PLAYER
+```
+
+| Rule | Behavior |
+|---|---|
+| `PER_PLAYER` | Three attempts per player per challenge. |
+| `TEAM_SHARED` | Two shared team attempts for multiple-choice challenges, three for other challenges, and a maximum of one attempt per player. |
+
+The `TEAM_SHARED` rule is implemented for optional testing but remains disabled by default pending team agreement.
+
+Under the optional shared-tries rule, a valid correct submission to an already-solved challenge during the active window returns `already_solved: true` without awarding additional points or completing the challenge again.
+
+### Data Lab Deck
+
+The Data Lab deck contains ten numerical and multiple-choice challenges.
+
+It can be added to a compatible database using:
+
+```bash
+python -m backend.app.db seed-deck DATA_LAB
+```
+
+Data Lab challenge answers are publicly available in the repository. Therefore, this deck is restricted to private rooms and is not used for public matchmaking.
+
+Classic production challenge definitions remain separate from the public development fixtures.
+
+## 7. Synchronized Game State
+
+`GET /api/sessions/{code}/game`
+
+Authentication: Valid member of a started room.
+
+The game endpoint provides the server-authoritative gameplay state.
+
+Before responding, the server applies applicable phase transitions based on persisted deadlines under the room lock.
+
+The frontend retrieves the game state approximately once per second. Game polling also records player presence.
+
+Abbreviated response:
+
+```json
+{
+  "room_code": "AB7K9Q",
+  "state_version": 12,
+  "phase": "VOTING",
+  "round": 3,
+  "final_round": 5,
+  "phase_started_at": "2026-12-09T18:09:05+00:00",
+  "phase_deadline": "2026-12-09T18:09:35+00:00",
+  "seconds_remaining": 21,
+  "server_time": "2026-12-09T18:09:14+00:00",
+  "solved_count": 5,
+  "escape_target": 8,
+  "solves": [
+    {
+      "challenge_id": "CM03",
+      "player_id": "22222222-2222-4222-8222-222222222222",
+      "points": 10
+    }
+  ],
+  "chat_last_id": 42,
+  "me": {
+    "player_id": "22222222-2222-4222-8222-222222222222",
+    "display_name": "Jiya",
+    "is_host": true,
+    "is_active": true,
+    "role": "DETECTIVE"
+  },
+  "players": [
+    {
+      "player_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Jiya",
+      "avatar_id": "pulse",
+      "is_host": true,
+      "is_active": true,
+      "connected": true,
+      "is_bot": false
+    }
+  ],
+  "discussion": null,
+  "voting": {
+    "votes_cast": 2,
+    "eligible_voters": 4,
+    "has_voted": true,
+    "my_vote": "44444444-4444-4444-8444-444444444444",
+    "can_eliminate": true,
+    "threshold": 3
+  },
+  "sabotage": null,
+  "effects": {
+    "time_reduced": false,
+    "clue_hidden_until": null
+  },
+  "last_round": {
+    "round": 2,
+    "votes_cast": 3,
+    "abstentions": 1,
+    "eliminated_player_id": null,
+    "elimination_round": false
+  },
+  "result": null
+}
+```
+
+The complete response includes additional caller-specific ability and system-event information.
+
+### Game State Fields
+
+| Field | Purpose |
+|---|---|
+| `state_version` | Tracks shared gameplay state changes |
+| `phase` | Current gameplay phase |
+| `round` | Current round number |
+| `phase_started_at` | Server-recorded phase start |
+| `phase_deadline` | Persisted phase deadline |
+| `seconds_remaining` | Remaining phase duration |
+| `server_time` | Server time used for synchronization |
+| `solved_count` | Number of unique completed challenges |
+| `solves` | First successful challenge completions and associated points |
+| `me` | Authenticated player's information and private role |
+| `players` | Public player roster without secret roles |
+| `discussion` | Discussion readiness information |
+| `voting` | Vote counts, eligibility, majority threshold, and caller's own ballot |
+| `sabotage` | Mafia-only sabotage availability |
+| `effects` | Active public sabotage effects |
+| `role_ability` | Caller-specific ability availability, options, eligible targets, and private receipt |
+| `system_events` | Neutral public ability and recovery events |
+| `chat_last_id` | Latest room message identifier |
+| `last_round` | Previous round's voting and elimination summary |
+| `result` | Final winning side and reason after completion |
+
+Clients ignore responses older than the latest displayed state version.
+
+Private Detective investigations do not increase the shared state version.
+
+The public roster never includes unrevealed roles.
+
+Voting information contains aggregate counts and the authenticated player's own ballot, not other players' individual votes.
+
+During the sabotage phase, public effect fields do not reveal whether the Mafia has acted.
+
+At `GAME_OVER`, the phase deadline and remaining time are null.
+
+## 8. Voting
+
+`POST /api/sessions/{code}/votes`
+
+Authentication: Active member during the `VOTING` phase.
+
+Request:
+
+```json
+{
+  "round": 3,
+  "candidate_player_id": "44444444-4444-4444-8444-444444444444"
+}
+```
+
+To abstain:
+
+```json
+{
+  "round": 3,
+  "abstain": true
+}
+```
+
+Successful response — HTTP 200:
+
+```json
+{
+  "accepted": true,
+  "round": 3,
+  "phase": "VOTING",
+  "state_version": 13
+}
+```
+
+The returned phase reflects the state after processing the vote. The final ballot may advance the match to round results or game over.
+
+Voting rules:
+
+- Each eligible player can submit one final ballot per round.
+- Players can vote only for another active player.
+- Rounds one and two record suspicion without elimination.
+- Rounds three through five require a strict majority of active players.
+- The majority threshold is `floor(active_players / 2) + 1`.
+- Abstentions do not reduce the majority threshold.
+- Tied votes and insufficient majorities eliminate nobody.
+- Missing votes are treated as abstentions when the phase ends.
+- Eliminated players cannot vote or become eligible voting candidates.
+
+Invalid candidates, duplicate votes, outdated rounds, and unauthorized requests are rejected.
+
+### Skip Discussion
+
+`POST /api/sessions/{code}/discussion/ready`
+
+Authentication: Active member during the `DISCUSSION` phase.
+
+Request:
+
+```json
+{
+  "round": 3,
+  "ready": true
+}
+```
+
+Setting `ready` to `false` withdraws readiness while the phase remains active.
+
+Successful response:
+
+```json
+{
+  "accepted": true,
+  "round": 3,
+  "ready": true,
+  "phase": "DISCUSSION",
+  "state_version": 13
+}
+```
+
+Discussion advances early only when all eligible active human players indicate readiness.
+
+Repeated identical readiness requests are harmless.
+
+## 9. Room Text Chat
+
+### Retrieve Messages
+
+`GET /api/sessions/{code}/chat?after=<message_id>`
+
+Authentication: Valid room-member token.
+
+The endpoint supports private and public rooms from the waiting phase through final results.
+
+It returns up to 200 messages after the provided cursor, ordered from oldest to newest. Without a cursor, it returns the latest 200 messages.
+
+Abbreviated response:
+
+```json
+{
+  "messages": [
+    {
+      "message_id": 42,
+      "player_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Jiya",
+      "avatar_id": "orbit",
+      "is_bot": false,
+      "text": "Check CM04",
+      "sent_at": "2026-12-09T18:09:14+00:00"
+    }
+  ],
+  "players": [
+    {
+      "player_id": "22222222-2222-4222-8222-222222222222",
+      "display_name": "Jiya",
+      "avatar_id": "orbit",
+      "is_bot": false,
+      "is_active": true
+    }
+  ],
+  "can_send": true,
+  "voice_enabled": true
+}
+```
+
+The response includes room communication permissions and a public player roster without secret roles.
+
+System-generated messages have null player identity, name, and avatar fields.
+
+Messages retain the sender's recorded display information if a waiting player leaves.
+
+### Send Message
+
+`POST /api/sessions/{code}/chat`
+
+Authentication: Active room member.
+
+Request:
+
+```json
+{
+  "client_id": "<UUID>",
+  "text": "Check CM04"
+}
+```
+
+Successful response — HTTP 201 — returns the stored message.
+
+Chat rules:
+
+- Messages must contain between 1 and 300 characters after sanitization.
+- Whitespace is normalized.
+- Control characters and text-direction overrides are removed.
+- Messages remain isolated to their room.
+- Repeated client message IDs return the original message rather than creating duplicates.
+- The rate limit is five messages per player within ten seconds.
+- Eliminated players can read room messages but cannot submit new messages.
+
+Only the server can create system messages.
+
+Errors include invalid credentials, insufficient permissions, invalid messages, and `CHAT_RATE_LIMITED`.
+
+## 10. Sabotage
+
+`POST /api/sessions/{code}/sabotage`
+
+Authentication: Active Mafia during the `SABOTAGE` phase.
+
+Request:
+
+```json
+{
+  "round": 2,
+  "action": "HIDE_CLUE"
+}
+```
+
+Successful response:
+
+```json
+{
+  "accepted": true,
+  "round": 2,
+  "action": "HIDE_CLUE",
+  "remaining_sabotages": 1,
+  "state_version": 7
+}
+```
+
+Available actions:
+
+| Action | Effect |
+|---|---|
+| `REDUCE_TIME` | Removes up to 30 seconds from the configured challenge duration without reducing it below 15 seconds. If the configured duration is already 15 seconds or less, no time is removed. |
+| `HIDE_CLUE` | Conceals the escape challenge clue for the first 30 seconds of the challenge phase. |
+
+The Mafia can use sabotage once per round and up to three times per match.
+
+Passing does not consume sabotage usage.
+
+The server does not publicly disclose the sabotage actor.
+
+Invalid roles, exceeded usage limits, incorrect phases, outdated rounds, and unauthorized requests are rejected.
+
+## 11. Role Abilities
+
+`POST /api/sessions/{code}/role-abilities`
+
+Authentication: Active room member with the required role.
+
+The request includes:
+
+- `round`
+- `action`
+- `request_id`
+- `target_player_id`, only for Detective investigation
+
+Example:
+
+```json
+{
+  "round": 3,
+  "action": "INVESTIGATE",
+  "request_id": "55555555-5555-4555-8555-555555555555",
+  "target_player_id": "44444444-4444-4444-8444-444444444444"
+}
+```
+
+| Action | Required Role | Effect |
+|---|---|---|
+| `INVESTIGATE` | Detective | Privately determine whether another active player is the Mafia |
+| `RECOVER_CLUE` | Hacker | Restore a currently hidden escape clue |
+| `RESTORE_TIME` | Hacker | Restore time actually removed by Mafia sabotage |
+| `EXTEND_TIME` | Civilian | Add 15 seconds to the shared challenge timer |
+
+The Detective can investigate once per match during Discussion from round three.
+
+The Hacker can use one recovery action per match during an active Challenge phase.
+
+The Civilian can extend time once per match during an active Challenge phase.
+
+The server validates the authenticated role, round, phase, target, active status, remaining usage, and applicable clock.
+
+A successful private receipt includes the action, round, applicable time adjustment, and private investigation result where relevant.
+
+A Detective investigation contains the target player's ID, display name, and `is_mafia` result.
+
+Identical retries using the same request UUID return the original receipt while the player remains active in an ongoing match.
+
+An incompatible changed request using the same UUID can return `ABILITY_REQUEST_CONFLICT`.
+
+Rejected requests do not consume ability usage.
+
+Abilities do not award points. Public support events do not reveal the identity of the player who performed the action.
+
+Support abilities cannot reopen completed or expired challenge windows.
+
+Additional gameplay details are available in the role abilities documentation.
+
+## 12. Phase Advancement
+
+Phase advancement is handled internally by the server. There is no public `/advance` endpoint.
+
+The server uses persisted deadlines and validated gameplay actions to determine phase transitions under the room lock.
+
+Early transitions occur when the applicable gameplay completion conditions are satisfied, including:
+
+- Completing both challenges in the current round.
+- Reaching the eight-challenge escape threshold.
+- Completing discussion readiness.
+- Completing voting.
+- Satisfying a winning condition.
+
+No individual player, including the host, can arbitrarily advance a gameplay phase.
+
+The server remains responsible for synchronization, deadline enforcement, and final game outcomes.
+
+## 13. Match Results
+
+`GET /api/sessions/{code}/results`
+
+Authentication: Valid room member after `GAME_OVER`.
+
+Abbreviated response:
+
+```json
+{
+  "session_id": "11111111-1111-4111-8111-111111111111",
+  "winner": "NON_MAFIA",
+  "reason": "MAFIA_ELIMINATED",
+  "solved_count": 5,
+  "final_round": 3,
+  "completed_at": "2026-12-09T18:09:35Z",
+  "players": [
+    {
+      "player_id": "22222222-2222-4222-8222-222222222222",
+      "role": "DETECTIVE",
+      "score": 110,
+      "is_bot": false
+    },
+    {
+      "player_id": "44444444-4444-4444-8444-444444444444",
+      "role": "MAFIA",
+      "score": 0,
+      "is_bot": true
+    }
   ]
 }
 ```
 
-Reasons: ESCAPED | MAFIA_ELIMINATED | MAFIA_PARITY | ROUND_LIMIT. Each score is finalized in PostgreSQL at match end: 100 for the winning side and 10 per unique first solve. Display names come from `/game`. Errors: 401; 403; 404; 409 GAME_NOT_OVER;
-422; 500.
+### Winning Conditions
 
-The frontend `/history` route fetches completed results from this endpoint for each
-saved seat using its own Authorization header. There is no public records index
-or credential recovery API. Completed-room cleanup is a database administration command.
+| Reason | Winning Side |
+|---|---|
+| `ESCAPED` | Non-Mafia |
+| `MAFIA_ELIMINATED` | Non-Mafia |
+| `MAFIA_PARITY` | Mafia |
+| `ROUND_LIMIT` | Mafia |
 
-## Integration and model requirements
+### Scoring
 
-See the [architecture](docs/ARCHITECTURE.md#api-identity-and-persistence) for API
-integration and the [database guide](DATABASE.md) for transaction guarantees.
-The [verification evidence](docs/MVP_VERIFICATION.md) covers isolated unit,
-real PostgreSQL, frontend and browser tests. Update this contract and the
-[specification](SPECIFICATION.md) together when changing a rule.
+- Each player belonging to the winning side receives 100 points.
+- Each unique challenge first solved by a player awards 10 points.
+- Duplicate successful submissions do not award additional points.
+- Role abilities do not award points.
 
+Final scores and match results are persisted in PostgreSQL.
 
-## Online matchmaking and voice
+All player roles are revealed after the match ends.
 
-| Method and path | Request | Response |
-|---|---|---|
-| POST `/api/sessions/matchmaking` | Private 43-character URL-safe bearer generated from 32 random bytes, plus `{"display_name":"Player"}` | 201 Registration for a public waiting seat. Reusing the bearer returns that same seat while it is waiting. A consumed search returns 410. |
-| GET `/api/sessions/{code}/matchmaking` | Seat bearer | 200 with phase, four-seat capacity, current names, player IDs, bot indicators, presence and readiness, server time and nullable countdown deadline. While waiting, this also refreshes presence and can fill bot seats or trigger auto-start. |
-| POST `/api/sessions/{code}/ready` | Seat bearer and `{"ready":true}` or `{"ready":false}` | 200 with the matchmaking snapshot. Setting ready to true requires four allocated seats. |
-| POST `/api/sessions/{code}/leave` | Seat bearer | 204 while waiting. Skip this endpoint for active matches so the original seat can reconnect. |
-| POST `/api/sessions/{code}/voice/reports` | Seat bearer and `{"player_id":"<other human seat UUID>","category":"HARASSMENT","channel":"TEXT"}` | 201 with `{"received":true}`. One report per reporter and target in the room. The channel defaults to `VOICE`. A text report may target a human who posted in the room and then left. Other categories are `HATE`, `THREATS` and `OTHER`. |
+Requests made before completion return `409 GAME_NOT_OVER`.
 
-The find and private create routes share a 30-per-minute window per client
-address per API process. A blocked request returns 429. Public seats cannot be
-created by private code joining, and manual host start applies only to private rooms.
+### Match History
 
-Connect to `wss://<api-host>/api/sessions/{code}/voice` (local development uses
-`ws`). Send `{"type":"auth","token":"<seat token>"}` as the first message within
-five seconds. The browser origin must match an entry in
-`CODEMAFIA_CORS_ORIGINS`. The server replies with `welcome` containing your player
-ID, peers and their microphone status, ICE settings and the relay-only flag. The
-chat endpoint advertises whether voice is enabled. Only active human members
-of the room can connect, from the lobby through final results, when at least two humans are eligible. If the configured
-TURN provider is unavailable, the server sends `relay_unavailable` and the game
-continues.
+The frontend's `/history` route retrieves completed results using saved room credentials.
 
-Client frames are `offer` or `answer` with `to` and audio-only `sdp`, `ice`
-with `to` and a browser ICE candidate object, `mute` with boolean `muted`, and
-`ping`. Relayed SDP and ICE include server-assigned `from`. Presence and
-microphone frames are `joined`, `left`, `unavailable` and `mute`. The server
-answers pings with `pong` and sends `ended` when signaling eligibility
-expires. Close code 1008 means refused or ended, 4001 means another tab took over the
-seat, and 1011 is a temporary failure the browser may retry.
-Frames are limited to 12 KiB and 80 per 10 seconds per connection. Audio flows
-through WebRTC. Gameplay still uses the REST API.
+Each completed match is retrieved through its authenticated results endpoint.
+
+The application does not provide a public match-history index, global user account system, or cross-device credential recovery.
+
+Completed-room retention and cleanup are handled through database administration procedures.
+
+## 14. Public Matchmaking
+
+Public matchmaking allows players to join an available public room without entering a private room code.
+
+Public rooms always use the Classic challenge deck.
+
+| Method and Endpoint | Purpose |
+|---|---|
+| `POST /api/sessions/matchmaking` | Find or create a public waiting seat |
+| `GET /api/sessions/{code}/matchmaking` | Retrieve matchmaking state and refresh presence |
+| `POST /api/sessions/{code}/ready` | Update player readiness |
+| `POST /api/sessions/{code}/leave` | Release a waiting seat |
+
+### Find Public Match
+
+`POST /api/sessions/matchmaking`
+
+The client supplies a private, URL-safe search bearer credential generated from 32 random bytes.
+
+Request:
+
+```json
+{
+  "display_name": "Player"
+}
+```
+
+Successful response — HTTP 201 — returns registration information for a public waiting seat.
+
+Repeating a search with the same credential returns the existing waiting seat. A consumed search credential returns HTTP 410.
+
+The public matchmaking and private room creation routes share a limit of 30 requests per minute per client address per API process.
+
+### Matchmaking State
+
+`GET /api/sessions/{code}/matchmaking`
+
+Authentication: Valid room-member token.
+
+Returns the current phase, room capacity, player names, identifiers, bot indicators, presence, readiness, server time, and countdown deadline when applicable.
+
+While the room is waiting, requests also refresh presence and may trigger bot filling or automatic start.
+
+### Player Readiness
+
+`POST /api/sessions/{code}/ready`
+
+Request:
+
+```json
+{
+  "ready": true
+}
+```
+
+Setting readiness to true requires four allocated seats.
+
+The endpoint returns the updated matchmaking state.
+
+When all applicable readiness conditions are satisfied, the automatic match-start countdown begins.
+
+### Leave Waiting Room
+
+`POST /api/sessions/{code}/leave`
+
+Authentication: Valid room-member token.
+
+Successful response: HTTP 204.
+
+This endpoint releases a waiting seat.
+
+During an active match, the frontend retains the original player seat for reconnection instead of releasing it through this endpoint.
+
+Public rooms cannot be entered through private room-code registration.
+
+## 15. Voice Signaling
+
+CodeMafia uses WebRTC for voice communication and WebSockets for signaling.
+
+Gameplay continues to use the REST API.
+
+### WebSocket Connection
+
+Production:
+
+```text
+wss://<api-host>/api/sessions/{code}/voice
+```
+
+Local development:
+
+```text
+ws://<api-host>/api/sessions/{code}/voice
+```
+
+The client must send its authentication credential in the first message within five seconds.
+
+```json
+{
+  "type": "auth",
+  "token": "<private seat token>"
+}
+```
+
+The browser origin must match the configured backend CORS origins.
+
+Only eligible active human members can establish voice signaling connections. Voice availability also depends on room configuration and the presence of at least two eligible human participants.
+
+Automated bots do not participate in voice communication.
+
+### Signaling Messages
+
+| Message Type | Purpose |
+|---|---|
+| `auth` | Authenticate the WebSocket connection |
+| `welcome` | Return caller identity, peers, ICE settings, and relay configuration |
+| `offer` | Send an audio-only WebRTC offer |
+| `answer` | Respond to a WebRTC offer |
+| `ice` | Exchange ICE candidate information |
+| `mute` | Update microphone mute status |
+| `joined` | Announce an eligible participant connection |
+| `left` | Announce a participant disconnection |
+| `unavailable` | Indicate unavailable communication |
+| `ping` | Connection health request |
+| `pong` | Connection health response |
+| `relay_unavailable` | Indicate unavailable required relay infrastructure |
+| `ended` | Indicate that signaling eligibility has ended |
+
+Relayed SDP and ICE messages include a server-assigned sender identity.
+
+Clients cannot select or impersonate another authenticated sender.
+
+### Voice Connection Limits
+
+- Maximum frame size: 12 KiB.
+- Maximum frame frequency: 80 frames per ten seconds per connection.
+- Voice signaling is isolated to authenticated room participants.
+- Microphone access requires browser permission.
+- Public voice requires relay-only communication in production.
+- Gameplay remains available when voice communication is unavailable.
+
+Direct private-room WebRTC connections may expose network addresses to other participants and can fail on restrictive networks.
+
+Audio is not recorded by the application.
+
+### WebSocket Close Codes
+
+| Code | Meaning |
+|---|---|
+| `1008` | Connection refused or signaling eligibility ended |
+| `4001` | Another browser tab took over the same player seat |
+| `1011` | Temporary service failure that may be retried |
+
+The frontend supports automatic reconnection and a manual Reconnect Voice option.
+
+Production voice configuration and relay infrastructure are described in the [Deployment Guide](docs/DEPLOYMENT.md).
+
+## 16. Communication Reports
+
+`POST /api/sessions/{code}/voice/reports`
+
+Authentication: Valid room-member token.
+
+Example request:
+
+```json
+{
+  "player_id": "<reported human player UUID>",
+  "category": "HARASSMENT",
+  "channel": "TEXT"
+}
+```
+
+Successful response — HTTP 201:
+
+```json
+{
+  "received": true
+}
+```
+
+Supported report categories:
+
+- `HARASSMENT`
+- `HATE`
+- `THREATS`
+- `OTHER`
+
+Supported channels:
+
+- `TEXT`
+- `VOICE`
+
+The default channel is `VOICE`.
+
+The application stores one report per reporter and reported player within a room.
+
+Text reports may reference human players who previously posted messages in the room and subsequently left.
+
+Reports remain associated with the room and preserve the relevant participant information.
+
+Moderation records are intended for authorized operator review. Reports represent allegations and do not automatically establish misconduct.
+
+## 17. Security and Data Integrity
+
+The API follows server-authoritative gameplay and room-specific authorization.
+
+| Security Area | Implementation |
+|---|---|
+| Authentication | Private room-specific bearer credentials |
+| Authorization | Server-validated room membership, roles, active status, and host permissions |
+| Role Privacy | Players receive only their authorized private role information before game completion |
+| Challenge Privacy | Raw answer-key objects and open challenge solutions are not exposed |
+| Private Production Content | Classic release challenge definitions remain outside the public repository and frontend bundles |
+| Input Validation | Request fields, formats, identifiers, and gameplay actions are validated |
+| Concurrency | Room-level database locking protects simultaneous gameplay actions |
+| Duplicate Protection | Applicable requests and challenge completions prevent repeated effects or scoring |
+| Persistence | PostgreSQL transactions preserve gameplay state and completed results |
+| Error Handling | Safe error responses exclude internal exceptions and sensitive information |
+| Communication Privacy | Room-isolated chat and authenticated voice signaling |
+| Rate Limiting | Request size, matchmaking, chat, and signaling restrictions |
+| Transport Security | HTTPS and secure WebSockets in production |
+
+The application does not execute submitted challenge code.
+
+Private tokens, database credentials, and production challenge files must remain outside the public repository.
+
+Data Lab answers are publicly available by design, which is why the deck is restricted to private rooms.
+
+These safeguards support the current application but do not constitute a comprehensive independent security audit.
+
+## Related Documentation
+
+- [Main README](README.md)
+- [Game Specification](SPECIFICATION.md)
+- [Database Documentation](DATABASE.md)
+- [System Architecture](docs/ARCHITECTURE.md)
+- [Game and Technical Decisions](docs/DECISIONS.md)
+- [MVP Verification](docs/MVP_VERIFICATION.md)
+- [Quality Assurance and Testing](docs/QA_CHECKLIST.md)
+- [Deployment Guide](docs/DEPLOYMENT.md)
+- [Team Contributions and AI-Assisted Development](docs/CONTRIBUTIONS_AND_AI_USE.md)
+
+The API contract, frontend types, backend response models, and game specification should remain consistent whenever gameplay rules or application functionality change.
