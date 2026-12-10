@@ -35,24 +35,31 @@ class PostgresChallengeTransaction(PostgresTransaction):
     @staticmethod
     def _challenge(row) -> ChallengeRecord:
         return ChallengeRecord(
-            row["id"], row["kind"], row["round"], row["prompt"], row["answer_key"]
+            row["id"],
+            row["kind"],
+            row["round"],
+            row["prompt"],
+            row["answer_key"],
+            row["deck"],
         )
 
     def _require_exclusive(self, session_id: str) -> None:
         if session_id not in self.exclusive_locks:
             raise RepositoryError()
 
-    def round_challenges(self, round_number: int) -> list[ChallengeRecord]:
+    def round_challenges(
+        self, round_number: int, deck: str = "STANDARD"
+    ) -> list[ChallengeRecord]:
         rows = self.connection.execute(
-            """SELECT id, kind, round, prompt, answer_key FROM challenges
-               WHERE round = %s ORDER BY kind, id""",
-            (round_number,),
+            """SELECT id, kind, round, prompt, answer_key, deck FROM challenges
+               WHERE round = %s AND deck = %s ORDER BY kind, id""",
+            (round_number, deck),
         )
         return [self._challenge(row) for row in rows]
 
     def get_challenge(self, challenge_id: str) -> ChallengeRecord | None:
         row = self.connection.execute(
-            "SELECT id, kind, round, prompt, answer_key FROM challenges WHERE id = %s",
+            "SELECT id, kind, round, prompt, answer_key, deck FROM challenges WHERE id = %s",
             (challenge_id,),
         ).fetchone()
         return self._challenge(row) if row else None

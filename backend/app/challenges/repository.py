@@ -16,13 +16,16 @@ class ChallengeRecord:
     round: int
     prompt: str
     answer_key: dict
+    deck: str = "STANDARD"
 
 
 class ChallengeTransaction(SessionTransaction, Protocol):
     """Session operations plus challenge state, inside one room-locked unit of work."""
 
-    def round_challenges(self, round_number: int) -> Sequence[ChallengeRecord]:
-        """Return the round's challenges ordered CODING first, then ESCAPE."""
+    def round_challenges(
+        self, round_number: int, deck: str = "STANDARD"
+    ) -> Sequence[ChallengeRecord]:
+        """Return the deck's challenges for the round, CODING first, then ESCAPE."""
         ...
 
     def get_challenge(self, challenge_id: str) -> ChallengeRecord | None: ...

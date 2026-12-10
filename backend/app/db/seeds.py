@@ -6,14 +6,11 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from backend.app.database import Database
+from backend.app.decks import DECK_FILES, STANDARD
 
 SEED_FILE = Path(__file__).resolve().parents[2] / "data" / "challenges.json"
+# Alternate STANDARD deck under the same IDs, for disposable _test databases only.
 ESCAPE_DECK = SEED_FILE.with_name("challenges-escape.json")
-# Gabriella's 10 challenges (multiple choice / number, with code, hints and explanations),
-# under the same IDs, rounds and kinds as CM01–CM10. Development/test only: their answers
-# are public, so they can never be the private release set.
-CHALLENGE_DECK = SEED_FILE.with_name("challenges-gabriella.json")
-DEVELOPMENT_DECKS = {"escape": ESCAPE_DECK, "gabriella": CHALLENGE_DECK}
 
 
 def load_challenges(path: Path = SEED_FILE) -> list[dict]:
@@ -87,10 +84,39 @@ def load_release_challenges(path: Path) -> list[dict]:
 
 
 def check_release_challenges(database: Database, path: Path) -> None:
-    expected = {row["id"]: row for row in load_release_challenges(path)}
+    """Production startup: STANDARD must be the private release set, and every other
+    seeded deck must match its reviewed seed file exactly."""
+    expected = {
+        row["id"]: {**row, "deck": STANDARD} for row in load_release_challenges(path)
+    }
     with database.connect() as connection:
+        if (
+            connection.execute(
+                "SELECT to_regclass('challenge_decks') AS decks"
+            ).fetchone()["decks"]
+            is None
+        ):
+            # Before schema 012 (during a guarded upgrade) every challenge is STANDARD.
+            rows = connection.execute(
+                "SELECT id, kind, round, prompt, answer_key, 'STANDARD' AS deck FROM challenges"
+            ).fetchall()
+            if {row["id"]: row for row in rows} != expected:
+                raise RuntimeError(
+                    "Seed the approved private release set before starting."
+                )
+            return
+        decks = {
+            row["id"] for row in connection.execute("SELECT id FROM challenge_decks")
+        }
+        if STANDARD not in decks or decks - {STANDARD} - set(DECK_FILES):
+            raise RuntimeError("Unknown challenge deck in the database.")
+        for deck in decks - {STANDARD}:
+            expected |= {
+                row["id"]: {**row, "deck": deck}
+                for row in load_challenges(DECK_FILES[deck])
+            }
         rows = connection.execute(
-            "SELECT id, kind, round, prompt, answer_key FROM challenges"
+            "SELECT id, kind, round, prompt, answer_key, deck FROM challenges"
         ).fetchall()
         if {row["id"]: row for row in rows} != expected:
             raise RuntimeError("Seed the approved private release set before starting.")
@@ -100,25 +126,17 @@ def seed_challenges(
     database: Database,
     *,
     release_file: Path | None = None,
-    alternate_development_deck: bool | str = False,
+    alternate_development_deck: bool = False,
 ) -> int:
-    """``alternate_development_deck``: True or "escape" for the escape deck, "gabriella" for
-    Gabriella's challenge deck. Development/test databases only."""
+    """Seed the STANDARD deck: the private release set, the public development set, or
+    (disposable _test databases only) the escape-themed alternate."""
     if release_file and alternate_development_deck:
         raise ValueError("A development deck cannot be used for a release database.")
     inserted = 0
     challenges = (
         load_release_challenges(release_file)
         if release_file
-        else load_challenges(
-            DEVELOPMENT_DECKS[
-                "escape"
-                if alternate_development_deck is True
-                else alternate_development_deck
-            ]
-            if alternate_development_deck
-            else SEED_FILE
-        )
+        else load_challenges(ESCAPE_DECK if alternate_development_deck else SEED_FILE)
     )
     with database.connect() as connection:
         for challenge in challenges:
@@ -147,8 +165,52 @@ def seed_challenges(
     return inserted
 
 
-def public_challenges(database: Database) -> list[dict]:
+def seed_deck(database: Database, deck: str) -> int:
+    """Add an optional deck (for example DATA_LAB) next to STANDARD. Repeatable: rows
+    that already exist must match the seed file exactly, and nothing is overwritten."""
+    if deck not in DECK_FILES:
+        raise ValueError("Unknown challenge deck.")
+    challenges = load_challenges(DECK_FILES[deck])
+    inserted = 0
+    with database.connect() as connection:
+        connection.execute(
+            "INSERT INTO challenge_decks (id) VALUES (%s) ON CONFLICT DO NOTHING",
+            (deck,),
+        )
+        for challenge in challenges:
+            expected = {**challenge, "deck": deck}
+            row = connection.execute(
+                """INSERT INTO challenges (id, kind, round, prompt, answer_key, deck)
+                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id""",
+                (
+                    challenge["id"],
+                    challenge["kind"],
+                    challenge["round"],
+                    challenge["prompt"],
+                    Jsonb(challenge["answer_key"]),
+                    deck,
+                ),
+            ).fetchone()
+            if row:
+                inserted += 1
+            elif (
+                connection.execute(
+                    """SELECT id, kind, round, prompt, answer_key, deck FROM challenges
+                       WHERE id = %s""",
+                    (challenge["id"],),
+                ).fetchone()
+                != expected
+            ):
+                raise RuntimeError(
+                    "Existing challenges differ from the immutable seed. Add a migration instead."
+                )
+    return inserted
+
+
+def public_challenges(database: Database, deck: str = STANDARD) -> list[dict]:
     with database.connect() as connection:
         return connection.execute(
-            "SELECT id, kind, round, prompt FROM challenges ORDER BY round, kind"
+            """SELECT id, kind, round, prompt FROM challenges WHERE deck = %s
+               ORDER BY round, kind""",
+            (deck,),
         ).fetchall()

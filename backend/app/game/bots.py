@@ -163,7 +163,7 @@ def _attempt(
     due: datetime,
 ) -> tuple[datetime | None, bool]:
     sid = room.session_id
-    challenges = tx.round_challenges(room.round)
+    challenges = tx.round_challenges(room.round, room.challenge_deck)
     attempted = tx.attempt_counts(sid, bot.player_id)
     if any(attempted.get(challenge.challenge_id, 0) for challenge in challenges):
         return None, False

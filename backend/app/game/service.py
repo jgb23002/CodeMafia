@@ -233,7 +233,10 @@ class GameService:
     @staticmethod
     def _closes_early(tx: PostgresGameTransaction, room: Room) -> bool:
         if room.phase == Phase.CHALLENGE:
-            round_ids = {c.challenge_id for c in tx.round_challenges(room.round)}
+            round_ids = {
+                c.challenge_id
+                for c in tx.round_challenges(room.round, room.challenge_deck)
+            }
             return bool(round_ids) and round_ids <= tx.completed_challenges(
                 room.session_id
             )

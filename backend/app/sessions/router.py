@@ -12,6 +12,8 @@ from starlette.exceptions import HTTPException
 from backend.app.errors import error_response
 
 from .schemas import (
+    ChallengeDecks,
+    CreateRoomInput,
     Lobby,
     PlayerInput,
     PrivateState,
@@ -83,13 +85,15 @@ def create_session_router(
 
     @router.post("", status_code=201, response_model=Registration)
     def create_room(
-        body: PlayerInput,
+        body: CreateRoomInput,
         request: Request,
         service: Annotated[SessionService, Depends(service_dependency)],
     ):
         if admission_limit is not None:
             admission_limit(request)
-        return service.create(body.display_name, body.avatar_id)
+        return service.create(
+            body.display_name, body.avatar_id, challenge_deck=body.challenge_deck
+        )
 
     @router.post("/{code}/join", status_code=201, response_model=Registration)
     def join_room(
@@ -129,5 +133,23 @@ def create_session_router(
         response.headers["Vary"] = "Authorization"
         response.headers["Pragma"] = "no-cache"
         return service.private_state(code, authorization)
+
+    return router
+
+
+def create_deck_router(
+    service_dependency: Callable[..., SessionService],
+) -> APIRouter:
+    """Read-only catalogue of challenge decks a host can choose. Not a session route:
+    browsing the home page or the offline tutorial never touches /api/sessions."""
+    router = APIRouter(
+        prefix="/api", tags=["challenge decks"], route_class=SessionRoute
+    )
+
+    @router.get("/challenge-decks", response_model=ChallengeDecks)
+    def challenge_decks(
+        service: Annotated[SessionService, Depends(service_dependency)],
+    ):
+        return service.challenge_decks()
 
     return router

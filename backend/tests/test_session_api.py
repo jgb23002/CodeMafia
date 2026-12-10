@@ -203,7 +203,13 @@ def test_lobby_allows_all_members_and_only_public_fields(client, full_room):
             "players",
             "player_count",
             "capacity",
+            "challenge_deck",
+            "challenge_deck_name",
         }
+        assert (body["challenge_deck"], body["challenge_deck_name"]) == (
+            "STANDARD",
+            "Classic",
+        )
         assert (
             body["host_player_id"] == host.player_id
             and body["player_count"] == body["capacity"] == 4

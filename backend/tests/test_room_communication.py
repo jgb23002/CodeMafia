@@ -140,6 +140,7 @@ def test_waiting_messages_and_reports_survive_a_seat_leaving(
             ]
             * 2
         )
+    assert migrate(pg_database, down=True) == [12]
     # The old schema cannot represent messages or reports about a departed seat.
     with pytest.raises(psycopg.errors.RaiseException, match="cannot retain"):
         migrate(pg_database, down=True)

@@ -39,6 +39,8 @@ class Room:
     phase: Phase = Phase.WAITING
     round: int = 0
     mode: Literal["PRIVATE", "PUBLIC"] = "PRIVATE"
+    # Challenge deck this room plays (see backend/app/decks.py); fixed at creation.
+    challenge_deck: str = "STANDARD"
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,10 @@ class SessionTransaction(Protocol):
         Raise RoomCodeCollision or IdentityCollision only for their corresponding
         uniqueness constraints. Any other storage failure is RepositoryError.
         """
+        ...
+
+    def challenge_decks(self) -> set[str]:
+        """IDs of the challenge decks seeded in storage and therefore playable."""
         ...
 
     def get_room(

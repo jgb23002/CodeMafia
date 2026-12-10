@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from typing import Literal
 from uuid import uuid4
 
+from backend.app.decks import DECK_DETAILS, STANDARD, deck_name
+
 from .repository import (
     DEFAULT_AVATAR,
     AvatarId,
@@ -23,6 +25,9 @@ from .repository import (
     StateConflict,
 )
 from .schemas import (
+    ChallengeDeck,
+    ChallengeDecks,
+    CreateRoomInput,
     Lobby,
     LobbyPlayer,
     PlayerInput,
@@ -150,19 +155,49 @@ class SessionService:
             player_count=count,
         )
 
+    def challenge_decks(self) -> ChallengeDecks:
+        with self._transaction() as tx:
+            seeded = tx.challenge_decks()
+        return ChallengeDecks(
+            decks=[
+                ChallengeDeck(id=deck, name=name, description=description)
+                for deck, (name, description) in DECK_DETAILS.items()
+                if deck in seeded
+            ]
+        )
+
     def create(
-        self, display_name: str, avatar_id: AvatarId = DEFAULT_AVATAR
+        self,
+        display_name: str,
+        avatar_id: AvatarId = DEFAULT_AVATAR,
+        *,
+        challenge_deck: str = STANDARD,
     ) -> Registration:
-        profile = PlayerInput(display_name=display_name, avatar_id=avatar_id)
+        profile = CreateRoomInput(
+            display_name=display_name,
+            avatar_id=avatar_id,
+            challenge_deck=challenge_deck,
+        )
         failure_code = "ROOM_CREATION_FAILED"
         for _ in range(MAX_REGISTRATION_ATTEMPTS):
             session_id = str(uuid4())
             host, token = new_player(
                 session_id, profile.display_name, profile.avatar_id
             )
-            room = Room(session_id, new_room_code(), host.player_id)
+            room = Room(
+                session_id,
+                new_room_code(),
+                host.player_id,
+                challenge_deck=profile.challenge_deck,
+            )
             try:
                 with self._transaction() as tx:
+                    if profile.challenge_deck not in tx.challenge_decks():
+                        raise SessionError(
+                            409,
+                            "DECK_UNAVAILABLE",
+                            "That challenge deck is not available. Choose another deck.",
+                        )
                     tx.create_room(room, host)
                     response = self._registration(room, host, token, 1)
                 return response  # Only after the adapter successfully commits.
@@ -248,6 +283,8 @@ class SessionService:
                 ],
                 player_count=len(players),
                 capacity=CAPACITY,
+                challenge_deck=room.challenge_deck,
+                challenge_deck_name=deck_name(room.challenge_deck),
             )
         return response
 

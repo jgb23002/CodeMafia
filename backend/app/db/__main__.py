@@ -15,9 +15,11 @@ from backend.app.db.production import (
     upgrade_to_009,
     upgrade_to_010,
     upgrade_to_011,
+    upgrade_to_012,
     verify_neon_target,
 )
-from backend.app.db.seeds import seed_challenges
+from backend.app.db.seeds import seed_challenges, seed_deck
+from backend.app.decks import DECK_FILES
 
 
 def main() -> int:
@@ -31,11 +33,15 @@ def main() -> int:
         "upgrade-production-009": upgrade_to_009,
         "upgrade-production-010": upgrade_to_010,
         "upgrade-production-011": upgrade_to_011,
+        "upgrade-production-012": upgrade_to_012,
     }
     for command in upgrades:
         commands.add_parser(command).add_argument("--neon-host", required=True)
     seed = commands.add_parser("seed")
-    seed.add_argument("--development-deck", choices=["escape", "gabriella"])
+    seed.add_argument("--development-deck", choices=["escape"])
+    commands.add_parser(
+        "seed-deck", help="Add an optional challenge deck next to the standard one."
+    ).add_argument("deck", choices=sorted(DECK_FILES))
     commands.add_parser("check")
     cleanup = commands.add_parser("cleanup")
     cleanup.add_argument("--older-than-days", type=int, required=True)
@@ -64,9 +70,12 @@ def main() -> int:
             count = seed_challenges(
                 database,
                 release_file=settings.release_challenges_file,
-                alternate_development_deck=args.development_deck or False,
+                alternate_development_deck=args.development_deck == "escape",
             )
             print(json.dumps({"inserted": count}))
+        elif args.command == "seed-deck":
+            count = seed_deck(database, args.deck)
+            print(json.dumps({"deck": args.deck, "inserted": count}))
         elif args.command == "check":
             database.check()
             print(
