@@ -50,7 +50,7 @@ offline practice, synchronized timers, mobile controls, private investigation
 after refresh and clue recovery. The [backend cases](../backend/tests/test_role_abilities.py)
 cover authorization, exact timer arithmetic, concurrent use and bots. See
 [QA instructions](QA_CHECKLIST.md#role-abilities-and-room-communication) and
-[verification evidence](MVP_VERIFICATION.md#post-mvp-verification).
+[verification evidence](MVP_VERIFICATION.md#requirements-and-verification).
 
 Migration 010 added the role-ability ledger and the time-sabotage amount.
 [Hosted database upgrades](DEPLOYMENT.md#upgrade-the-existing-render-services)

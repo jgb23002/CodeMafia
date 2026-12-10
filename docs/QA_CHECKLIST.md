@@ -1,9 +1,10 @@
-# QA checklist
+# QA checklist: how to reproduce the tests
 
-Use this guide to reproduce backend, frontend, browser and hosted checks.
-Gabriella Luciani’s Week 14 challenge QA (CM-14-GA-2) is recorded with the
+This guide explains how to run the automated suites and the manual and hosted checks.
+Results are recorded in the [MVP verification](MVP_VERIFICATION.md). Gabriella Luciani's
+Week 14 challenge QA (CM-14-GA-2) is preserved in the
 [Windows results](#historical-windows-browser-results) and [issue log](#issue-log).
-See [MVP verification](MVP_VERIFICATION.md) for release results.
+A manual check counts as passed only once its result is recorded with a date and commit.
 
 ## Backend and frontend tests
 
@@ -40,6 +41,7 @@ export CODEMAFIA_DATABASE_URL=postgresql://127.0.0.1:5432/codemafia_test
 export CODEMAFIA_CHALLENGE_TRY_RULE=PER_PLAYER
 .venv/bin/python -m backend.app.db migrate up
 .venv/bin/python -m backend.app.db seed
+.venv/bin/python -m backend.app.db seed-deck DATA_LAB
 cd frontend
 export CODEMAFIA_PYTHON="$(cd .. && pwd)/.venv/bin/python"
 npx playwright install chromium
@@ -66,18 +68,17 @@ checks that bots stay out of voice, and reopens the scored results from history.
 ### Historical Windows browser results
 
 Gabriella reported these Windows 11 results on `931bc03` on December 1, 2026,
-using the real backend and PostgreSQL 16. The table also retains the unfilled
-browser and viewport checks from that run. Run the PowerShell commands from `frontend/`.
+using the real backend and PostgreSQL 16. Rows marked *Not run* were not part of that run. Run the PowerShell commands from `frontend/`.
 [Setup correction](https://github.com/jgb23002/CodeMafia/commit/926b19bbcaaba2f684b45b9a7bab87c1a328b3fc) · [Browser results](https://github.com/jgb23002/CodeMafia/commit/b99332fa76a5092d1db2a9b4e710b25d3fa42585)
 
 | Browser | Command | Result |
 |---|---|---|
 | Chromium (CI default) | `npm run test:e2e` | [x] 3/3 passed (1.3 min) |
 | Microsoft Edge | `$env:PW_CHANNEL="msedge"; npm run test:e2e` | [x] 3/3 passed (1.3 min) |
-| Google Chrome | `$env:PW_CHANNEL="chrome"; npm run test:e2e` | [ ] |
+| Google Chrome | `$env:PW_CHANNEL="chrome"; npm run test:e2e` | Not run |
 | Firefox | `npx playwright install firefox; $env:PW_BROWSER="firefox"; npm run test:e2e` | [x] 3/3 passed (1.5 min) |
-| WebKit (Safari's engine) | `npx playwright install webkit; $env:PW_BROWSER="webkit"; npm run test:e2e` | [ ] |
-| Phone width (Chromium, 360 px) | `$env:PW_VIEWPORT="360x740"; npm run test:e2e` | [ ] |
+| WebKit (Safari's engine) | `npx playwright install webkit; $env:PW_BROWSER="webkit"; npm run test:e2e` | Not run |
+| Phone width (Chromium, 360 px) | `$env:PW_VIEWPORT="360x740"; npm run test:e2e` | Not run |
 
 Clear a setting before the next row: `Remove-Item Env:PW_CHANNEL` (or `PW_BROWSER`, `PW_VIEWPORT`).
 
@@ -88,23 +89,23 @@ private room in one and join from the other three. For a shorter local run, set
 `CODEMAFIA_PHASE_SECONDS=8,60,20,20,6` before starting the API. The values are
 seconds for Sabotage, Challenge, Discussion, Voting and Results, in that order.
 
-| # | Check | Expected | Chrome | Edge | Firefox | Phone 360 px |
-|---|---|---|---|---|---|---|
-| 1 | Challenge phase opens | All four show "Challenges" at the same moment; rules line visible | [ ] | [ ] | [ ] | [ ] |
-| 2 | Cards are readable | Coding prompt in a code box; escape prompt readable; no text cut off | [ ] | [ ] | [ ] | [ ] |
-| 3 | Wrong answer (`13` on CM01) | "Not quite — 15 seconds lost." for you; "−15 s" notice in **every** window; timer drops ~15 s everywhere | [ ] | [ ] | [ ] | [ ] |
-| 4 | Answer rule | `hello` solves CM02; `12.0` solves CM01 | [ ] | [ ] | [ ] | [ ] |
-| 5 | Shared progress | "x/10 solved · 8 to escape" matches in every window | [ ] | [ ] | [ ] | [ ] |
-| 6 | Reload mid-round (F5 during Challenges) | Same phase, same solved count, same tries left, timer not reset | [ ] | [ ] | [ ] | [ ] |
-| 7 | Tries run out | After 3 wrong answers, the card locks and says no tries left; a teammate can still answer | [ ] | [ ] | [ ] | [ ] |
-| 8 | Timer reaches 0 | "Time's up", inputs disabled, the game moves to Discussion | [ ] | [ ] | [ ] | [ ] |
-| 9 | Early close | Solving both moves everyone to Discussion before the timer ends | [ ] | [ ] | [ ] | [ ] |
-| 10 | Sabotage: hide clue | Escape prompt hidden ~30 s with a banner, then shown | [ ] | [ ] | [ ] | [ ] |
-| 11 | Sabotage reduces time | The timer is shorter in that round only. With a 60 s base, 30 s are removed. | [ ] | [ ] | [ ] | [ ] |
-| 12 | Layout at 360 px | No sideways scrolling; buttons reachable; timer visible | — | — | — | [ ] |
-| 13 | Answer privacy (DevTools → Network → `challenges`, `answers`) | No `accepted` or `answer_key` fields. An open card has no revealed answer or explanation. | [ ] | [ ] | [ ] | — |
+| # | Check | Expected |
+|---|---|---|
+| 1 | Challenge phase opens | All four show "Challenges" at the same moment; rules line visible |
+| 2 | Cards are readable | Coding prompt in a code box; escape prompt readable; no text cut off |
+| 3 | Wrong answer (`13` on CM01) | "Not quite — 15 seconds lost." for you; "−15 s" notice in **every** window; timer drops ~15 s everywhere |
+| 4 | Answer rule | `hello` solves CM02; `12.0` solves CM01 |
+| 5 | Shared progress | "x/10 solved · 8 to escape" matches in every window |
+| 6 | Reload mid-round (F5 during Challenges) | Same phase, same solved count, same tries left, timer not reset |
+| 7 | Tries run out | After 3 wrong answers, the card locks and says no tries left; a teammate can still answer |
+| 8 | Timer reaches 0 | "Time's up", inputs disabled, the game moves to Discussion |
+| 9 | Early close | Solving both moves everyone to Discussion before the timer ends |
+| 10 | Sabotage: hide clue | Escape prompt hidden ~30 s with a banner, then shown |
+| 11 | Sabotage reduces time | The timer is shorter in that round only. With a 60 s base, 30 s are removed. |
+| 12 | Layout at 360 px | No sideways scrolling; buttons reachable; timer visible |
+| 13 | Answer privacy (DevTools → Network → `challenges`, `answers`) | No `accepted` or `answer_key` fields. An open card has no revealed answer or explanation. |
 
-Phone width: DevTools → device toolbar (Ctrl+Shift+M) → width 360.
+Run each check in Chrome, Edge, Firefox and at 360 px phone width. Phone width: DevTools → device toolbar (Ctrl+Shift+M) → width 360.
 
 ### Optional challenge formats and shared tries
 
@@ -128,10 +129,10 @@ standard browser suites. [Answer API](../API.md#challenge-formats-and-the-propos
 
 ## C. Restart test (persistence)
 
-| # | Check | Expected | Result |
-|---|---|---|---|
-| 1 | During Challenges, stop the backend (Ctrl+C) and start it again | Windows show "Connection lost…" while it's down, then recover | [ ] |
-| 2 | After restart | Solved count and tries persist. The server retains the deadline and catches up if it elapsed during restart. | [ ] |
+| # | Check | Expected |
+|---|---|---|
+| 1 | During Challenges, stop the backend (Ctrl+C) and start it again | Windows show "Connection lost…" while it's down, then recover |
+| 2 | After restart | Solved count and tries persist. The server retains the deadline and catches up if it elapsed during restart. |
 
 ### Complete matches and saved results
 
@@ -148,12 +149,6 @@ in Rounds 1–2 record suspicion and keep all four players active.
 Confirm the reason, four revealed roles, 100 points per winning player and 10
 points per first solve across clients. Restart the backend and reopen each result
 from Match History with a saved seat. A seat from another room should be denied.
-
-## D. Release blockers
-
-A **release blocker** is anything that stops a player from finishing the challenge phase,
-shows an answer key, or puts browsers out of sync. Blockers must be fixed and re-checked
-before the demo. Everything else is logged and can wait.
 
 ## Windows setup
 
@@ -179,7 +174,7 @@ If PowerShell blocks the npm script shim, use `npm.cmd` and `npx.cmd`.
 
 ## Issue log
 
-Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desyncs browsers),
+Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desyncs browsers; fix and re-check before release),
 **Major** (wrong behavior with a workaround), **Minor** (cosmetic).
 
 | # | Date | Browser / width | Checklist item | What happened | Severity | Cause | Fix (commit/PR) | Re-checked |
@@ -188,8 +183,8 @@ Severity: **Blocker** (stops the challenge phase, leaks an answer key, or desync
 | 5 | 2026-12-01 | Chromium, 360 px | B12 | The new "−15 s" notice made the page 7 px wider than a phone screen for about a second | Minor | Its pulse animation scaled the notice up | Fade-only animation (`penalty-flash` in `components.css`); re-measured: 0 px overflow during and after | [x] Chromium (harness) |
 | 4 | 2026-12-01 | All browsers | B2, B12 | PR #24's `components.css` has an unclosed `.rejoin__buttons {` (line 631, commit 831dd4c), so every rule after it (button hover feedback, `.button--xl`, the challenge notice styles) is ignored or nested by the browser | Major | Missing `}` | Added the `}`; brace balance back to 0; notice computed style now red with a tinted background. Recorded against Priyanshi’s PR | [x] Chromium (harness) |
 | 3 | 2026-12-01 | All (build check) | B13 / A | **Confirmed:** the December 1 build under test contained all ten development answers (the browser mock is bundled even with the mock flag off or unset), so anyone can read them in DevTools | Blocker | `api/index.ts` read the flag through a variable, and an unset flag was never a constant, so the build couldn't drop the mock | Read `import.meta.env.VITE_USE_MOCK_API` directly, and default the flag to `'false'` in `vite.config.ts`. esbuild stand-in: answers present before, absent after (flag false and unset), present with the mock on (control). `scripts/check-no-answers.mjs` repeats this on the real Vite build after every `npm run build` | [x] esbuild stand-in · [x] Vite (CI, Dec 1: "OK, no answers") |
-| 2 | 2026-12-01 | All (team feedback) | B4 | `hello` was rejected for `HELLO`, and `12.0` for `12` (case-sensitive exact match) | Major | Original candidate rule compared text exactly | `backend/app/challenges/matching.py` + mock `canonicalAnswer`; tests in `test_answer_matching.py` | [ ] after CI |
-| 1 | 2026-12-01 | All (code review) | B3 | Only the player who answered wrong was told about the 15 s penalty; teammates just saw the timer jump | Minor | Penalty text lived on the answering card only | Team-wide "−15 s" notice when the shared deadline drops (`ChallengePage.tsx`) | [ ] after CI |
+| 2 | 2026-12-01 | All (team feedback) | B4 | `hello` was rejected for `HELLO`, and `12.0` for `12` (case-sensitive exact match) | Major | Original candidate rule compared text exactly | `backend/app/challenges/matching.py` + mock `canonicalAnswer`; tests in `test_answer_matching.py` | [x] `test_answer_matching.py` passes in the current release |
+| 1 | 2026-12-01 | All (code review) | B3 | Only the player who answered wrong was told about the 15 s penalty; teammates just saw the timer jump | Minor | Penalty text lived on the answering card only | Team-wide "−15 s" notice when the shared deadline drops (`ChallengePage.tsx`) | [x] `challenges.spec.ts` checks the notice in every browser |
 
 
 ## Role abilities and room communication
@@ -207,10 +202,25 @@ waveform into the microphone interface and checks inbound WebRTC audio statistic
 Set `PW_NATIVE_MIC=true` alongside `PW_REAL_MEDIA=true` to use Chromium's built-in
 synthetic capture device where the local browser supports it.
 
-## Public matchmaking and voice
+## Hosted checks
 
-For hosted verification, use four separate browsers on at least two networks
-with physical microphones and headphones. Test public voice when it is enabled
+Run these against the deployed site after each production release and record the
+date, commit and results in the release pull request.
+
+**Recorded on December 9, 2026 (commit `0c607ec`).** These are automated checks against
+the hosted site. They are separate from the 797 local automated tests.
+
+| Hosted check | Result |
+|---|---|
+| Classic private room, four scripted seats | 45/45 passed. Deck shown in the lobby, non-host start rejected, four private roles, no roles in the roster, wrong-answer penalty, Mafia-only sabotage, seat resume and duplicate-join rejection, Mafia voted out in round 3, scores and saved results for every seat, results denied without a seat |
+| Data Lab private room, four scripted seats | 57/57 passed. DL challenges only, no answer keys in any board, malformed number rejected without using a try, wrong-answer penalty, correct answers, escape at 8 solves in round 4, results and scores |
+| Solo public match with bots | 9/9 passed. Classic deck with three labelled bots, five rounds, no answer keys, escape in round 5, saved results with bots labelled |
+| Home page in Chromium at 360, 390, 768, 1280 and 1920 px | 11/11 passed. Deck picker shows Classic (default) and Data Lab; no horizontal overflow; `/history` deep link renders |
+
+The steps below were not performed: physical microphones, voice across separate
+networks, physical phone keyboards and an API restart during a hosted match.
+Use four separate browsers on at least two networks, with physical microphones and
+headphones, and at least one physical phone. Test public voice when it is enabled
 with the [required relay configuration](DEPLOYMENT.md#online-matchmaking-and-voice).
 [Hosted frontend](https://codemafia-web.onrender.com) · [API readiness](https://codemafia-api.onrender.com/health)
 
@@ -237,11 +247,16 @@ with the [required relay configuration](DEPLOYMENT.md#online-matchmaking-and-voi
 6. Start a solo public search. Check timed bot arrivals, confirm readiness, and
    finish the game. Verify that bots are labeled in saved results. Repeat with
    four humans joining together and confirm all seats belong to humans.
-7. Continue chatting on the final results screen while an active seat remains in
+7. Create a private room with the **Data Lab** deck and confirm every guest sees
+   "Challenge deck: Data Lab" and number and multiple-choice cards. Confirm a public
+   match still uses Classic challenges.
+8. Restart the API from Render during a match and confirm clients reconnect and the
+   match resumes. In DevTools, confirm no response contains another player's role, an
+   answer key or a token.
+9. Continue chatting on the final results screen while an active seat remains in
    the room. Select **Play again** and verify the microphone stops. Verify results
    and same-browser history still open. Confirm that a team-approved
    test report, if submitted, appears for the operator.
 
-Synthetic and loopback media cover browser signaling and audio flow. Physical
-microphones, native phone keyboards and relay connectivity across hosted networks
-require the manual checks above.
+Synthetic media in the automated suite covers signaling and audio flow. Physical
+microphones, phone keyboards and relay connectivity across networks need the checks above.

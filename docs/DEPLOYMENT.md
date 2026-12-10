@@ -5,6 +5,22 @@ API backed by Neon PostgreSQL. [Frontend](https://codemafia-web.onrender.com) ·
 [API readiness](https://codemafia-api.onrender.com/health) ·
 [Local setup](../README.md#run-locally)
 
+## Current production status
+
+Checked on December 9, 2026, after PR #43, without changing production settings or data:
+
+| Check | Result |
+|---|---|
+| API readiness (`/health`) | HTTP 200, `database: "ok"`, `schema_version: 12` |
+| `/api/challenge-decks` | Lists Classic and Data Lab |
+| Frontend | HTTP 200 over HTTPS; HTTP redirects to HTTPS (301). The live bundle hashes (`index-YM3SOSK1.js`, `index-BnOQJGnG.css`) are identical to a local production build of `0c607ec`. |
+| API build | Serves the PR #43 deck endpoint at schema 12. No backend change follows `0c607ec` on `main`. The exact Render commit is shown under the service's **Events** tab. |
+| Challenge records | Production startup succeeds only when the Classic puzzles match the private release file and the Data Lab rows match the reviewed file, so both decks are intact. |
+| Hosted matches | Scripted API clients played three isolated matches with players named `QA Test`: Classic private (Mafia voted out in round 3, 45 checks), Data Lab private (escape at 8 solves in round 4, 57 checks) and a solo public match with three labelled bots (escape in round 5, 9 checks). All passed. A browser check of the deck picker and page width at 360–1920 px passed 11 of 11. See the [hosted checks](QA_CHECKLIST.md#hosted-checks). |
+
+The guarded upgrade output was not kept. Its checks of existing matches, scores and
+history are therefore not recorded; the puzzle checks above are verified on every startup.
+
 ## Backend setup
 
 Use this procedure when provisioning a new database. For an existing database
@@ -56,7 +72,7 @@ out of Git, frontend builds and demo material.
 3. Publish `frontend/dist` only. Configure the site to return `index.html` on
    room and history routes to support direct navigation and refresh.
 4. Verify the final HTTPS URL, CORS and room and history deep links. Follow the
-   [hosted multiplayer checks](QA_CHECKLIST.md#public-matchmaking-and-voice).
+   [hosted multiplayer checks](QA_CHECKLIST.md#hosted-checks).
 
 ## Upgrade the existing Render services
 
@@ -109,7 +125,7 @@ notes in [Add the Data Lab deck](#add-the-data-lab-deck-schema-012).
    `https://codemafia-api.onrender.com/health` for HTTP 200 and
    `{"status":"ok","database":"ok","schema_version":11}`. Then deploy the
    same commit to `codemafia-web` and test `https://codemafia-web.onrender.com`.
-   Reopen existing history, then run the [hosted multiplayer checks](QA_CHECKLIST.md#public-matchmaking-and-voice)
+   Reopen existing history, then run the [hosted multiplayer checks](QA_CHECKLIST.md#hosted-checks)
    and [role-ability checks](QA_CHECKLIST.md#role-abilities-and-room-communication).
    [Render deploy controls](https://render.com/docs/deploys)
 4. If the API fails after the migration, check startup logs for database connectivity,
@@ -201,14 +217,14 @@ startup accepts it only when its rows match the reviewed file exactly.
 4. Keep `CODEMAFIA_VOICE_PUBLIC_RELAY_ONLY=true` for public play. Direct peer
    connections can expose network addresses. Relay-only requires TURN and sends
    all audio through the relay. Check the selected route in browser WebRTC stats
-   during the [four-device voice smoke test](QA_CHECKLIST.md#public-matchmaking-and-voice).
+   during the [four-device voice smoke test](QA_CHECKLIST.md#hosted-checks).
    For a coordinated private relay check, temporarily set
    `CODEMAFIA_VOICE_RELAY_ONLY=true`. Once two-way relay audio passes across
    separate networks, restore it to `false`, set `CODEMAFIA_VOICE_PUBLIC_ENABLED=true`
    and repeat the public smoke test. Production rejects direct public voice.
 5. The browser derives the secure signaling URL from the existing HTTPS
    `VITE_API_URL`. Voice changes require only backend settings. Confirm `/health`
-   returns HTTP 200 and schema 11 after redeploying the API.
+   returns HTTP 200 and the expected schema version after redeploying the API.
 
 ### Reviewing room reports
 
@@ -226,10 +242,16 @@ ORDER BY created_at DESC;
 
 ## Public release checklist
 
-- [ ] Verify TLS, readiness, and monitoring. Check production logs for credentials and answer keys.
-- [ ] Review ingress request limits, database access, backup and restore, and retention before public exposure.
-- [ ] Confirm public waiting-seat expiry and review retention for active and completed rooms.
-- [ ] Record hosted browser, reconnect, privacy and restart results using the [QA checklist](QA_CHECKLIST.md).
+| Item | Status | Evidence or next step |
+|---|---|---|
+| TLS and readiness | Done | The frontend and API are served over HTTPS, and HTTP redirects to HTTPS. `/health` checks the database and schema ([status](#current-production-status)). |
+| Monitoring | Open | No uptime alert is recorded. Optionally add a Render health-check notification or an external uptime monitor. |
+| Production log review | Open | No recorded check. Search the Render API logs for credentials, tokens and answer text after a hosted match. |
+| Ingress limits | Partly done | Request bodies (16 KB by default) and voice-signaling frames are size-limited. Public matchmaking and chat are rate-limited. A general per-client request limit is not configured; decide whether public play needs one. |
+| Database access, backup and restore | Open | Confirm the Neon restore window and that a pre-upgrade backup branch exists, and record both. Access uses one dedicated connection string in Render's secret store. |
+| Public waiting-seat expiry | Done | Waiting seats expire 35 seconds after their last heartbeat. Covered by `test_presence_expiry_and_waiting_leave`. |
+| Room retention | Open decision | The [cleanup command](../DATABASE.md#completed-session-retention) previews and removes completed rooms older than a chosen age (tested). No schedule or retention period has been chosen. |
+| Hosted browser, reconnect, privacy and restart results | Partly done | Scripted hosted matches covered roles, rounds, answers, scoring, saved results, reconnect and privacy ([results](QA_CHECKLIST.md#hosted-checks)). An API restart during a match and physical devices are not tested. |
 
 For rollback, restore a reviewed application release with a compatible schema.
 Review a database restore plan before undoing a production migration. The
