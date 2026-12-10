@@ -5,8 +5,9 @@
 All endpoints below are **IMPLEMENTED** in `backend.app.main:create_app`, backed by
 PostgreSQL: sessions (create/join/lobby/start), caller-private `/state`, the
 synchronized `/game` snapshot, challenges/answers, votes, sabotage, results,
-public matchmaking, room chat, role abilities and voice signaling and reports.
-`GET /health` returns `{"status":"ok","database":"ok","schema_version":11}` after an
+public matchmaking, room chat, role abilities, voice signaling and reports, and the
+challenge deck list. `GET /health` returns
+`{"status":"ok","database":"ok","schema_version":12}` after an
 actual SQL query, or a safe 503 error when the database/schema is unavailable.
 See the [implemented rules](SPECIFICATION.md) and [team sign-off record](docs/DECISIONS.md).
 
@@ -82,8 +83,11 @@ HTTP_ERROR; the shared application also uses safe envelopes for 404/405/500.
 `POST /api/sessions` — public. Body:
 
 ```json
-{"display_name":"Jiya","avatar_id":"pulse"}
+{"display_name":"Jiya","avatar_id":"pulse","challenge_deck":"DATA_LAB"}
 ```
+
+`challenge_deck` is optional: omitted means `STANDARD` (the Classic deck). The deck is
+fixed for the room's whole match. Public matches always use `STANDARD`.
 
 201 response (`Registration`):
 
@@ -103,7 +107,22 @@ Token above is an illustrative placeholder, never a usable credential. Fields:
 IDs/code/token strings; `is_host` boolean; `phase` literal WAITING;
 `player_count` integer 1. Room+host persist in one transaction. The production
 unique index arbitrates code conflicts; the service retries bounded candidates.
-Errors: 422 INVALID_REQUEST; 500 ROOM_CREATION_FAILED/PERSISTENCE_ERROR/INTERNAL_ERROR.
+Errors: 422 INVALID_REQUEST (including an unknown deck ID); 409 DECK_UNAVAILABLE (a
+known deck that is not seeded on this server); 500
+ROOM_CREATION_FAILED/PERSISTENCE_ERROR/INTERNAL_ERROR.
+
+### Challenge decks
+
+`GET /api/challenge-decks` — public, no credentials. Lists the decks a host can choose,
+in display order. A deck appears only once it is seeded (see [DATABASE.md](DATABASE.md)).
+It lives outside `/api/sessions`, so loading the home page never touches session routes.
+
+```json
+{"decks":[
+  {"id":"STANDARD","name":"Classic","description":"The original CodeMafia challenges: short coding questions and escape clues."},
+  {"id":"DATA_LAB","name":"Data Lab","description":"Multiple-choice and number puzzles about data science, code and logic, by Gabriella."}
+]}
+```
 
 ## 2. Join room — IMPLEMENTED
 
@@ -148,11 +167,13 @@ room never creates a partial player. Duplicate display names alone are permitted
     {"player_id":"22222222-2222-4222-8222-222222222222","display_name":"Jiya","is_host":true,"is_active":true,"is_bot":false}
   ],
   "player_count":1,
-  "capacity":4
+  "capacity":4,
+  "challenge_deck":"STANDARD",
+  "challenge_deck_name":"Classic"
 }
 ```
 
-`players` includes the listed public fields. Counts are integers and capacity is
+`players` includes the listed public fields. Every member sees the room's deck. Counts are integers and capacity is
 literal 4. A consistent phase/member snapshot is required. Lobby
 works after start. Role revelation at GAME_OVER uses the results endpoint.
 Errors: 401, 403 NOT_ROOM_MEMBER, 404, 422, 500.
@@ -284,6 +305,10 @@ with a placeholder and sets `clue_hidden_until` (UTC ISO timestamp, otherwise nu
 The game snapshot and gameplay actions drive ordinary round transitions. The
 answer endpoint can end the match immediately on the eighth solve.
 
+Each room plays the ten challenges of its deck: one CODING and one ESCAPE challenge per
+round. The board and answers only ever use the room's deck; a challenge ID from another
+deck returns 404 `CHALLENGE_NOT_FOUND`.
+
 ### Challenge formats and the PROPOSED shared-tries rule (Gabriella, Dec 2026)
 
 **Formats (additive, no schema change).** A challenge's private `answer_key` may also hold
@@ -315,10 +340,11 @@ recorded as a wrong answer, as before.) The answer response adds `tries_left` an
   and a correct answer to an already-solved challenge during the active window
   returns 200 with `already_solved: true` and no additional penalty or completion.
 
-**Development deck.** `python -m backend.app.db seed --development-deck gabriella` (on a
-disposable `_test` database, like the escape deck) loads Gabriella's ten challenges under the
-same IDs, rounds and kinds as CM01–CM10 (`backend/data/challenges-gabriella.json`). Their
-answers are public, so they are never a release set.
+**Data Lab deck.** Gabriella's ten challenges (`backend/data/challenges-gabriella.json`,
+IDs DL01–DL10) use these formats. `python -m backend.app.db seed-deck DATA_LAB` adds them
+next to the standard deck, and hosts can then choose "Data Lab" for a private room. Their
+answers are in this public repository, so the deck is offered for private rooms only and
+is never the private release set.
 
 ## 7. Synchronized game state — IMPLEMENTED (round engine)
 

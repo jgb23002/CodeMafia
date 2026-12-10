@@ -81,6 +81,12 @@ deck and the proposed shared-tries setting. It uses the existing schema and defa
 to three tries per player per challenge.
 [PR #41](https://github.com/jgb23002/CodeMafia/pull/41) · [Verification](MVP_VERIFICATION.md#challenge-formats-follow-up)
 
+Jiya then integrated Gabriella's ten challenges into the game as the selectable Data Lab
+deck: migration 012 stores decks side by side, private-room hosts choose a deck, and her
+content and formats are unchanged apart from new IDs (DL01–DL10). The challenge content,
+answer formats and card design remain Gabriella's work.
+[Expanded challenge integration](../DATABASE.md#challenge-decks)
+
 ## Recorded reviews and CI
 
 The tracker's merge policy asked for one approval from a member other than the author,

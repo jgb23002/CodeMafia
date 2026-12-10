@@ -1,15 +1,16 @@
 # PostgreSQL database and challenge content
 
-CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 10.
+CodeMafia uses PostgreSQL 16 and psycopg 3. The current schema version is 12.
 
 ## Schema
 
 | Table | Purpose and key constraints |
 |---|---|
-| sessions | UUID PK, unique six-character room code, same-room host, valid phase/round/lifecycle, UTC timestamps |
+| sessions | UUID PK, unique six-character room code, same-room host, valid phase/round/lifecycle, UTC timestamps, challenge deck FK (migration 012, default `STANDARD`) |
 | players | UUID PK, session FK, display name, constrained avatar ID, globally unique private SHA-256 token digest, active flag, computer-controlled seat flag |
 | role_assignments | Session/player composite PK, same-room player FK, one of each role per session |
-| challenges | Stable CM01–CM10 IDs, coding/escape type, round 1–5, unique round/type, private JSON answer key |
+| challenge_decks | Migration 012: seeded deck IDs. `STANDARD` always exists; optional decks are added by `seed-deck` |
+| challenges | Stable IDs (CM01–CM10 standard, DL01–DL10 Data Lab), deck FK, coding/escape type, round 1–5, unique deck/round/type, private JSON answer key |
 | attempts | UUID PK, same-room author, challenge FK, private answer, correctness, timestamp |
 | challenge_completions | Unique session/challenge pair prevents double-counted progress; same-room solver |
 | votes | Unique session/round/voter, same-room voter and target, no self-votes; a null target is an abstention (migration 008) |
@@ -65,6 +66,10 @@ allows chat and reports to survive individual waiting-seat departures. System
 messages have no player ID. Reports remain private and follow room retention.
 Rollback to 010 stops if it would lose system messages, text reports, or
 records about a departed seat.
+Migration 012 adds challenge decks. Every existing challenge and room becomes part
+of the `STANDARD` deck, and nothing else changes. Rollback to 011 stops if any room
+played another deck. It removes unplayed optional-deck challenges, which `seed-deck`
+can add again.
 Use the [guarded upgrade](docs/DEPLOYMENT.md#upgrade-the-existing-render-services)
 for hosted databases.
 
@@ -77,13 +82,26 @@ rows on the second run; changed existing definitions require a reviewed migratio
 The frontend does not import the seed file and public OpenAPI does not expose it.
 Production uses a private challenge file of the same shape. Startup verifies that the database matches it. [Private seed setup](docs/DEPLOYMENT.md)
 
+### Challenge decks
+
+A room plays one deck of ten challenges, chosen by the host when creating a private
+room. Public matches and rooms without a choice play `STANDARD`, which is the
+development set locally and the private release set in production.
+
+`python -m backend.app.db seed-deck DATA_LAB` adds Gabriella's Data Lab deck
+(`backend/data/challenges-gabriella.json`, DL01–DL10) next to the standard deck, on
+any database. It uses the numeric and multiple-choice formats, which live inside
+`answer_key` (see [API.md](API.md#challenge-formats-and-the-proposed-shared-tries-rule-gabriella-dec-2026)).
+Seeding is repeatable and never overwrites a changed row. Until a deck is seeded,
+hosts cannot choose it. Its answers are in this public repository, so it is never
+part of the private release set. Production startup accepts it only when its rows
+match the reviewed file exactly.
+
 Against a fresh, migrated local database ending in `_test`, run
-`python -m backend.app.db seed --development-deck escape` for the escape-themed
-deck or `python -m backend.app.db seed --development-deck gabriella` for the deck
-with numeric and multiple-choice examples. Both decks reuse the standard IDs,
-rounds and kinds. The additional formats live inside `answer_key`, using the
-existing schema. Keep each deck in a separate database so saved history still
-refers to its original puzzles. Use the approved private file in production.
+`python -m backend.app.db seed --development-deck escape` to use the escape-themed
+alternate as the `STANDARD` deck. It reuses the standard IDs, so keep it in a separate
+database so saved history still refers to its original puzzles. Use the approved
+private file in production.
 [Optional-format QA](docs/QA_CHECKLIST.md#optional-challenge-formats-and-shared-tries)
 
 ## Transactions and persistence

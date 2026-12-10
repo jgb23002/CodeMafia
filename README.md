@@ -24,6 +24,7 @@ The [contribution and AI-use record](docs/CONTRIBUTIONS_AND_AI_USE.md) links eac
 ## Key features
 
 - **Matchmaking.** Public matchmaking with optional bot filling, and private rooms joined by code.
+- **Challenge decks.** Private-room hosts choose the Classic deck or Gabriella's Data Lab deck of multiple-choice and number puzzles with line-numbered code, hints and post-round explanations.
 - **Onboarding.** An interactive How to Play tutorial with offline practice for every role, player avatars, and remembered names and preferences.
 - **Gameplay.** Secret roles, five server-timed rounds, paired coding and escape challenges, Mafia sabotage, three support abilities, solve notifications, discussion skips, and voting or abstention.
 - **Communication.** Room-scoped text chat and optional WebRTC voice from the lobby to final results, with mute, block, and report controls.
@@ -35,7 +36,7 @@ The [contribution and AI-use record](docs/CONTRIBUTIONS_AND_AI_USE.md) links eac
 1. **Join.** Choose a name and avatar, then find a public match or create or join a private room.
 2. **Reveal.** Each player privately sees one role: Mafia, Detective, Hacker, or Civilian.
 3. **Play up to five rounds.** Each round runs **Sabotage → Challenge → Discussion → Voting → Round Results** (default 15 / 120 / 60 / 30 / 10 seconds).
-   - **Challenge.** One coding challenge and one escape puzzle per round. The default is three attempts per active player per challenge. A wrong answer removes 15 seconds from the shared clock. Solving both ends the phase early.
+   - **Challenge.** One coding challenge and one escape puzzle per round from the room's deck. The default is three attempts per active player per challenge. A wrong answer removes 15 seconds from the shared clock. Solving both ends the phase early.
    - **Discussion.** The group moves on when every active human chooses **Skip Discussion** or the timer ends.
    - **Voting.** Vote for another active player or choose **Skip Vote**. Rounds 1–2 record suspicion only. From Round 3, a strict majority of all active players eliminates someone; ties or too few votes eliminate nobody.
 4. **Win.** The escape team wins by solving **eight unique challenges** or eliminating the Mafia. The Mafia wins if at most one other player remains active or Round 5 ends without an escape-team win. Final results reveal every role.
@@ -109,8 +110,8 @@ CodeMafia/
 ├── .github/           # CI workflows and issue and PR templates
 ├── backend/
 │   ├── app/           # API, game engine, and database administration
-│   ├── data/          # Public development challenges
-│   ├── migrations/    # Versioned PostgreSQL schema (001–011)
+│   ├── data/          # Public development challenges and the Data Lab deck
+│   ├── migrations/    # Versioned PostgreSQL schema (001–012)
 │   └── tests/         # Unit and PostgreSQL integration tests
 ├── frontend/
 │   ├── src/           # React views, styles, API client, and unit tests
@@ -137,11 +138,12 @@ cp .env.example .env
 createdb -h 127.0.0.1 codemafia
 .venv/bin/python -m backend.app.db migrate up
 .venv/bin/python -m backend.app.db seed
+.venv/bin/python -m backend.app.db seed-deck DATA_LAB
 .venv/bin/python -m backend.app.db check
 .venv/bin/python -m uvicorn backend.app.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-`migrate up` applies all eleven migrations, and `seed` loads the ten public development challenges. [Local API health](http://127.0.0.1:8000/health) should return HTTP 200 with schema version **11**. The [database guide](DATABASE.md) covers rollback, reseeding, and the alternate development deck.
+`migrate up` applies all twelve migrations, `seed` loads the ten public development challenges, and `seed-deck DATA_LAB` adds the optional Data Lab deck that hosts can choose for private rooms. [Local API health](http://127.0.0.1:8000/health) should return HTTP 200 with schema version **12**. The [database guide](DATABASE.md) covers rollback, reseeding, challenge decks, and the alternate development deck.
 
 **Frontend**, in a second terminal from the repository root:
 
@@ -180,7 +182,7 @@ backend, frontend and integration checks on each pull request. [Release evidence
 
 ## Deployment
 
-Production runs on Render: a static site for the frontend and a web service for the API, backed by Neon PostgreSQL at schema version 11. The [deployment guide](docs/DEPLOYMENT.md) is the authoritative source for build settings, environment configuration, protected challenge content, the guarded schema upgrade procedure, and hosted smoke tests.
+Production runs on Render: a static site for the frontend and a web service for the API, backed by Neon PostgreSQL at schema version 11. This release adds schema 012 (challenge decks), which the [deployment guide](docs/DEPLOYMENT.md#add-the-data-lab-deck-schema-012) applies with a guarded upgrade. The [deployment guide](docs/DEPLOYMENT.md) is the authoritative source for build settings, environment configuration, protected challenge content, the guarded schema upgrade procedure, and hosted smoke tests.
 
 ## Peer evaluation
 
@@ -192,7 +194,7 @@ In response, the team added guided practice, avatars and saved preferences, clea
 
 - Each bearer credential identifies one room seat and is sent only in the `Authorization` header (or the first voice-signaling frame), never in a URL.
 - The server assigns roles, checks answers, counts votes, and declares winners. Each seat sees only its own role during the match. Open challenges keep their answers hidden.
-- Production challenge content is supplied through a private file outside Git. The repository contains only public development puzzles.
+- Production challenge content is supplied through a private file outside Git. The repository contains only public puzzles: the development set and the Data Lab deck, which is therefore offered only for private rooms.
 - All SQL is parameterized. The API limits request size, allows only configured origins, and returns safe error envelopes.
 - Player names and chat render as plain text. CodeMafia does not record voice, and there are no user accounts.
 
