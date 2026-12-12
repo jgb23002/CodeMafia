@@ -1,6 +1,6 @@
 # Team contributions and AI-assisted development
 
-CSE 4095 — Agentic Programming
+CSE 4095 - Agentic Programming
 
 This document summarizes the original project responsibilities, individual contributions, additional development, collaborative workflow, and responsible use of AI throughout the development of CodeMafia. Contributions are documented based on Git history, development records, and team members' reports.
 
