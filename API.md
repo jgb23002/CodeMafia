@@ -1,4 +1,4 @@
-# CodeMafia — API and Signaling Contract
+# CodeMafia - API and Signaling Contract
 
 ## Overview
 

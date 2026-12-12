@@ -1,6 +1,6 @@
 # CodeMafia: Escape the System — Game Specification
 
-**University of Connecticut — CSE 4095: Agentic Programming**
+**University of Connecticut - CSE 4095: Agentic Programming**
 
 **Team 10:** Jiya Gorasiya, Priyanshi Sitlani, Gabriella Luciani, and Michael Garcia.
 
